@@ -557,6 +557,11 @@ func (s *Server) accountRoutes() {
 			return nil, err
 		}
 		err = s.inTx(func(tx *sql.Tx) error {
+			if in.Role != u.Role {
+				if err := leaveCourses(tx, u.ID); err != nil {
+					return err
+				}
+			}
 			if taken, err := loginTaken(tx, in.Login, u.ID); err != nil {
 				return err
 			} else if taken {
@@ -595,7 +600,7 @@ func (s *Server) accountRoutes() {
 		if u.ID == c.user.ID {
 			return nil, errInvalid
 		}
-		return ok, s.deleteUser(u)
+		return ok, s.deleteUser(u, c.URL.Query().Get("tasks"))
 	})
 }
 
@@ -618,12 +623,44 @@ func checkRole(by *User, role *string, admin *bool) error {
 	return nil
 }
 
-func (s *Server) deleteUser(u *User) error {
-	projects, err := strings1(s.db, `SELECT id FROM projects WHERE owner_id = ?`, u.ID)
-	if err != nil {
+// leaveCourses is for somebody who gets another role.
+func leaveCourses(tx *sql.Tx, user string) error {
+	if owns, err := has(tx, `SELECT 1 FROM tasks WHERE owner_id = ?`, user); err != nil {
+		return err
+	} else if owns {
+		return refuse(http.StatusConflict, "has-tasks")
+	}
+	if _, err := tx.Exec(`DELETE FROM course_members WHERE user_id = ?`, user); err != nil {
 		return err
 	}
-	err = s.inTx(func(tx *sql.Tx) error {
+	_, err := tx.Exec(`DELETE FROM course_teachers WHERE user_id = ?`, user)
+	return err
+}
+
+// deleteUser removes an account with its projects. The tasks of a teacher go
+// to another one, whom the request names.
+func (s *Server) deleteUser(u *User, heir string) error {
+	var projects []string
+	err := s.inTx(func(tx *sql.Tx) error {
+		if owns, err := has(tx, `SELECT 1 FROM tasks WHERE owner_id = ?`, u.ID); err != nil {
+			return err
+		} else if owns {
+			if is, err := has(tx, `SELECT 1 FROM users WHERE id = ? AND id != ? AND role = 'teacher'`, heir, u.ID); err != nil {
+				return err
+			} else if !is {
+				return refuse(http.StatusConflict, "has-tasks")
+			}
+			if _, err := tx.Exec(`UPDATE projects SET owner_id = ? WHERE owner_id = ? AND kind IN ('template', 'solution')`, heir, u.ID); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE tasks SET owner_id = ? WHERE owner_id = ?`, heir, u.ID); err != nil {
+				return err
+			}
+		}
+		var err error
+		if projects, err = strings1(tx, `SELECT id FROM projects WHERE owner_id = ?`, u.ID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`DELETE FROM projects WHERE owner_id = ?`, u.ID); err != nil {
 			return err
 		}

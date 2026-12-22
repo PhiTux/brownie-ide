@@ -92,6 +92,99 @@ CREATE TABLE placements (
 	folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
 	PRIMARY KEY (user_id, project_id)
 );
+`, `
+CREATE TABLE courses (
+	id TEXT PRIMARY KEY,
+	school_id INTEGER NOT NULL DEFAULT 1 REFERENCES schools(id),
+	name TEXT NOT NULL,
+	year TEXT NOT NULL, -- "2026/27"
+	code TEXT UNIQUE, -- to join, or NULL
+	archived INTEGER NOT NULL DEFAULT 0,
+	created INTEGER NOT NULL
+);
+CREATE TABLE course_teachers (
+	course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	substitute INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (course_id, user_id)
+);
+CREATE TABLE course_members (
+	course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	PRIMARY KEY (course_id, user_id)
+);
+CREATE INDEX course_members_user ON course_members(user_id);
+CREATE TABLE tasks (
+	id TEXT PRIMARY KEY,
+	owner_id TEXT NOT NULL REFERENCES users(id),
+	title TEXT NOT NULL,
+	text TEXT NOT NULL,
+	-- What the teachers work on. The solution also has the test classes.
+	template_id TEXT NOT NULL REFERENCES projects(id),
+	solution_id TEXT NOT NULL REFERENCES projects(id),
+	created INTEGER NOT NULL
+);
+-- What students get: the state of a task when it was published.
+CREATE TABLE task_versions (
+	id INTEGER PRIMARY KEY,
+	task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+	created INTEGER NOT NULL,
+	state BLOB NOT NULL, -- Yjs, the template
+	solution TEXT NOT NULL, -- texts by path, without test classes
+	tests TEXT NOT NULL -- see testSet
+);
+CREATE INDEX task_versions_task ON task_versions(task_id);
+CREATE TABLE task_courses (
+	task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+	course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+	due INTEGER, -- NULL: no end
+	show_solution INTEGER NOT NULL DEFAULT 0, -- after the due time
+	PRIMARY KEY (task_id, course_id)
+);
+CREATE INDEX task_courses_course ON task_courses(course_id);
+-- Which project a student has made of a task.
+CREATE TABLE copies (
+	project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+	task_id TEXT NOT NULL REFERENCES tasks(id),
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	version_id INTEGER NOT NULL REFERENCES task_versions(id),
+	-- Files that both the student and the teacher have changed, as JSON.
+	conflicts TEXT NOT NULL DEFAULT '[]',
+	due_commit TEXT, -- the version at the due time, once that is over
+	UNIQUE (task_id, user_id)
+);
+CREATE INDEX copies_user ON copies(user_id);
+-- own: from the student's browser; late: the same after the due time;
+-- check: from a teacher's browser.
+CREATE TABLE results (
+	project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL CHECK (kind IN ('own', 'late', 'check')),
+	version_id INTEGER NOT NULL,
+	hash TEXT NOT NULL, -- of the sources that were tested
+	results TEXT NOT NULL,
+	time INTEGER NOT NULL,
+	PRIMARY KEY (project_id, kind)
+);
+-- Until when a student works on a copy without the teachers. Who has the
+-- task in two courses has the longer time.
+CREATE VIEW copy_due AS
+	SELECT c.project_id, c.task_id, c.user_id, max(coalesce(tc.due, 9000000000000000)) AS due
+	FROM copies c
+	JOIN task_courses tc ON tc.task_id = c.task_id
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id
+	GROUP BY c.project_id;
+-- The teachers of a copy.
+CREATE VIEW copy_teachers AS
+	SELECT DISTINCT c.project_id, ct.user_id
+	FROM copies c
+	JOIN task_courses tc ON tc.task_id = c.task_id
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id
+	JOIN course_teachers ct ON ct.course_id = tc.course_id;
+-- Who may edit a task: its owner, and the teachers of its courses.
+CREATE VIEW task_teachers AS
+	SELECT id AS task_id, owner_id AS user_id FROM tasks
+	UNION
+	SELECT tc.task_id, ct.user_id FROM task_courses tc JOIN course_teachers ct ON ct.course_id = tc.course_id;
 `}
 
 func openDB(dir string) (*sql.DB, error) {
@@ -169,6 +262,13 @@ func list[T any](q querier, scan func(row *sql.Rows, item *T) error, query strin
 		result = append(result, item)
 	}
 	return result, rows.Err()
+}
+
+// has tells whether the query finds anything.
+func has(q querier, query string, args ...any) (bool, error) {
+	var found bool
+	err := q.QueryRow(`SELECT EXISTS (`+query+`)`, args...).Scan(&found)
+	return found, err
 }
 
 func strings1(q querier, query string, args ...any) ([]string, error) {

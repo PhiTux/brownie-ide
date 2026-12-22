@@ -27,7 +27,22 @@ func (s *Server) accessTo(project string, user *User) (access, error) {
 	if owner == user.ID {
 		return mayWrite, nil
 	}
-	return mayNothing, nil
+	if user.Role != "teacher" {
+		return mayNothing, nil
+	}
+	var may bool
+	var err error
+	switch kind {
+	case "template", "solution":
+		may, err = has(s.db, `SELECT 1 FROM tasks t JOIN task_teachers tt ON tt.task_id = t.id WHERE ? IN (t.template_id, t.solution_id) AND tt.user_id = ?`, project, user.ID)
+	case "copy":
+		// Once the time to work on it is over.
+		may, err = has(s.db, `SELECT 1 FROM copy_due d JOIN copy_teachers ct USING (project_id) WHERE project_id = ? AND d.due <= ? AND ct.user_id = ?`, project, now(), user.ID)
+	}
+	if may {
+		return mayWrite, err
+	}
+	return mayNothing, err
 }
 
 // need fails if the user may not do that with the project of the request.
@@ -176,6 +191,17 @@ func (s *Server) projectRoutes() {
 			return nil, err
 		}
 		return s.projectInfo(c.PathValue("id"), c.user)
+	})
+
+	s.handle("GET /api/projects/{id}/files", loggedIn, func(c *call) (any, error) {
+		if err := s.need(c, mayRead); err != nil {
+			return nil, err
+		}
+		content, err := s.rooms.content(c.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		return content.files(), nil
 	})
 
 	// The browser tells what the overview shows, since it knows Java.

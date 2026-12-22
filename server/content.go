@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"slices"
@@ -268,6 +269,32 @@ func escapeProperty(b *strings.Builder, text string, isKey bool) {
 			}
 		default:
 			b.WriteRune(r)
+		}
+	}
+}
+
+// file returns a file so that two can be compared, "" if there is none.
+func (c *content) file(path string) string {
+	if text, isText := c.texts[path]; isText {
+		return "t" + text
+	}
+	if data, isBinary := c.binaries[path]; isBinary {
+		return "b" + string(data)
+	}
+	return ""
+}
+
+func (c *content) paths() iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for path := range c.texts {
+			if !yield(path) {
+				return
+			}
+		}
+		for path := range c.binaries {
+			if !yield(path) {
+				return
+			}
 		}
 	}
 }

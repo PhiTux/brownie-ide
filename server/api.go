@@ -24,6 +24,7 @@ type Server struct {
 	setup    string // code for the first account, empty once there is one
 	rooms    *rooms
 	repos    repoLocks
+	runs     testRuns
 	mux      *http.ServeMux
 	stop     context.CancelFunc
 	done     sync.WaitGroup
@@ -45,11 +46,15 @@ func newServer(dir string) (*Server, error) {
 	s.rooms = newRooms(s)
 	s.accountRoutes()
 	s.projectRoutes()
+	s.courseRoutes()
+	s.taskRoutes()
+	s.testRoutes()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeError(w, errNotFound) })
 
 	ctx, stop := context.WithCancel(context.Background())
 	s.stop = stop
 	s.done.Go(func() { s.saveRegularly(ctx) })
+	s.done.Go(func() { every(ctx, 10*time.Second, s.endWorkingTimes) })
 	return s, nil
 }
 
