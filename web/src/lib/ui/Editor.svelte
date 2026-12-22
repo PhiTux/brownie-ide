@@ -1,0 +1,50 @@
+<script lang="ts">
+	import { onDestroy } from 'svelte';
+	import * as Y from 'yjs';
+	import { m } from '../paraglide/messages';
+	import type { Workspace } from '../workspace.svelte';
+	import { createEditor, type Editor } from './codemirror';
+
+	let { workspace }: { workspace: Workspace } = $props();
+	let host: HTMLElement;
+	let editor: Editor | null = null;
+	const undo = new Map<Y.Text, Y.UndoManager>();
+	const text = $derived(workspace.active ? workspace.project.text(workspace.active) : null);
+
+	$effect(() => {
+		if (!text) {
+			editor?.hide();
+			return;
+		}
+		let manager = undo.get(text);
+		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
+		editor ??= createEditor(host, { compile: () => void workspace.compile() });
+		editor.show(text, manager, workspace.active!.endsWith('.java'), m.editor_label({ name: workspace.active! }));
+	});
+	$effect(() => {
+		void text;
+		editor?.mark(workspace.diagnostics.filter((d) => d.file === workspace.active));
+	});
+	$effect(() => {
+		const { jump } = workspace;
+		if (jump && jump.path === workspace.active) editor?.goTo(jump.line, jump.column);
+	});
+	onDestroy(() => editor?.destroy());
+</script>
+
+<div class="editor" bind:this={host} hidden={!text}></div>
+{#if !text}<p>{m.editor_empty()}</p>{/if}
+
+<style>
+	.editor {
+		flex: 1;
+		min-height: 0;
+	}
+	.editor :global(.cm-editor) {
+		height: 100%;
+	}
+	p {
+		padding: 24px;
+		color: var(--muted);
+	}
+</style>

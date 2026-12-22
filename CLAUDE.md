@@ -1,0 +1,56 @@
+# Brownie: Projektplan
+
+BlueJ-artige Java-IDE für Schulen im Browser. Diese Datei hält Entscheidungen und Stand fest,
+bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entsteht in
+`PhiTux/browser-jvm` und kennt weder Nutzer noch BlueJ-Format.
+
+## Entscheidungen
+
+- Ohne Anmeldung nutzbar, Projekte liegen dann nur im Browser. Mit Anmeldung später mehr.
+- Lizenz AGPLv3. Der Server führt nie Schülercode aus.
+- Der Projektinhaber testet und entscheidet, die Entwicklung übernimmt die KI.
+- Oberfläche: Svelte 5 mit SvelteKit (nur statische Dateien, eine Seite), Svelte Flow,
+  CodeMirror 6, Yjs, Paraglide (Deutsch und Englisch).
+- Server: Go, möglichst nur Standardbibliothek. **Kein Node.js im Betrieb**, ein schlankes
+  Docker-Image mit einem Programm und einem Datenverzeichnis.
+- Später: SQLite (`modernc.org/sqlite`), Git-Repos (`go-git`), Yjs-Server (`reearth/ygo`),
+  Argon2 mit höchstens zwei Berechnungen gleichzeitig (sonst über 600 MB Speicher),
+  IServ über OpenID Connect.
+- Eine Installation gehört zu einer Schule.
+- Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
+  jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
+- Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
+- Tests laufen nur im Browser, verschleiert. Testklassen erstellen und sehen nur Lehrkräfte.
+  Schüler sehen Testname, bestanden oder nicht, und den Hinweis der Lehrkraft.
+- Ordner: links Baum, in der Mitte alle Projekte des Ordners samt Unterordnern.
+- Beliebige JARs mit reinem Java. JUnit in der neuesten Version.
+- iPads erwünscht. Python kommt vielleicht später: Projektmodell sprachneutral halten.
+
+## Aufbau
+
+- `web/src/lib/project`: ZIP, BlueJ-Format, Projekt als Yjs-Dokument, Speicher (IndexedDB)
+- `web/src/lib/java`: Quelltext grob auswerten (Diagramm), Werte und Argumente
+- `web/src/lib/runtime`: Typen und Laden der Laufzeit
+- `web/src/lib/workspace.svelte.ts`: Zustand eines geöffneten Projekts, spricht mit der JVM
+- `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
+- `server`: liefert die App aus (Header für Threads, Zwischenspeicher, gzip)
+
+## Zu beachten
+
+- Java braucht COOP/COEP-Header. Wo sie fehlen (GitHub Pages), ergänzt sie `static/sw.js`.
+- `jdk.bundle.gz` darf nicht mit `Content-Encoding: gzip` ausgeliefert werden.
+- Die Laufzeit kommt von der Pages-Seite von browser-jvm und ist über Prüfsummen festgelegt.
+  Nach jeder neuen Fassung dort: `node scripts/runtime.mjs --update`, sonst scheitert der Bau.
+- Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
+  dann `onclose()`.
+- Erfolgreiches Übersetzen verwirft alle Objekte.
+- Schülerprojekte aus dem Unterricht nicht ins Repo legen.
+- Kein Pull Request ohne Auftrag. Nur als erledigt melden, was tatsächlich ausgeführt wurde.
+
+## Stand
+
+- [ ] Etappe 1: IDE ohne Anmeldung. Gebaut und in Chromium getestet, vom Projektinhaber noch
+  nicht geprüft.
+- [ ] Vorschläge beim Tippen über `javac` (braucht zuerst eine Operation in der Laufzeit)
+- [ ] Anmeldung, Projekte auf dem Server, Ordner
+- [ ] Kurse und Aufgaben, Tests, gemeinsames Bearbeiten, IServ

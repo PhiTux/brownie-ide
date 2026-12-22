@@ -1,0 +1,154 @@
+// The Java runtime (github.com/PhiTux/browser-jvm). Its scripts are not part
+// of this program: scripts/runtime.mjs puts them under static/runtime, and
+// they are loaded into the page from there.
+
+import { asset } from '$app/paths';
+import type { JavaValue } from '../java/values';
+import version from './version.json';
+
+export interface Diagnostic {
+	kind: 'error' | 'warning' | 'note';
+	file: string | null;
+	line: number;
+	column: number;
+	start: number;
+	end: number;
+	code: string;
+	message: string;
+}
+
+export interface Parameter {
+	name: string;
+	type: string;
+	genericType: string;
+}
+
+export interface Executable {
+	name: string;
+	signature: string;
+	modifiers: string[];
+	varArgs: boolean;
+	parameters: Parameter[];
+}
+
+export interface Method extends Executable {
+	returnType: string;
+	genericReturnType: string;
+}
+
+export interface ClassInfo {
+	name: string;
+	kind: string;
+	modifiers: string[];
+	superclass: string | null;
+	interfaces: string[];
+	constructors: Executable[];
+	methods: Method[];
+}
+
+export interface Field {
+	name: string;
+	type: string;
+	genericType: string;
+	modifiers: string[];
+	declaringClass: string;
+	value: JavaValue;
+}
+
+export interface Inspection {
+	type: string;
+	id?: number;
+	length?: number;
+	fields?: Field[];
+	elements?: JavaValue[];
+}
+
+export interface JavaException {
+	type: string;
+	message: string | null;
+	frames: { class: string; method: string; file: string | null; line: number }[];
+	trace: string;
+}
+
+export interface SessionError extends Error {
+	code: string;
+	exception?: JavaException;
+	exitCode?: number;
+}
+
+export interface Session {
+	compile(sources: Record<string, string>, options?: { options?: string[] }): Promise<{ success: boolean; diagnostics: Diagnostic[] }>;
+	describeClass(name: string): Promise<ClassInfo>;
+	construct(name: string, args: unknown[], options: { signature: string }): Promise<JavaValue>;
+	invoke(target: string | { id: number }, method: string, args: unknown[]): Promise<JavaValue>;
+	inspect(target: string | { id: number }, options?: { offset?: number; limit?: number }): Promise<Inspection>;
+	release(object: { id: number }): Promise<void>;
+	reset(): Promise<void>;
+	stop(): Promise<{ restarted: boolean }>;
+	input(text: string): Promise<void>;
+	endInput(): Promise<void>;
+	close(): void;
+}
+
+export interface WindowInfo {
+	id: number;
+	title: string;
+	visible: boolean;
+}
+
+interface Runtime {
+	launch: unknown;
+}
+
+declare global {
+	// eslint-disable-next-line no-var
+	var JavaSession: {
+		start(options: {
+			runtime: Runtime;
+			jvmOptions?: string[];
+			libraries?: Record<string, Uint8Array>;
+			files?: Record<string, Uint8Array | string>;
+			windows?: unknown;
+			onOutput?: (fd: number, bytes: Uint8Array) => void;
+			onRestart?: (info: { reason: string; message: string; exitCode?: number }) => void;
+		}): Promise<Session>;
+	};
+	var JavaWindows: new (options: { container?: HTMLElement; onChange?: (windows: WindowInfo[]) => void }) => object;
+	var loadRuntime: (options: { base: string; query: string; onProgress?: (loaded: number, total: number) => void }) => Promise<Runtime>;
+}
+
+const query = `?v=${version.id}`;
+const base = () => new URL(asset('runtime/session.js'), location.href).href.replace(/session\.js$/, '');
+
+function script(name: string): Promise<void> {
+	return new Promise((resolve, reject) => {
+		const element = document.createElement('script');
+		element.src = base() + name + query;
+		element.onload = () => resolve();
+		element.onerror = () => reject(new Error(`${name} could not be loaded`));
+		document.head.append(element);
+	});
+}
+
+let loading: Promise<Runtime> | null = null;
+let progress = 0;
+const listeners = new Set<(share: number) => void>();
+
+/** Loads the JDK once for the page. onProgress gets a share from 0 to 1. */
+export function getRuntime(onProgress: (share: number) => void): Promise<Runtime> {
+	listeners.add(onProgress);
+	onProgress(progress);
+	loading ??= (async () => {
+		await Promise.all([script('session.js'), script('windows.js')]);
+		return loadRuntime({
+			base: base(),
+			query,
+			onProgress: (loaded, total) => {
+				progress = total ? Math.min(1, loaded / total) : 0;
+				listeners.forEach((listener) => listener(progress));
+			}
+		});
+	})();
+	loading.catch(() => (loading = null)); // the next project tries again
+	return loading.finally(() => listeners.delete(onProgress));
+}

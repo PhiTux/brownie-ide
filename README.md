@@ -1,0 +1,59 @@
+# Brownie
+
+Browser-Native IDE for Education: a Java IDE for schools that runs
+entirely in the browser. It works like [BlueJ](https://www.bluej.org): a class diagram,
+objects you create and call with a click, and an editor. Java itself runs in the page, on
+OpenJDK compiled to WebAssembly ([browser-jvm](https://github.com/PhiTux/browser-jvm)).
+Nothing has to be installed, and no server runs the pupils' code.
+
+*Eine Java-IDE für die Schule, die ganz im Browser läuft und wie BlueJ funktioniert.
+Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLAUDE.md).*
+
+## What works
+
+- Class diagram with inheritance, interfaces and uses; classes can be moved, created, renamed
+- Editor with compiler messages below the line they are about
+- Objects: constructors, methods with parameters, fields, exceptions with a link to the line
+- `main`, input and output, Swing windows, stopping endless loops
+- Opening BlueJ projects (ZIP) and saving them again, with the places in the diagram and with
+  libraries (`+libs/*.jar`)
+- Projects are kept in the browser, without an account
+
+Accounts, courses, assignments and tests are planned.
+
+## Run it
+
+```sh
+docker build -t brownie .
+docker run --rm -p 8080:8080 brownie
+```
+
+Then open <http://localhost:8080>. For any other address than localhost, browsers require
+HTTPS, so put a reverse proxy in front.
+
+## Develop
+
+Needs Node.js 22 or newer and Go 1.24 or newer. Node.js is only used for building.
+
+```sh
+cd web
+npm install
+npm run runtime     # downloads the Java runtime (40 MB)
+npm run dev         # http://localhost:5173
+
+npm run check       # types
+npm test            # logic
+npm run build && npm run e2e    # the finished app in Chromium and Firefox
+cd ../server && go test ./...
+```
+
+`web/runtime.lock.json` holds the checksums of the runtime. If `npm run runtime` reports
+other ones, a new runtime was published: `node scripts/runtime.mjs --update` takes it over.
+
+## License
+
+[AGPL-3.0-or-later](LICENSE). The Java runtime is a separate work, OpenJDK under GPLv2 with
+the Classpath Exception; its source is at [PhiTux/browser-jvm](https://github.com/PhiTux/browser-jvm).
+The fonts Instrument Sans and JetBrains Mono are under the SIL Open Font License.
+
+Brownie is not affiliated with BlueJ or Oracle.
