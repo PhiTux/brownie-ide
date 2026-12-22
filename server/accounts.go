@@ -1,0 +1,650 @@
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"math/big"
+	"net/http"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"golang.org/x/crypto/argon2"
+	"golang.org/x/text/unicode/norm"
+)
+
+type User struct {
+	ID        string `json:"id"`
+	Login     string `json:"login"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	Admin     bool   `json:"admin"`
+	Disabled  bool   `json:"disabled"`
+	Temporary bool   `json:"temporary"`
+	Seen      int64  `json:"seen"`
+}
+
+const userColumns = `u.id, u.login, u.name, u.role, u.admin, u.disabled, coalesce(p.temporary, 0), u.seen
+	FROM users u LEFT JOIN passwords p ON p.user_id = u.id`
+
+func scanUser(row interface{ Scan(...any) error }, u *User) error {
+	return row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.Admin, &u.Disabled, &u.Temporary, &u.Seen)
+}
+
+func (s *Server) user(id string) (*User, error) {
+	u := new(User)
+	return u, scanUser(s.db.QueryRow(`SELECT `+userColumns+` WHERE u.id = ?`, id), u)
+}
+
+// ---- passwords ----
+
+// 19 MB and two rounds, as OWASP recommends for Argon2id.
+const hashMemory, hashRounds = 19 * 1024, 2
+
+func (s *Server) hash(password string, salt []byte) []byte {
+	s.hashing <- struct{}{}
+	defer func() { <-s.hashing }()
+	return argon2.IDKey([]byte(norm.NFC.String(password)), salt, hashRounds, hashMemory, 1, 32)
+}
+
+func (s *Server) hashNew(password string) string {
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	b64 := base64.RawStdEncoding.EncodeToString
+	return fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=1$%s$%s", hashMemory, hashRounds, b64(salt), b64(s.hash(password, salt)))
+}
+
+func (s *Server) hashMatches(stored, password string) bool {
+	parts := strings.Split(stored, "$")
+	if len(parts) != 6 || parts[3] != fmt.Sprintf("m=%d,t=%d,p=1", hashMemory, hashRounds) {
+		return false
+	}
+	salt, err1 := base64.RawStdEncoding.DecodeString(parts[4])
+	want, err2 := base64.RawStdEncoding.DecodeString(parts[5])
+	return err1 == nil && err2 == nil && subtle.ConstantTimeCompare(s.hash(password, salt), want) == 1
+}
+
+// A password to hand out on paper: no letters that look alike.
+func newPassword() string {
+	const letters = "abcdefghjkmnpqrstuvwxyz23456789"
+	var b strings.Builder
+	for i := range 11 {
+		if i == 3 || i == 7 {
+			b.WriteByte('-')
+			continue
+		}
+		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(letters))))
+		b.WriteByte(letters[n.Int64()])
+	}
+	return b.String()
+}
+
+func checkPassword(password string) error {
+	if n := utf8.RuneCountInString(password); n < 8 || n > 200 {
+		return refuse(http.StatusBadRequest, "password-short")
+	}
+	return nil
+}
+
+// attempts slows down guessing. It counts per account and not per address,
+// since a whole school often shares one.
+type attempts struct {
+	mu     sync.Mutex
+	failed map[string]*attempt
+}
+
+type attempt struct {
+	count int
+	until time.Time
+}
+
+const freeAttempts = 8
+
+func (a *attempts) allowed(login string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	entry := a.failed[strings.ToLower(login)]
+	return entry == nil || entry.count < freeAttempts || time.Now().After(entry.until)
+}
+
+func (a *attempts) record(login string, success bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	login = strings.ToLower(login)
+	if success {
+		delete(a.failed, login)
+		return
+	}
+	if a.failed == nil || len(a.failed) > 10_000 {
+		a.failed = map[string]*attempt{}
+	}
+	entry := a.failed[login]
+	if entry == nil || time.Since(entry.until) > time.Hour {
+		entry = &attempt{}
+		a.failed[login] = entry
+	}
+	entry.count++
+	entry.until = time.Now().Add(30 * time.Second)
+}
+
+// ---- sessions ----
+
+const cookieName = "brownie"
+
+// How long somebody stays logged in without doing anything.
+const (
+	sessionTime     = 12 * time.Hour
+	longSessionTime = 60 * 24 * time.Hour
+)
+
+func (s *Server) startSession(c *call, userID string, stay bool) error {
+	token := rand.Text()
+	hashed := sha256.Sum256([]byte(token))
+	if _, err := s.db.Exec(`INSERT INTO sessions (token, user_id, seen, stay) VALUES (?, ?, ?, ?)`, hashed[:], userID, now(), stay); err != nil {
+		return err
+	}
+	cookie := &http.Cookie{Name: cookieName, Value: token, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: isSecure(c.Request)}
+	if stay {
+		cookie.MaxAge = int(longSessionTime / time.Second)
+	}
+	http.SetCookie(c.w, cookie)
+	return nil
+}
+
+func tokenOf(r *http.Request) []byte {
+	cookie, err := r.Cookie(cookieName)
+	if err != nil {
+		return nil
+	}
+	hashed := sha256.Sum256([]byte(cookie.Value))
+	return hashed[:]
+}
+
+// userOf returns who sent the request, or nil.
+func (s *Server) userOf(r *http.Request) (*User, error) {
+	token := tokenOf(r)
+	if token == nil {
+		return nil, nil
+	}
+	var id string
+	var seen int64
+	var stay bool
+	err := s.db.QueryRow(`SELECT user_id, seen, stay FROM sessions WHERE token = ?`, token).Scan(&id, &seen, &stay)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	limit := sessionTime
+	if stay {
+		limit = longSessionTime
+	}
+	if now()-seen > limit.Milliseconds() {
+		_, err := s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token)
+		return nil, err
+	}
+	if now()-seen > (5 * time.Minute).Milliseconds() {
+		if _, err := s.db.Exec(`UPDATE sessions SET seen = ? WHERE token = ?`, now(), token); err != nil {
+			return nil, err
+		}
+		if _, err := s.db.Exec(`UPDATE users SET seen = ? WHERE id = ?`, now(), id); err != nil {
+			return nil, err
+		}
+	}
+	u, err := s.user(id)
+	if err != nil || u.Disabled {
+		return nil, err
+	}
+	return u, nil
+}
+
+// logOut ends the sessions of a user, except the one of the request, if any.
+func (s *Server) logOut(userID string, except []byte) error {
+	if except == nil {
+		except = []byte{}
+	}
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE user_id = ? AND token != ?`, userID, except)
+	s.rooms.recheck()
+	return err
+}
+
+// ---- accounts ----
+
+var loginPattern = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N}._-]{1,49}$`)
+
+func cleanName(name string) (string, error) {
+	name = strings.Join(strings.Fields(norm.NFC.String(name)), " ")
+	if name == "" || utf8.RuneCountInString(name) > 100 {
+		return "", refuse(http.StatusBadRequest, "name-invalid")
+	}
+	return name, nil
+}
+
+func cleanLogin(login string) (string, error) {
+	login = strings.ToLower(norm.NFC.String(strings.TrimSpace(login)))
+	if !loginPattern.MatchString(login) {
+		return "", refuse(http.StatusBadRequest, "login-invalid")
+	}
+	return login, nil
+}
+
+var umlauts = strings.NewReplacer("ä", "ae", "ö", "oe", "ü", "ue", "ß", "ss")
+
+// suggestLogin makes "mira.beispiel" of "Mira Beispiel".
+func suggestLogin(name string) string {
+	var b strings.Builder
+	for _, r := range norm.NFD.String(umlauts.Replace(strings.ToLower(norm.NFC.String(name)))) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9', r == '-':
+			b.WriteRune(r)
+		case r == ' ' || r == '.' || r == '_':
+			b.WriteByte('.')
+		}
+	}
+	login := strings.Trim(b.String(), ".-")
+	if len(login) > 40 {
+		login = login[:40]
+	}
+	if len(login) < 2 {
+		login = "konto"
+	}
+	return login
+}
+
+func loginTaken(q querier, login, except string) (bool, error) {
+	var count int
+	err := q.QueryRow(`SELECT count(*) FROM users WHERE school_id = 1 AND login = ? AND id != ?`, login, except).Scan(&count)
+	return count > 0, err
+}
+
+type newUser struct {
+	Name     string `json:"name"`
+	Login    string `json:"login"`
+	Role     string `json:"role"`
+	Admin    bool   `json:"admin"`
+	Password string `json:"password"`
+}
+
+type createdUser struct {
+	User
+	Password string `json:"password,omitempty"`
+}
+
+// prepareUser checks an account to be made and hashes its password, which
+// takes too long to do it in the transaction.
+func (s *Server) prepareUser(n *newUser) (hash string, temporary bool, err error) {
+	if n.Name, err = cleanName(n.Name); err != nil {
+		return
+	}
+	if n.Login != "" {
+		if n.Login, err = cleanLogin(n.Login); err != nil {
+			return
+		}
+	}
+	if n.Password == "" {
+		n.Password, temporary = newPassword(), true
+	} else if err = checkPassword(n.Password); err != nil {
+		return
+	}
+	return s.hashNew(n.Password), temporary, nil
+}
+
+func addUser(tx *sql.Tx, n *newUser, hash string, temporary bool) (*createdUser, error) {
+	if n.Login == "" {
+		base := suggestLogin(n.Name)
+		for i := 1; ; i++ {
+			n.Login = base
+			if i > 1 {
+				n.Login = fmt.Sprint(base, i)
+			}
+			taken, err := loginTaken(tx, n.Login, "")
+			if err != nil {
+				return nil, err
+			}
+			if !taken {
+				break
+			}
+		}
+	} else if taken, err := loginTaken(tx, n.Login, ""); err != nil {
+		return nil, err
+	} else if taken {
+		return nil, refuse(http.StatusConflict, "login-taken")
+	}
+	u := &createdUser{User: User{ID: newID(), Login: n.Login, Name: n.Name, Role: n.Role, Admin: n.Admin, Temporary: temporary}, Password: n.Password}
+	if _, err := tx.Exec(`INSERT INTO users (id, login, name, role, admin, created) VALUES (?, ?, ?, ?, ?, ?)`, u.ID, u.Login, u.Name, u.Role, u.Admin, now()); err != nil {
+		return nil, err
+	}
+	_, err := tx.Exec(`INSERT INTO passwords (user_id, hash, temporary) VALUES (?, ?, ?)`, u.ID, hash, temporary)
+	return u, err
+}
+
+// createUsers makes accounts, all or none.
+func (s *Server) createUsers(users []newUser, also func(tx *sql.Tx, created []*createdUser) error) ([]*createdUser, error) {
+	type prepared struct {
+		hash      string
+		temporary bool
+	}
+	ready := make([]prepared, len(users))
+	errs := make([]error, len(users))
+	var wait sync.WaitGroup
+	for i := range users {
+		wait.Go(func() { ready[i].hash, ready[i].temporary, errs[i] = s.prepareUser(&users[i]) })
+	}
+	wait.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
+	}
+	created := []*createdUser{}
+	err := s.inTx(func(tx *sql.Tx) error {
+		for i := range users {
+			u, err := addUser(tx, &users[i], ready[i].hash, ready[i].temporary)
+			if err != nil {
+				return err
+			}
+			created = append(created, u)
+		}
+		if also == nil {
+			return nil
+		}
+		return also(tx, created)
+	})
+	return created, err
+}
+
+// mayManage: administrators manage everybody, teachers the students.
+func mayManage(by *User, role string) bool {
+	return by.Admin || (by.Role == "teacher" && role == "student")
+}
+
+func (s *Server) managed(c *call) (*User, error) {
+	u, err := s.user(c.PathValue("id"))
+	if err == nil && !mayManage(c.user, u.Role) {
+		err = errDenied
+	}
+	return u, err
+}
+
+// keepAdmin fails if there would be nobody left to manage the accounts.
+func keepAdmin(tx *sql.Tx) error {
+	var admins int
+	if err := tx.QueryRow(`SELECT count(*) FROM users WHERE admin = 1 AND disabled = 0`).Scan(&admins); err != nil {
+		return err
+	}
+	if admins == 0 {
+		return refuse(http.StatusConflict, "last-admin")
+	}
+	return nil
+}
+
+func (s *Server) accountRoutes() {
+	s.handle("GET /api/me", anyone, func(c *call) (any, error) {
+		var school string
+		if err := s.db.QueryRow(`SELECT name FROM schools WHERE id = 1`).Scan(&school); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		return fields{"user": c.user, "setup": s.setup != "", "school": school}, nil
+	})
+
+	var setupLock sync.Mutex
+	s.handle("POST /api/setup", anyone, func(c *call) (any, error) {
+		var in struct {
+			Code, School string
+			newUser
+		}
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		setupLock.Lock()
+		defer setupLock.Unlock()
+		if s.setup == "" {
+			return nil, errNotFound
+		}
+		if !s.attempts.allowed("\x00setup") {
+			return nil, refuse(http.StatusTooManyRequests, "slow-down")
+		}
+		right := subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(in.Code))), []byte(s.setup)) == 1
+		s.attempts.record("\x00setup", right)
+		if !right {
+			return nil, refuse(http.StatusForbidden, "code-wrong")
+		}
+		school, err := cleanName(in.School)
+		if err != nil {
+			return nil, err
+		}
+		if in.Password == "" || in.Login == "" {
+			return nil, errInvalid
+		}
+		in.newUser.Admin = true
+		if in.Role != "admin" {
+			in.Role = "teacher"
+		}
+		if _, err := s.db.Exec(`INSERT INTO schools (id, name) VALUES (1, ?) ON CONFLICT DO UPDATE SET name = excluded.name`, school); err != nil {
+			return nil, err
+		}
+		created, err := s.createUsers([]newUser{in.newUser}, nil)
+		if err != nil {
+			return nil, err
+		}
+		s.setup = ""
+		return ok, s.startSession(c, created[0].ID, false)
+	})
+
+	s.handle("POST /api/login", anyone, func(c *call) (any, error) {
+		var in struct {
+			Login, Password string
+			Stay            bool
+		}
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		login := strings.ToLower(norm.NFC.String(strings.TrimSpace(in.Login)))
+		if !s.attempts.allowed(login) {
+			return nil, refuse(http.StatusTooManyRequests, "slow-down")
+		}
+		var id, hash string
+		var disabled bool
+		err := s.db.QueryRow(`SELECT u.id, p.hash, u.disabled FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.school_id = 1 AND u.login = ?`, login).Scan(&id, &hash, &disabled)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return nil, err
+		}
+		right := err == nil && s.hashMatches(hash, in.Password)
+		if err != nil {
+			s.hash(in.Password, make([]byte, 16)) // so that it takes as long as for an account that exists
+		}
+		s.attempts.record(login, right)
+		if !right || disabled {
+			return nil, refuse(http.StatusForbidden, "login-wrong")
+		}
+		if _, err := s.db.Exec(`UPDATE users SET seen = ? WHERE id = ?`, now(), id); err != nil {
+			return nil, err
+		}
+		if _, err := s.db.Exec(`DELETE FROM sessions WHERE seen < ?`, now()-longSessionTime.Milliseconds()); err != nil {
+			return nil, err
+		}
+		return ok, s.startSession(c, id, in.Stay)
+	})
+
+	s.handle("POST /api/logout", anyone, func(c *call) (any, error) {
+		if token := tokenOf(c.Request); token != nil {
+			if _, err := s.db.Exec(`DELETE FROM sessions WHERE token = ?`, token); err != nil {
+				return nil, err
+			}
+			http.SetCookie(c.w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: isSecure(c.Request)})
+			s.rooms.recheck()
+		}
+		return ok, nil
+	})
+
+	s.handle("POST /api/password", loggedIn, func(c *call) (any, error) {
+		var in struct{ Old, New string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		var hash string
+		if err := s.db.QueryRow(`SELECT hash FROM passwords WHERE user_id = ?`, c.user.ID).Scan(&hash); err != nil {
+			return nil, err
+		}
+		// Who has a temporary password has just logged in with it.
+		if !c.user.Temporary {
+			if !s.attempts.allowed(c.user.Login) {
+				return nil, refuse(http.StatusTooManyRequests, "slow-down")
+			}
+			right := s.hashMatches(hash, in.Old)
+			s.attempts.record(c.user.Login, right)
+			if !right {
+				return nil, refuse(http.StatusForbidden, "password-wrong")
+			}
+		}
+		if err := checkPassword(in.New); err != nil {
+			return nil, err
+		}
+		if c.user.Temporary && s.hashMatches(hash, in.New) {
+			return nil, refuse(http.StatusBadRequest, "password-same")
+		}
+		if _, err := s.db.Exec(`UPDATE passwords SET hash = ?, temporary = 0 WHERE user_id = ?`, s.hashNew(in.New), c.user.ID); err != nil {
+			return nil, err
+		}
+		return ok, s.logOut(c.user.ID, tokenOf(c.Request))
+	})
+
+	s.handle("GET /api/users", staff, func(c *call) (any, error) {
+		return list(s.db, func(row *sql.Rows, u *User) error { return scanUser(row, u) }, `SELECT `+userColumns+` ORDER BY u.name COLLATE NOCASE`)
+	})
+
+	s.handle("POST /api/users", staff, func(c *call) (any, error) {
+		var in []newUser
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if len(in) == 0 || len(in) > 500 {
+			return nil, errInvalid
+		}
+		for i := range in {
+			if err := checkRole(c.user, &in[i].Role, &in[i].Admin); err != nil {
+				return nil, err
+			}
+		}
+		return s.createUsers(in, nil)
+	})
+
+	s.handle("PATCH /api/users/{id}", staff, func(c *call) (any, error) {
+		u, err := s.managed(c)
+		if err != nil {
+			return nil, err
+		}
+		in := newUser{Name: u.Name, Login: u.Login, Role: u.Role, Admin: u.Admin}
+		disabled := struct {
+			*newUser
+			Disabled *bool `json:"disabled"`
+		}{&in, &u.Disabled}
+		if err := c.read(&disabled); err != nil {
+			return nil, err
+		}
+		if in.Name, err = cleanName(in.Name); err != nil {
+			return nil, err
+		}
+		if in.Login, err = cleanLogin(in.Login); err != nil {
+			return nil, err
+		}
+		if err := checkRole(c.user, &in.Role, &in.Admin); err != nil {
+			return nil, err
+		}
+		err = s.inTx(func(tx *sql.Tx) error {
+			if taken, err := loginTaken(tx, in.Login, u.ID); err != nil {
+				return err
+			} else if taken {
+				return refuse(http.StatusConflict, "login-taken")
+			}
+			if _, err := tx.Exec(`UPDATE users SET name = ?, login = ?, role = ?, admin = ?, disabled = ? WHERE id = ?`, in.Name, in.Login, in.Role, in.Admin, u.Disabled, u.ID); err != nil {
+				return err
+			}
+			return keepAdmin(tx)
+		})
+		s.rooms.recheck()
+		return ok, err
+	})
+
+	s.handle("POST /api/users/{id}/password", staff, func(c *call) (any, error) {
+		u, err := s.managed(c)
+		if err != nil {
+			return nil, err
+		}
+		if u.ID == c.user.ID {
+			return nil, errInvalid // that would be a way around the old password
+		}
+		password := newPassword()
+		if _, err := s.db.Exec(`INSERT INTO passwords (user_id, hash, temporary) VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET hash = excluded.hash, temporary = 1`, u.ID, s.hashNew(password)); err != nil {
+			return nil, err
+		}
+		s.attempts.record(u.Login, true)
+		return fields{"password": password}, s.logOut(u.ID, nil)
+	})
+
+	s.handle("DELETE /api/users/{id}", staff, func(c *call) (any, error) {
+		u, err := s.managed(c)
+		if err != nil {
+			return nil, err
+		}
+		if u.ID == c.user.ID {
+			return nil, errInvalid
+		}
+		return ok, s.deleteUser(u)
+	})
+}
+
+func checkRole(by *User, role *string, admin *bool) error {
+	if *role == "" {
+		*role = "student"
+	}
+	switch *role {
+	case "admin":
+		*admin = true
+	case "teacher":
+	case "student":
+		*admin = false
+	default:
+		return errInvalid
+	}
+	if !mayManage(by, *role) || (*admin && !by.Admin) {
+		return errDenied
+	}
+	return nil
+}
+
+func (s *Server) deleteUser(u *User) error {
+	projects, err := strings1(s.db, `SELECT id FROM projects WHERE owner_id = ?`, u.ID)
+	if err != nil {
+		return err
+	}
+	err = s.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM projects WHERE owner_id = ?`, u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM placements WHERE user_id = ?`, u.ID); err != nil {
+			return err
+		}
+		// Folders point to each other.
+		if _, err := tx.Exec(`UPDATE folders SET parent_id = NULL WHERE user_id = ?`, u.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM users WHERE id = ?`, u.ID); err != nil {
+			return err
+		}
+		return keepAdmin(tx)
+	})
+	if err != nil {
+		return err
+	}
+	for _, id := range projects {
+		s.removeRepo(id)
+	}
+	s.rooms.recheck()
+	return nil
+}

@@ -1,5 +1,5 @@
-// Brownie's server. It delivers the web app, which is all there is to do as
-// long as projects live in the browser.
+// Brownie's server. It delivers the web app and, with a data directory, keeps
+// accounts and their projects. It never runs anybody's Java code.
 package main
 
 import (
@@ -24,6 +24,7 @@ var embedded embed.FS
 func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	www := flag.String("www", "", "directory with the web app, instead of the built-in one")
+	data := flag.String("data", os.Getenv("BROWNIE_DATA"), "directory for accounts and projects; without it, projects stay in the browser")
 	flag.Parse()
 
 	files, err := fs.Sub(embedded, "www")
@@ -38,17 +39,36 @@ func main() {
 		log.Fatal(err)
 	}
 
-	server := &http.Server{Addr: *addr, Handler: site, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	var handler http.Handler = site
+	var brownie *Server
+	if *data != "" {
+		if brownie, err = newServer(*data); err != nil {
+			log.Fatal(err)
+		}
+		if brownie.setup != "" {
+			log.Printf("no accounts yet: open the web app with /#/setup and enter the code %s", brownie.setup)
+		}
+		handler = brownie.with(site)
+	}
+
+	server := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 		defer cancel()
+		// The open projects first: their connections would keep the server up.
+		if brownie != nil {
+			brownie.close(ctx)
+		}
 		_ = server.Shutdown(ctx)
 	}()
 	log.Printf("listening on %s", *addr)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped
 }
