@@ -7,6 +7,7 @@
 	import { account } from '../account/user.svelte';
 	import { api, explain } from '../account/api';
 	import { createProject, listProjects, takeOver, type Folder, type ServerEntry } from '../account/projects';
+	import Assignments from './Assignments.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import FolderDialog from './FolderDialog.svelte';
 	import FolderIcon from './icons/Folder.svelte';
@@ -180,6 +181,7 @@
 	</nav>
 
 	<div class="content">
+		{#if account.user?.role === 'student'}<Assignments />{/if}
 		{#if here.length}
 			<section class="note">
 				<p>{m.takeover_text({ count: here.length, names: here.map((entry) => entry.name).join(', ') })}</p>

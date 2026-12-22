@@ -38,7 +38,10 @@ export function explain(error: unknown): string {
 		'login-invalid': m.error_login_invalid,
 		'login-taken': m.error_login_taken,
 		'last-admin': m.error_last_admin,
-		'too-large': m.error_too_large
+		'too-large': m.error_too_large,
+		'has-tasks': m.error_has_tasks,
+		'last-teacher': m.error_last_teacher,
+		'tests-in-template': m.error_tests_in_template
 	};
 	if (!texts[code]) console.error(error);
 	return (texts[code] ?? m.error_internal)();

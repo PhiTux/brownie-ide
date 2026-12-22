@@ -63,6 +63,7 @@ export class School {
 		expect(response.ok()).toBe(true);
 		const page = await context.newPage();
 		await page.goto('/');
+		await page.getByRole('link', { name: 'Zur Übersicht' }).waitFor();
 		return page;
 	}
 }

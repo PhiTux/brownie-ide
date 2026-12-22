@@ -13,6 +13,8 @@
 
 	let users = $state.raw<User[]>([]);
 	let problem = $state('');
+	/** Who gets the tasks of a teacher that is to be deleted. */
+	let heir = $state('');
 	let search = $state('');
 	let role = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
@@ -57,7 +59,10 @@
 						})
 				},
 				{ text: user.disabled ? m.user_enable() : m.user_disable(), run: () => void run(() => api('PATCH', `users/${user.id}`, { disabled: !user.disabled })) },
-				{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete', user }) }
+				{ text: m.action_delete(), danger: true, run: () => {
+						heir = users.find((u) => u.role === 'teacher' && u.id !== user.id)?.id ?? '';
+						dialog = { kind: 'delete', user };
+					} }
 			]
 		};
 	}
@@ -113,7 +118,14 @@
 	<UserDialog user={dialog.user} onsaved={refresh} onclose={close} />
 {:else if dialog?.kind === 'delete'}
 	{const { user } = $derived(dialog)}
-	<ConfirmDialog title={m.user_delete()} text={m.user_delete_text({ name: user.name })} onconfirm={() => run(() => api('DELETE', `users/${user.id}`))} onclose={close} />
+	<ConfirmDialog title={m.user_delete()} text={m.user_delete_text({ name: user.name })} onconfirm={() => run(() => api('DELETE', `users/${user.id}${user.role === 'teacher' ? `?tasks=${heir}` : ''}`))} onclose={close}>
+		{#if user.role === 'teacher'}
+			<label class="field">
+				{m.user_heir()}
+				<select class="input" bind:value={heir}>{#each users.filter((u) => u.role === 'teacher' && u.id !== user.id) as other (other.id)}<option value={other.id}>{other.name}</option>{/each}</select>
+			</label>
+		{/if}
+	</ConfirmDialog>
 {:else if dialog?.kind === 'passwords'}
 	<Passwords people={dialog.people} onclose={close} />
 {/if}

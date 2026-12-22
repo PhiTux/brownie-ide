@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Built into static/junit/brownie-tests.jar by build.sh.
 package brownie.tests;
 
 import java.util.ArrayList;

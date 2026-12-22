@@ -105,10 +105,16 @@ export interface CallHint {
 	signatures: CompletionItem[];
 }
 
+/** By binary name. */
+export type ClassFiles = Record<string, Uint8Array>;
+
 export interface Session {
 	complete(sources: Record<string, string>, file: string, offset: number): Promise<Completions>;
 	parameters(sources: Record<string, string>, file: string, offset: number): Promise<CallHint | null>;
-	compile(sources: Record<string, string>, options?: { options?: string[] }): Promise<{ success: boolean; diagnostics: Diagnostic[] }>;
+	compile(sources: Record<string, string>, options?: { options?: string[] }): Promise<{ success: boolean; diagnostics: Diagnostic[]; classFiles: ClassFiles }>;
+	loadClasses(classFiles: ClassFiles): Promise<unknown>;
+	/** Starts another JVM with these JARs. The classes stay, the objects do not. */
+	setLibraries(libraries: Record<string, Uint8Array>): Promise<void>;
 	describeClass(name: string): Promise<ClassInfo>;
 	construct(name: string, args: unknown[], options: { signature: string }): Promise<JavaValue>;
 	invoke(target: string | { id: number }, method: string, args: unknown[]): Promise<JavaValue>;

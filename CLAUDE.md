@@ -35,10 +35,17 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
+  `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
   `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
   ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
 
+- `web/src/lib/tests.ts`: JUnit in der JVM des Projekts, `account/teaching.ts`: Veröffentlichen
+  und Nachprüfen in einer eigenen JVM. `web/junit`: Quelltext von `static/junit/brownie-tests.jar`
+
 ## Zu beachten
+
+- Testklassen liegen im Projekt der Musterlösung, nie in der Vorlage. Schüler bekommen sie nur
+  übersetzt und verschlüsselt (`tests.go`), Ergebnisse gelten für einen Stand des Quelltexts (Hash).
 
 - Auf GitHub Pages gibt es keinen Server: `__ACCOUNTS__` in `vite.config.ts` schaltet Konten dort ab.
 - Nach jeder Änderung an Rechten `rooms.recheck()` aufrufen, sonst bleiben offene Verbindungen bestehen.
@@ -70,4 +77,6 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [ ] Etappe 4: Anmeldung, Konten verwalten, Projekte auf dem Server, Ordner, Verlauf mit
   Vergleich und Wiederherstellen. Tests bestanden (Go und Browser), vom Projektinhaber noch
   nicht geprüft.
-- [ ] Kurse und Aufgaben, Tests, gemeinsames Bearbeiten, IServ
+- [ ] Etappe 5: Kurse, Aufgaben, Tests und Nachprüfen. Tests bestanden (Go und Browser), vom
+  Projektinhaber noch nicht geprüft.
+- [ ] Einladen, Anfragen und gemeinsames Bearbeiten, IServ

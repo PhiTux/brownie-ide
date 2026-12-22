@@ -6,23 +6,26 @@
 	interface Props {
 		/** The present name when renaming; otherwise a class is created. */
 		current?: string;
+		/** Whether to offer a test class. */
+		tests?: boolean;
 		problemWith: (name: string) => 'invalid' | 'taken' | null;
-		ondone: (name: string, kind: Kind) => void;
+		ondone: (name: string, kind: Kind | 'test') => void;
 		onclose: () => void;
 	}
-	let { current, problemWith, ondone, onclose }: Props = $props();
+	let { current, tests = false, problemWith, ondone, onclose }: Props = $props();
 	const id = $props.id();
 	// svelte-ignore state_referenced_locally
 	let name = $state(current ?? '');
-	let kind = $state<Kind>('class');
+	let kind = $state<Kind | 'test'>('class');
 	let problem = $state('');
-	const kinds: [Kind, string][] = [
+	const kinds = $derived<[Kind | 'test', string][]>([
 		['class', m.kind_class()],
 		['abstract', m.kind_abstract()],
 		['interface', m.kind_interface()],
 		['enum', m.kind_enum()],
-		['record', m.kind_record()]
-	];
+		['record', m.kind_record()],
+		...(tests ? [['test', m.kind_test()] as ['test', string]] : [])
+	]);
 
 	function submit() {
 		const wanted = name.trim();

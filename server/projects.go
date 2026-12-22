@@ -286,16 +286,18 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		return nil, err
 	}
 	var info struct {
-		ID       string `json:"id"`
-		Kind     string `json:"kind"`
-		Name     string `json:"name"`
-		Owner    string `json:"owner"`
-		Mine     bool   `json:"mine"`
-		MayWrite bool   `json:"mayWrite"`
+		ID       string  `json:"id"`
+		Kind     string  `json:"kind"`
+		Name     string  `json:"name"`
+		Owner    string  `json:"owner"`
+		Mine     bool    `json:"mine"`
+		MayWrite bool    `json:"mayWrite"`
+		Task     *string `json:"task"`
 	}
 	info.ID, info.MayWrite = id, level == mayWrite
 	var ownerID string
-	err = s.db.QueryRow(`SELECT p.kind, p.name, u.name, u.id FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ?`, id).Scan(&info.Kind, &info.Name, &info.Owner, &ownerID)
+	err = s.db.QueryRow(`SELECT p.kind, p.name, u.name, u.id,
+		CASE p.kind WHEN 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) WHEN 'private' THEN NULL ELSE (SELECT id FROM tasks WHERE p.id IN (template_id, solution_id)) END FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ?`, id).Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Task)
 	info.Mine = ownerID == user.ID
 	return info, err
 }

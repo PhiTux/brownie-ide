@@ -2,7 +2,7 @@
 	import type { Node } from '@xyflow/svelte';
 	import type { Kind } from '../java/source';
 
-	export type ClassNode = Node<{ name: string; kind: Kind; state: 'compiled' | 'stale' | 'error'; active: boolean; select: () => void; open: (anchor: HTMLElement) => void }, 'class'>;
+	export type ClassNode = Node<{ name: string; kind: Kind; state: 'compiled' | 'stale' | 'error'; active: boolean; test: boolean; select: () => void; open: (anchor: HTMLElement) => void }, 'class'>;
 </script>
 
 <script lang="ts">
@@ -55,8 +55,9 @@
 
 <!-- Svelte Flow draws edges only between handles; these are not to be seen. -->
 <Handle type="target" position={Position.Top} isConnectable={false} />
-<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onkeydown} {onpointerdown}>
+<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active', data.test && 'test']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onkeydown} {onpointerdown}>
 	{#if kinds[data.kind]}<span class="kind">{kinds[data.kind]}</span>{/if}
+	{#if data.test}<span class="kind">{m.class_test()}</span>{/if}
 	<span class="name">{data.name}</span>
 	<span class="state">{states[data.state]()}</span>
 </button>
@@ -94,6 +95,10 @@
 	}
 	.error {
 		background: repeating-linear-gradient(135deg, #ffc9bf 0 7px, #f5a396 7px 11px) padding-box;
+	}
+	.test {
+		--class: #c4daff;
+		--class-stale: #9dbdf0;
 	}
 	.name {
 		font-size: 16px;

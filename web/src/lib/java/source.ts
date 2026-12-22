@@ -152,9 +152,24 @@ export function binaryName(path: string, info: SourceInfo): string {
 	return info.package ? `${info.package}.${name}` : name;
 }
 
-export function template(name: string, kind: Kind, packageName = ''): string {
+export function template(name: string, kind: Kind | 'test', packageName = ''): string {
 	const head = packageName ? `package ${packageName};\n\n` : '';
 	switch (kind) {
+		case 'test':
+			return `${head}import static org.junit.jupiter.api.Assertions.*;
+
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+public class ${name} {
+
+    @Test
+    @DisplayName("")
+    void test1() {
+        assertEquals(4, 2 + 2, "Tipp");
+    }
+}
+`;
 		case 'interface':
 			return `${head}public interface ${name} {\n\n}\n`;
 		case 'enum':

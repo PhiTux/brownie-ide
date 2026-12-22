@@ -23,8 +23,11 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - With an account they are on the server: in folders, open on several devices at once, and
   with a history to compare and to go back to
 - Teachers create the pupils' accounts, one by one or from a list
+- Courses with a code to join, and assignments made of a template, a solution and JUnit tests
+  (JUnit 6 and 4). Students see which tests pass and the teacher's hints, never the tests.
+  All tests run in the browser; teachers can run them again after the working time
 
-Courses, assignments and tests are planned.
+Working on the same project together is planned.
 
 ## Run it
 
@@ -70,5 +73,7 @@ other ones, a new runtime was published: `node scripts/runtime.mjs --update` tak
 [AGPL-3.0-or-later](LICENSE). The Java runtime is a separate work, OpenJDK under GPLv2 with
 the Classpath Exception; its source is at [PhiTux/browser-jvm](https://github.com/PhiTux/browser-jvm).
 The fonts Instrument Sans and JetBrains Mono are under the SIL Open Font License.
+
+JUnit is under the EPL-2.0 (see `web/static/junit/README.txt`).
 
 Brownie is not affiliated with BlueJ or Oracle.

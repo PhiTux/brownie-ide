@@ -26,5 +26,5 @@
 		<input class="input" type="password" required autocomplete="current-password" bind:value={password} />
 	</label>
 	<label class="check"><input type="checkbox" bind:checked={stay} />{m.login_stay()}</label>
-	{#snippet more()}<a href="#/">{m.login_without()}</a>{/snippet}
+	{#snippet more()}<a href="#/register">{m.register_link()}</a><a href="#/">{m.login_without()}</a>{/snippet}
 </FormPage>

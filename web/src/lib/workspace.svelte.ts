@@ -1,9 +1,11 @@
+import { ApiError, explain } from './account/api';
 import { analyse, arrows, binaryName, className, codeOnly, type SourceInfo } from './java/source';
 import { formatValue, isObject, shortType, type JavaValue } from './java/values';
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
 import type { Project } from './project/project';
-import { getRuntime, type CallHint, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
+import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
+import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
 
 export interface BenchObject {
 	name: string;
@@ -33,6 +35,21 @@ export type RuntimeState = { state: 'loading'; share: number } | { state: 'start
 /** A constructor or method that was picked and may need arguments. */
 export type Call = { kind: 'new'; className: string; member: Executable } | { kind: 'method'; target: BenchObject | string; member: Method };
 
+/** The tests of a task, which are not in the project. */
+export interface AssignedTests {
+	readonly tests: Test[];
+	/** Of the last run. */
+	readonly results: TestResult[];
+	/** hash: of the sources that are about to be tested. */
+	fetch(hash: string): Promise<{ classes: ClassFiles; tests: Test[]; finish(results: TestResult[]): Promise<void> }>;
+}
+
+export interface WorkspaceOptions {
+	/** Whether the project may have test classes. */
+	mayTest?: boolean;
+	assigned?: AssignedTests;
+}
+
 const MAX_ENTRIES = 1000;
 const MAX_TEXT = 200_000;
 
@@ -57,11 +74,22 @@ export class Workspace {
 	bench = $state.raw<BenchObject[]>([]);
 	output = $state.raw<OutputEntry[]>([]);
 
+	testing = $state(false);
+	/** Of the tests in the project. */
+	#own = $state.raw<{ tests: Test[]; results: TestResult[] }>({ tests: [], results: [] });
+	readonly tests = $derived.by(() => this.options.assigned?.tests ?? this.#own.tests);
+	readonly testResults = $derived.by(() => this.options.assigned?.results ?? this.#own.results);
+	readonly hasTests = $derived.by(() => !!this.options.assigned?.tests.length || (!!this.options.mayTest && [...this.sources.values()].some((info) => info.isTest)));
+
 	readonly ready = $derived(this.runtime.state === 'ready');
 	readonly canStop = $derived(this.running || this.windows.some((w) => w.visible));
 
 	#session: Session | null = null;
 	#compiled = new Map<string, string>();
+	#classFiles: ClassFiles = {};
+	#libraries: Record<string, Uint8Array> = {};
+	#hasJUnit = false;
+	#muted = false;
 	#classes = new Map<string, Promise<ClassInfo>>();
 	#counters = new Map<string, number>();
 	#asked = { complete: 0, parameters: 0 };
@@ -74,7 +102,10 @@ export class Workspace {
 	#pendingOutput: { fd: number; text: string }[] = [];
 	#closed = false;
 
-	constructor(readonly project: Project) {
+	constructor(
+		readonly project: Project,
+		readonly options: WorkspaceOptions = {}
+	) {
 		this.#refresh();
 		this.active = [...this.sources.keys()][0] ?? this.textFiles[0] ?? null;
 		project.files.observeDeep(this.#refresh);
@@ -141,6 +172,9 @@ export class Workspace {
 				else files[path] = data;
 			}
 			for (const [path, text] of this.project.texts()) if (!path.endsWith('.java')) files[path] = text;
+			this.#libraries = libraries;
+			this.#hasJUnit = !!this.options.mayTest && this.hasTests;
+			if (this.#hasJUnit) Object.assign(libraries, await loadJUnit());
 			const session = await JavaSession.start({
 				runtime,
 				libraries,
@@ -200,11 +234,20 @@ export class Workspace {
 			this.#renameFilesByType();
 			if (this.running) await this.stop();
 			const texts = this.project.sources();
-			const { success, diagnostics } = await session.compile(Object.fromEntries(texts));
+			const test = !this.options.mayTest && [...this.sources].find(([, info]) => info.isTest)?.[0];
+			if (test) {
+				const line = texts.get(test)!.split('\n').findIndex((text) => /\b(org\.junit|junit\.framework)\b/.test(text)) + 1;
+				this.diagnostics = [{ kind: 'error', file: test, line, column: 1, start: 0, end: 0, code: 'tests', message: m.tests_teachers_only() }];
+				if (!quiet) this.#print('error', `${test}:${line}  ${m.tests_teachers_only()}`, { place: { path: test, line } });
+				return false;
+			}
+			if (this.hasTests && this.options.mayTest) await this.#useJUnit(session);
+			const { success, diagnostics, classFiles } = await session.compile(Object.fromEntries(texts));
 			// Places are in the text that was compiled, not in a later one.
 			this.diagnostics = diagnostics.filter((d) => d.file && this.project.text(d.file)?.toString() === texts.get(d.file));
 			if (success) {
 				this.#compiled = texts;
+				this.#classFiles = classFiles;
 				this.#classes.clear();
 				this.bench = [];
 				this.#counters.clear();
@@ -390,6 +433,61 @@ export class Workspace {
 		}
 	}
 
+	// ---- tests ----
+
+	/** Only now, since most projects have no tests. */
+	async #useJUnit(session: Session) {
+		if (this.#hasJUnit) return;
+		await session.setLibraries({ ...this.#libraries, ...(await loadJUnit()) });
+		this.#hasJUnit = true;
+	}
+
+	/** Runs the tests of the task, or those in the project. */
+	async test() {
+		if (!this.ready || this.running || this.testing || !(await this.#compiledOrNot())) return;
+		const { assigned } = this.options;
+		this.testing = true;
+		try {
+			await this.#guard(async (session) => {
+				await this.#useJUnit(session);
+				if (assigned) await this.#runAssigned(session, assigned);
+				else {
+					const classes = [...this.sources].filter(([, info]) => info.isTest).map(([path, info]) => binaryName(path, info));
+					this.#own = this.#sorted(testsOf(await runTests(session, classes)));
+				}
+				// Without what the tests have left behind.
+				await session.reset();
+			});
+		} finally {
+			this.testing = false;
+			this.bench = [];
+			this.#classes.clear();
+		}
+	}
+
+	async #runAssigned(session: Session, assigned: AssignedTests) {
+		this.#muted = true;
+		try {
+			const { classes, tests, finish } = await assigned.fetch(await hashSources(this.project.sources()));
+			await session.loadClasses({ ...this.#classFiles, ...classes });
+			const reports = await runTests(session, tests.map((test) => test.class));
+			await finish(resultsFor(tests, reports));
+		} finally {
+			await session.loadClasses(this.#classFiles).catch(console.warn);
+			this.#muted = false;
+		}
+	}
+
+	/** In the order in which the tests were written. */
+	#sorted({ tests, results }: { tests: Test[]; results: TestResult[] }) {
+		const code = [...this.project.sources().values()].join('\n');
+		const place = (test: Test) => {
+			const method = /\[(?:method|test-template|test-factory|test):([\p{L}\p{N}_$]+)/u.exec(test.id)?.[1];
+			return method ? code.search(new RegExp(`\\b${method.replaceAll('$', '\\$')}\\s*\\(`)) : 0;
+		};
+		return { tests: [...tests].sort((a, b) => place(a) - place(b)), results };
+	}
+
 	/** Gives a short call the time to end. */
 	async settle() {
 		if (this.running) await Promise.race([this.#ended, new Promise((resolve) => setTimeout(resolve, 400))]);
@@ -442,6 +540,7 @@ export class Workspace {
 	}
 
 	#onOutput = (fd: number, bytes: Uint8Array) => {
+		if (this.#muted) return;
 		let decoder = this.#decoders.get(fd);
 		if (!decoder) this.#decoders.set(fd, (decoder = new TextDecoder()));
 		const text = decoder.decode(bytes, { stream: true });
@@ -473,6 +572,7 @@ export class Workspace {
 
 	#report(error: SessionError) {
 		this.#flush();
+		if (error instanceof ApiError) return void this.#print('error', error.code === 'changed' ? m.test_changed() : explain(error));
 		if (error.code === 'exception' && error.exception) {
 			const { type, message, frames } = error.exception;
 			const place = (frame: (typeof frames)[number]) => {

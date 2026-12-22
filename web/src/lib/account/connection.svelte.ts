@@ -10,6 +10,8 @@ export interface ProjectInfo {
 	id: string;
 	kind: 'private' | 'template' | 'solution' | 'copy';
 	name: string;
+	/** Of a template, a solution or a copy. */
+	task: string | null;
 	/** The name of the owner. */
 	owner: string;
 	mine: boolean;

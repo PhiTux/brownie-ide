@@ -9,7 +9,7 @@
 	document.documentElement.lang = getLocale();
 	void account.refresh();
 	// Pages for people with an account, and what comes instead without one.
-	const needsLogin = $derived(!account.user && ['/s/[id]', '/users', '/password'].includes(page.route.id ?? ''));
+	const needsLogin = $derived(!account.user && /^\/(s|users|password|courses|tasks)(\/|$)/.test(page.route.id ?? ''));
 	$effect(() => {
 		if (!account.ready) return;
 		if (needsLogin) {

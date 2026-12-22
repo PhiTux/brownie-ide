@@ -5,6 +5,7 @@
 	import { m } from '../paraglide/messages';
 	import { fileName, type Project } from '../project/project';
 	import { account } from '../account/user.svelte';
+	import type { CopyTask } from '../account/task.svelte';
 	import type { Connection } from '../account/connection.svelte';
 	import { Workspace, type BenchObject, type Call } from '../workspace.svelte';
 	import Bench from './Bench.svelte';
@@ -18,12 +19,22 @@
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import Output from './Output.svelte';
+	import TaskPanel from './TaskPanel.svelte';
 	import { theme } from './theme.svelte';
 
-	/** connection: for a project on the server. */
-	let { project, connection }: { project: Project; connection?: Connection } = $props();
+	/** connection: for a project on the server; task: if it is a copy of one. */
+	let { project, connection, task }: { project: Project; connection?: Connection; task?: CopyTask } = $props();
 	// svelte-ignore state_referenced_locally
-	const workspace = new Workspace(project);
+	const workspace = new Workspace(project, {
+		// Students see the tests of a task, but never write any.
+		mayTest: account.isTeacher && (!connection || ['private', 'solution'].includes(connection.info.kind)),
+		assigned: task
+	});
+	const canRename = $derived(!connection || connection.info.kind === 'private');
+	const mine = $derived(!connection || connection.info.mine);
+	const back = $derived(connection?.info.task && connection.info.kind !== 'copy' ? `#/tasks/${connection.info.task}` : '#/');
+	// svelte-ignore state_referenced_locally
+	let left = $state<'task' | 'diagram'>(task ? 'task' : 'diagram');
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
@@ -48,7 +59,7 @@
 		else void workspace.call(call, [], []);
 	}
 
-	function createClass(name: string, kind: Kind) {
+	function createClass(name: string, kind: Kind | 'test') {
 		const path = `${name}.java`;
 		project.addText(path, template(name, kind));
 		workspace.active = path;
@@ -92,9 +103,13 @@
 <div class="workspace">
 	<header>
 		<div class="card project">
-			<a href="#/" aria-label={m.app_overview()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
+			<a href={back} aria-label={back === '#/' ? m.app_overview() : m.task_back()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
 			<div>
-				<h1><button type="button" title={m.project_rename()} onclick={() => (dialog = { kind: 'rename-project' })}>{workspace.name}</button></h1>
+				<h1>
+					{#if canRename}<button type="button" title={m.project_rename()} onclick={() => (dialog = { kind: 'rename-project' })}>{workspace.name}</button>
+					{:else if mine}{workspace.name}{connection?.info.kind === 'solution' ? ` (${m.task_solution()})` : connection?.info.kind === 'template' ? ` (${m.task_template()})` : ''}
+					{:else}{connection!.info.owner}: {workspace.name}{/if}
+				</h1>
 				<span role="status" class={{ failed: workspace.runtime.state === 'failed' }}>{status}</span>
 			</div>
 			{#if workspace.runtime.state === 'loading'}<progress max="1" value={workspace.runtime.share} aria-label={status}></progress>{/if}
@@ -103,6 +118,7 @@
 		<div class="card bar">
 			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
 			<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
+			{#if workspace.hasTests && mine}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
 			<button type="button" class="button plain stop" disabled={!workspace.canStop} onclick={() => void workspace.stop()}>{m.action_stop()}</button>
 		</div>
 		<span class="space"></span>
@@ -118,9 +134,17 @@
 		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
 		<div class="left">
 			<div class="card title">
-				<h2>{m.diagram_title()}</h2>
+				{#if task}
+					<nav aria-label={m.task_title()}>
+						<button type="button" aria-current={left === 'task' ? 'true' : undefined} onclick={() => (left = 'task')}>{m.task_title()}</button>
+						<button type="button" aria-current={left === 'diagram' ? 'true' : undefined} onclick={() => (left = 'diagram')}>{m.diagram_title()}</button>
+					</nav>
+				{:else}<h2>{m.diagram_title()}</h2>{/if}
 				<button type="button" class="button plain new" onclick={() => (dialog = { kind: 'new-class' })}>{m.class_new()}</button>
 			</div>
+			{#if task && left === 'task'}
+				<TaskPanel {task} />
+			{:else}
 			<Diagram
 				{workspace}
 				{call}
@@ -128,6 +152,7 @@
 				rename={(path) => (dialog = { kind: 'rename-class', path })}
 				remove={(path) => (dialog = { kind: 'delete-class', path })}
 			/>
+			{/if}
 			<Bench {workspace} {call} openMenu={(content) => (menu = content)} inspect={(object) => (dialog = { kind: 'inspect', object })} />
 		</div>
 		<div class="right">
@@ -142,14 +167,14 @@
 				</div>
 				<Editor {workspace} bind:this={editor} />
 			</div>
-			<Output {workspace} />
+			<Output {workspace} hiddenTests={task?.info.hidden} />
 		</div>
 	</main>
 </div>
 
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new-class'}
-	<ClassDialog problemWith={(name) => workspace.nameProblem(name)} ondone={createClass} onclose={close} />
+	<ClassDialog tests={workspace.options.mayTest} problemWith={(name) => workspace.nameProblem(name)} ondone={createClass} onclose={close} />
 {:else if dialog?.kind === 'rename-class'}
 	{const path = $derived(dialog.path)}
 	<ClassDialog current={className(path)} problemWith={(name) => workspace.nameProblem(name, path)} ondone={(name) => (workspace.active = project.renameClass(path, name))} onclose={close} />
@@ -291,6 +316,16 @@
 	}
 	.right {
 		flex: 2 1 560px;
+	}
+	h1 {
+		max-width: 420px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.title nav {
+		margin-left: -18px;
+		padding: 0;
 	}
 	.title {
 		display: flex;

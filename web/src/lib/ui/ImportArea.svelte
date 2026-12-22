@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { account } from '../account/user.svelte';
 	import { m } from '../paraglide/messages';
 	import { explainImportError, importProject } from '../project/import';
 	import type { Project } from '../project/project';
@@ -21,8 +22,9 @@
 		if (files.length === 0) return;
 		onproblem('');
 		try {
-			const { id, unusable } = await importProject(files, create);
-			if (unusable.length) onproblem(m.import_unusable({ files: unusable.join(', ') }));
+			const { id, unusable, tests } = await importProject(files, create, account.isTeacher);
+			const notes = [unusable.length && m.import_unusable({ files: unusable.join(', ') }), tests.length && m.import_tests({ files: tests.join(', ') })].filter(Boolean);
+			if (notes.length) onproblem(notes.join(' '));
 			else onopen(id);
 		} catch (error) {
 			onproblem(explainImportError(error, files[0].name));

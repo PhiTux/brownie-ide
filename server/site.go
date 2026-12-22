@@ -98,7 +98,7 @@ func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// The names of the first and the queries of the second change with the content.
-	if strings.HasPrefix(name, "/_app/immutable/") || (strings.HasPrefix(name, "/runtime/") && r.URL.Query().Has("v")) {
+	if strings.HasPrefix(name, "/_app/immutable/") || ((strings.HasPrefix(name, "/runtime/") || strings.HasPrefix(name, "/junit/")) && r.URL.Query().Has("v")) {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache") // that is: ask whether it is still current

@@ -10,8 +10,11 @@
 		const { user } = account;
 		if (!user) return [];
 		const all = [];
-		if (user.role !== 'admin') all.push({ id: '/', text: user.role === 'teacher' ? m.nav_my_projects() : m.nav_overview() });
+		if (user.role === 'teacher') all.push({ id: '/tasks', text: m.nav_tasks() });
+		if (account.isStaff) all.push({ id: '/courses', text: m.nav_courses() });
+		if (user.role === 'student') all.push({ id: '/', text: m.nav_overview() });
 		if (account.isStaff) all.push({ id: '/users', text: m.nav_users() });
+		if (user.role === 'teacher') all.push({ id: '/', text: m.nav_my_projects() });
 		return all;
 	});
 	let menu = $state.raw<MenuContent | null>(null);
@@ -32,7 +35,7 @@
 		<a class="home" href="#/" aria-label={m.app_overview()}><img src={asset('logo.webp')} alt="" width="40" height="40" /></a>
 		{#if account.user}
 			<nav>
-				{#each links as link (link.id)}<a href="#{link.id}" aria-current={page.route.id === link.id ? 'page' : undefined}>{link.text}</a>{/each}
+				{#each links as link (link.id)}<a href="#{link.id}" aria-current={page.route.id === link.id || (link.id !== '/' && page.route.id?.startsWith(link.id)) ? 'page' : undefined}>{link.text}</a>{/each}
 			</nav>
 		{:else}
 			<strong>BROWNIE</strong>
