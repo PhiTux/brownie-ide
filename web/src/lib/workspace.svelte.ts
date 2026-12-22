@@ -299,7 +299,8 @@ export class Workspace {
 		const number = ++this.#asked[kind];
 		await this.#answering;
 		const session = this.#session;
-		if (!session || number !== this.#asked[kind]) return null;
+		// An older runtime does not have these.
+		if (!session?.[kind] || number !== this.#asked[kind]) return null;
 		const sources = Object.fromEntries(this.project.sources());
 		const answer = session[kind]({ ...sources, [path]: text }, path, offset) as Promise<T | null>;
 		this.#answering = answer.then(

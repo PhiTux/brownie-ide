@@ -254,6 +254,19 @@ test('suggestions while typing, also in code with mistakes', async ({ page }) =>
 	await accept();
 	await expect(page.locator('.cm-line')).toHaveCount(lines + 1);
 
+	// Deleting letters brings back what they ruled out.
+	await page.keyboard.type('; zah'); // the line above has no semicolon
+	await expect(popup).toContainText('zahl');
+	await page.keyboard.press('Backspace');
+	await page.keyboard.press('Backspace');
+	await page.keyboard.press('Backspace');
+	await page.keyboard.type('ro');
+	await expect(popup).toContainText('rot');
+	await page.keyboard.press('Backspace');
+	await expect(popup).toContainText('return');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('Backspace');
+
 	// None in comments.
 	await page.keyboard.type('// rot.');
 	await page.waitForTimeout(500);

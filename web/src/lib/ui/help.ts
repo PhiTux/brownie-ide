@@ -72,7 +72,7 @@ async function complete(context: CompletionContext, path: string, ask: Help['com
 }
 
 /** Also for the letters that follow: they do not need another answer. */
-function result(all: Suggestion[], from: number, word: string): CompletionResult | null {
+function result(all: Suggestion[], from: number, word: string, asked = word): CompletionResult | null {
 	const options = matching(all, word).map(option);
 	if (options.length === 0) return null;
 	return {
@@ -85,7 +85,8 @@ function result(all: Suggestion[], from: number, word: string): CompletionResult
 		},
 		update(_, from, to, context) {
 			const longer = context.state.sliceDoc(from, to);
-			return /^[\p{L}\p{N}_$]*$/u.test(longer) ? result(all, from, longer) : null;
+			// The answer has only names that contain the word it was asked for.
+			return longer.startsWith(asked) && /^[\p{L}\p{N}_$]*$/u.test(longer) ? result(all, from, longer, asked) : null;
 		}
 	};
 }
