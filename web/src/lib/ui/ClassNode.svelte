@@ -22,6 +22,13 @@
 		else addEventListener('pointerup', () => setTimeout(() => data.open(anchor)), { once: true });
 	}
 
+	/** Not every browser sends a context menu event for these keys. */
+	function onkeydown(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+		if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+		e.preventDefault();
+		data.open(e.currentTarget);
+	}
+
 	/** Safari on an iPad has no context menu event for a long press. */
 	function onpointerdown(e: PointerEvent & { currentTarget: HTMLElement }) {
 		if (e.pointerType === 'mouse') return;
@@ -48,7 +55,7 @@
 
 <!-- Svelte Flow draws edges only between handles; these are not to be seen. -->
 <Handle type="target" position={Position.Top} isConnectable={false} />
-<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onpointerdown}>
+<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onkeydown} {onpointerdown}>
 	{#if kinds[data.kind]}<span class="kind">{kinds[data.kind]}</span>{/if}
 	<span class="name">{data.name}</span>
 	<span class="state">{states[data.state]()}</span>
