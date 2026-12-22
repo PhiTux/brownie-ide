@@ -11,6 +11,8 @@
 	"home_continue": "Continue",
 	"home_examples": "Examples",
 	"home_example_open": "Open example",
+	"home_source": "Source code (AGPLv3)",
+	"home_runtime": "Java runtime (OpenJDK, GPLv2 with Classpath Exception)",
 	"home_drop": "Drop the ZIP file here",
 	"home_classes": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "1 class", "countPlural=other": "{count} classes" } }],
 	"home_storage_failed": "This browser does not allow saving. It is often turned off in private mode.",

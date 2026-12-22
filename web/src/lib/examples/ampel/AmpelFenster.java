@@ -17,7 +17,7 @@ public class AmpelFenster extends JFrame {
         add(new Anzeige(), BorderLayout.CENTER);
         add(knopf, BorderLayout.SOUTH);
         setSize(210, 380);
-        setLocation(500, 120);
+        setLocation(330, 60);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setVisible(true);
     }

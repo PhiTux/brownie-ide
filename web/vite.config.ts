@@ -29,8 +29,10 @@ export default defineConfig({
 				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true)
 			},
 			adapter: adapter({ pages: 'build' }),
-			// One page for everything, so it runs from any directory of any server.
-			router: { type: 'hash' }
+			// One page for everything, so any server that has files will do.
+			router: { type: 'hash' },
+			// For a server that has the app in a directory, such as "/brownie-ide".
+			paths: { base: (process.env.BASE_PATH ?? '') as '' | `/${string}` }
 		}),
 		paraglideVitePlugin({
 			project: './project.inlang',

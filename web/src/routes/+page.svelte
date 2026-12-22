@@ -155,6 +155,10 @@
 			</ul>
 		</section>
 	</main>
+	<footer>
+		<a href="https://github.com/PhiTux/brownie-ide" rel="external">{m.home_source()}</a>
+		<a href="https://github.com/PhiTux/browser-jvm" rel="external">{m.home_runtime()}</a>
+	</footer>
 </div>
 
 {#if dragging}<div class="drop">{m.home_drop()}</div>{/if}
@@ -319,6 +323,17 @@
 	}
 	.more:hover {
 		background: var(--hover);
+	}
+	footer {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 28px;
+		margin-top: 56px;
+		font-size: 15px;
+	}
+	footer a {
+		color: var(--muted);
+		font-weight: 400;
 	}
 	.drop {
 		position: fixed;

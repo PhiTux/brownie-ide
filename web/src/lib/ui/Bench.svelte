@@ -15,6 +15,7 @@
 
 	async function open(object: BenchObject, anchor: HTMLElement) {
 		// While the program runs, only looking is possible.
+		await workspace.settle();
 		const groups = workspace.running ? [] : await workspace.methodsOf(object.type).catch(() => []);
 		const items = (methods: (typeof groups)[number]['methods']) =>
 			methods.map((member) => ({ text: `${shortType(member.genericReturnType)} ${signature(member)}`, code: true, run: () => call({ kind: 'method', target: object, member }) }));

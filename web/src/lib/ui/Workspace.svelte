@@ -20,7 +20,6 @@
 	let { project }: { project: Project } = $props();
 	// svelte-ignore state_referenced_locally
 	const workspace = new Workspace(project);
-	void workspace.start();
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
@@ -91,6 +90,8 @@
 		</div>
 	</header>
 	<main>
+		<!-- Where the windows of Java programs go: over everything but the header. -->
+		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
 		<div class="left">
 			<div class="card title">
 				<h2>{m.diagram_title()}</h2>
@@ -231,10 +232,17 @@
 		flex: 1;
 	}
 	main {
+		position: relative;
 		display: flex;
 		min-height: 0;
 		flex: 1;
 		gap: 14px;
+	}
+	.windows {
+		position: absolute;
+		z-index: 10;
+		inset: 0;
+		pointer-events: none;
 	}
 	.left,
 	.right {
@@ -305,6 +313,9 @@
 		}
 		main {
 			flex-direction: column;
+		}
+		.windows {
+			position: fixed;
 		}
 		.left,
 		.right {

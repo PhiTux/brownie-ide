@@ -46,6 +46,7 @@
 	async function open(path: string, anchor: HTMLElement) {
 		workspace.active = path;
 		const name = className(path);
+		await workspace.settle();
 		const info = workspace.running ? null : await workspace.describeSource(path);
 		const abstract = info?.modifiers.includes('abstract');
 		const constructors = !info || abstract ? [] : info.constructors.filter((c) => !c.modifiers.includes('private'));
@@ -63,7 +64,7 @@
 				...(info?.methods.some((method) => isMain(method) && !method.modifiers.includes('static')) ? [{ text: m.class_run_main(), run: () => void workspace.run(path) }] : []),
 				...(!info && workspace.ready && !workspace.running ? [{ text: m.action_compile(), run: () => void workspace.compile() }] : [])
 			],
-			empty: info ? m.class_no_constructors() : undefined,
+			empty: workspace.running ? m.runtime_running() : info ? m.class_no_constructors() : undefined,
 			more: [
 				{ text: m.action_rename(), run: () => rename(path) },
 				{ text: m.action_delete(), danger: true, run: () => remove(path) }
@@ -122,6 +123,9 @@
 		font-size: 14px;
 		line-height: 1.4;
 		pointer-events: none;
+	}
+	.hint {
+		background: var(--bg);
 	}
 	.empty {
 		inset: 40px 24px auto;

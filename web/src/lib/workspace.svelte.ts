@@ -65,6 +65,9 @@ export class Workspace {
 	#classes = new Map<string, Promise<ClassInfo>>();
 	#counters = new Map<string, number>();
 	#key = 0;
+	#ended: Promise<void> = Promise.resolve();
+	/** The entry that says that the program has ended. */
+	#finished: number | null = null;
 	#decoders = new Map<number, TextDecoder>();
 	#pendingOutput: { fd: number; text: string }[] = [];
 	#closed = false;
@@ -121,7 +124,7 @@ export class Workspace {
 
 	// ---- the JVM ----
 
-	async start(container?: HTMLElement) {
+	async start(container: HTMLElement) {
 		try {
 			const runtime = await getRuntime((share) => {
 				if (!this.#closed) this.runtime = share >= 1 ? { state: 'starting' } : { state: 'loading', share };
@@ -141,7 +144,7 @@ export class Workspace {
 				libraries,
 				files,
 				jvmOptions: [`-Duser.language=${getLocale()}`],
-				windows: new JavaWindows({ container, onChange: (windows) => (this.windows = windows) }),
+				windows: new JavaWindows({ container, onChange: this.#onWindows }),
 				onOutput: this.#onOutput,
 				onRestart: ({ reason, exitCode }) => {
 					this.bench = [];
@@ -160,6 +163,15 @@ export class Workspace {
 			if (!this.#closed) this.runtime = { state: 'failed', message: error instanceof Error ? error.message : String(error) };
 		}
 	}
+
+	#onWindows = (windows: WindowInfo[]) => {
+		this.windows = windows;
+		// Swing programs often open their window only after main has ended.
+		if (this.#finished !== null && windows.some((w) => w.visible)) {
+			this.output = this.output.filter((entry) => entry.key !== this.#finished);
+			this.#finished = null;
+		}
+	};
 
 	close() {
 		this.#closed = true;
@@ -292,13 +304,14 @@ export class Workspace {
 			if (info && main) candidates.push({ path: p, info, main });
 		}
 		const chosen = candidates.find((c) => c.path === this.active) ?? candidates[0];
-		if (!chosen) return this.#print('info', m.output_no_main());
+		if (!chosen) return void this.#print('info', m.output_no_main());
 		const { info, main } = chosen;
 		this.#print('call', `${shortType(info.name)}.main()`);
 		await this.#guard(async (session) => {
+			this.#finished = null;
 			const target = main.modifiers.includes('static') ? info.name : ((await session.construct(info.name, [], { signature: `${info.name}()` })) as { id: number });
 			await session.invoke(target, main.signature, main.parameters.length ? [[]] : []);
-			if (!this.windows.some((w) => w.visible)) this.#print('info', m.output_finished());
+			if (!this.windows.some((w) => w.visible)) this.#finished = this.#print('info', m.output_finished());
 		});
 	}
 
@@ -332,16 +345,24 @@ export class Workspace {
 	async #guard(run: (session: Session) => Promise<void>) {
 		const session = this.#session;
 		if (!session) return;
-		if (this.running) return this.#print('info', m.output_busy());
+		if (this.running) return void this.#print('info', m.output_busy());
 		this.running = true;
+		const { promise, resolve } = Promise.withResolvers<void>();
+		this.#ended = promise;
 		try {
 			await run(session);
 		} catch (error) {
 			this.#report(error as SessionError);
 		} finally {
 			this.running = false;
+			resolve();
 			this.#flush();
 		}
+	}
+
+	/** Gives a short call the time to end. */
+	async settle() {
+		if (this.running) await Promise.race([this.#ended, new Promise((resolve) => setTimeout(resolve, 400))]);
 	}
 
 	async stop() {
@@ -414,9 +435,10 @@ export class Workspace {
 		this.output = output.slice(-MAX_ENTRIES);
 	}
 
-	#print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place'> = {}) {
+	#print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place'> = {}): number {
 		this.#flush();
-		this.output = [...this.output, { key: this.#key++, kind, text, ...more }].slice(-MAX_ENTRIES);
+		this.output = [...this.output, { key: this.#key, kind, text, ...more }].slice(-MAX_ENTRIES);
+		return this.#key++;
 	}
 
 	#report(error: SessionError) {

@@ -1,0 +1,27 @@
+# The whole of Brownie in one small image: a single program with the web app
+# built in.
+#
+#   docker build -t brownie .
+#   docker run --rm -p 8080:8080 brownie
+
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json web/.npmrc ./
+RUN npm ci --ignore-scripts
+COPY web/ ./
+# Downloads the Java runtime, unless web/static/runtime already has it.
+RUN npm run runtime && npm run build
+
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
+ARG TARGETOS TARGETARCH
+WORKDIR /src/server
+COPY server/ ./
+COPY --from=web /src/web/build/ ./www/
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /brownie .
+
+FROM scratch
+COPY LICENSE /
+COPY --from=server /brownie /brownie
+USER 65534:65534
+EXPOSE 8080
+ENTRYPOINT ["/brownie"]
