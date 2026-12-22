@@ -115,7 +115,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	// The teacher sees that, but not the code.
 	const row = teacher.getByRole('row', { name: mira.name });
 	await expect(row).toContainText('1 von 2', { timeout: 15_000 });
-	await expect(row).toContainText('Nach der Bearbeitungszeit');
+	await expect(row.getByRole('link', { name: 'Öffnen' })).toHaveCount(0);
 	await expect(teacher.getByRole('row', { name: ben.name })).toContainText('Noch nicht begonnen');
 
 	// A test class of one's own is refused.

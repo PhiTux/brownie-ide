@@ -16,9 +16,11 @@
 	import Editor from './Editor.svelte';
 	import History from './History.svelte';
 	import Inspector from './Inspector.svelte';
+	import InviteDialog from './InviteDialog.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import Output from './Output.svelte';
+	import SharingBar from './SharingBar.svelte';
 	import TaskPanel from './TaskPanel.svelte';
 	import { theme } from './theme.svelte';
 
@@ -27,10 +29,10 @@
 	// svelte-ignore state_referenced_locally
 	const workspace = new Workspace(project, {
 		// Students see the tests of a task, but never write any.
-		mayTest: account.isTeacher && (!connection || ['private', 'solution'].includes(connection.info.kind)),
+		mayTest: account.isTeacher && (!connection || connection.info.kind === 'solution' || (connection.info.kind === 'private' && connection.info.mine)),
 		assigned: task
 	});
-	const canRename = $derived(!connection || connection.info.kind === 'private');
+	const canRename = $derived(!connection || (connection.info.kind === 'private' && connection.info.mine));
 	const mine = $derived(!connection || connection.info.mine);
 	const back = $derived(connection?.info.task && connection.info.kind !== 'copy' ? `#/tasks/${connection.info.task}` : '#/');
 	// svelte-ignore state_referenced_locally
@@ -39,7 +41,7 @@
 
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' | 'history' } | null
+		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' | 'history' | 'invite' } | null
 	>(null);
 	const close = () => (dialog = null);
 	let editor: Editor;
@@ -73,6 +75,17 @@
 		link.click();
 		setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 	}
+
+	const openMore = (anchor: HTMLElement) => {
+		menu = {
+			label: account.user!.name,
+			anchor,
+			main: [
+				{ text: m.action_zip(), run: () => void save() },
+				{ text: theme.dark ? m.action_light() : m.action_dark(), run: theme.toggle }
+			]
+		};
+	};
 
 	const status = $derived.by(() => {
 		const { runtime } = workspace;
@@ -123,12 +136,16 @@
 		</div>
 		<span class="space"></span>
 		<div class="card bar">
-			<button type="button" class="button plain" onclick={theme.toggle}>{theme.dark ? m.action_light() : m.action_dark()}</button>
-			<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
+			{#if !account.user}
+				<button type="button" class="button plain" onclick={theme.toggle}>{theme.dark ? m.action_light() : m.action_dark()}</button>
+				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
+			{/if}
+			{#if connection?.info.mine && ['private', 'copy'].includes(connection.info.kind)}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{m.share_invite()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
-			{#if account.user}<span class="person">{account.user.name}</span>{:else if account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
+			{#if account.user}<button type="button" class="button plain person" aria-haspopup="menu" onclick={(e) => openMore(e.currentTarget)}>{account.user.name}</button>{:else if account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
 		</div>
 	</header>
+	{#if connection}<SharingBar project={connection.id} />{/if}
 	<main>
 		<!-- Where the windows of Java programs go: over everything but the header. -->
 		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
@@ -145,13 +162,13 @@
 			{#if task && left === 'task'}
 				<TaskPanel {task} />
 			{:else}
-			<Diagram
-				{workspace}
-				{call}
-				openMenu={(content) => (menu = content)}
-				rename={(path) => (dialog = { kind: 'rename-class', path })}
-				remove={(path) => (dialog = { kind: 'delete-class', path })}
-			/>
+				<Diagram
+					{workspace}
+					{call}
+					openMenu={(content) => (menu = content)}
+					rename={(path) => (dialog = { kind: 'rename-class', path })}
+					remove={(path) => (dialog = { kind: 'delete-class', path })}
+				/>
 			{/if}
 			<Bench {workspace} {call} openMenu={(content) => (menu = content)} inspect={(object) => (dialog = { kind: 'inspect', object })} />
 		</div>
@@ -165,7 +182,7 @@
 					</nav>
 					<button type="button" class="button plain" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
 				</div>
-				<Editor {workspace} bind:this={editor} />
+				<Editor {workspace} awareness={connection?.awareness} bind:this={editor} />
 			</div>
 			<Output {workspace} hiddenTests={task?.info.hidden} />
 		</div>
@@ -187,6 +204,8 @@
 	<Inspector {workspace} object={dialog.object} onclose={close} />
 {:else if dialog?.kind === 'history' && connection}
 	<History {connection} onclose={close} />
+{:else if dialog?.kind === 'invite' && connection}
+	<InviteDialog project={connection.id} onclose={close} />
 {:else if dialog?.kind === 'rename-project'}
 	<NameDialog title={m.project_rename()} current={workspace.name} action={m.action_rename()} ondone={(name) => (project.name = name)} onclose={close} />
 {/if}
@@ -280,8 +299,7 @@
 		padding: 5px;
 	}
 	.person {
-		align-self: center;
-		padding: 0 12px;
+		font-weight: 400;
 	}
 	.stop:not(:disabled) {
 		color: var(--error);

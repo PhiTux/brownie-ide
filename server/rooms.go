@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -114,7 +115,32 @@ func (r *rooms) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 	r.mu.Lock()
 	c.level = level
 	r.mu.Unlock()
+	// The owner sees who is there.
+	if owner, _, err := r.s.ownerOf(c.project); err == nil && owner != user.ID {
+		r.s.live.notify(owner)
+		defer func() {
+			r.mu.Lock()
+			delete(r.conns, c)
+			r.mu.Unlock()
+			r.s.live.notify(owner)
+		}()
+	}
 	r.ws.ServeHTTP(w, request.WithContext(context.WithValue(ctx, connKey{}, c)))
+}
+
+type presence struct{ project, user string }
+
+// present returns who has which project open.
+func (r *rooms) present() []presence {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var all []presence
+	for c := range r.conns {
+		if at := (presence{c.project, c.user}); c.level > mayNothing && !slices.Contains(all, at) {
+			all = append(all, at)
+		}
+	}
+	return all
 }
 
 // recheck ends every connection whose rights have changed.

@@ -361,6 +361,13 @@ type copyRow struct {
 	Open  bool    `json:"open"`
 	Own   *result `json:"own"`
 	Check *result `json:"check"`
+	// What the teacher has asked for or got, during the working time.
+	Share *copyShare `json:"share"`
+}
+
+type copyShare struct {
+	Asked bool   `json:"asked"`
+	Until *int64 `json:"until"`
 }
 
 // courseResults is the table that teachers see.
@@ -391,6 +398,15 @@ func (s *Server) courseResults(c *call) (any, error) {
 			return nil, err
 		}
 		r.Open = level > mayNothing
+		if !r.Over {
+			var share copyShare
+			err := s.db.QueryRow(`SELECT NOT active, until FROM shares WHERE project_id = ? AND user_id = ? AND (NOT active OR until IS NULL OR until > ?)`, *r.Project, c.user.ID, now()).Scan(&share.Asked, &share.Until)
+			if err == nil {
+				r.Share = &share
+			} else if !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+		}
 		if r.Own, err = s.lastResult(*r.Project, "own"); err != nil {
 			return nil, err
 		}

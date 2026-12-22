@@ -39,6 +39,7 @@ export function explain(error: unknown): string {
 		'login-taken': m.error_login_taken,
 		'last-admin': m.error_last_admin,
 		'too-large': m.error_too_large,
+		'request-over': m.error_request_over,
 		'has-tasks': m.error_has_tasks,
 		'last-teacher': m.error_last_teacher,
 		'tests-in-template': m.error_tests_in_template

@@ -5,6 +5,7 @@ import { WebsocketProvider } from 'y-websocket';
 import { Project } from '../project/project';
 import { summarize } from '../project/store';
 import { api, ApiError } from './api';
+import { account } from './user.svelte';
 
 export interface ProjectInfo {
 	id: string;
@@ -16,6 +17,14 @@ export interface ProjectInfo {
 	owner: string;
 	mine: boolean;
 	mayWrite: boolean;
+}
+
+/** How others see the cursor of the user. White text is readable on all of these. */
+const COLORS = ['#1f47d6', '#b3261e', '#0e6b5c', '#7a3ea8', '#a04a00', '#9a2b6b'];
+function introduce(name: string) {
+	const sum = [...name].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)!) % 9973, 0);
+	const color = COLORS[sum % COLORS.length];
+	return { name, color, colorLight: color + '40' };
 }
 
 const SYNC = 0;
@@ -69,6 +78,7 @@ export class Connection {
 	static async open(id: string): Promise<Connection> {
 		const connection = new Connection(id);
 		connection.info = await api<ProjectInfo>('GET', `projects/${id}`);
+		connection.awareness.setLocalStateField('user', introduce(account.user?.name ?? ''));
 		connection.#provider.connect();
 		await connection.#synced.promise;
 		return connection;

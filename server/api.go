@@ -23,6 +23,7 @@ type Server struct {
 	attempts attempts
 	setup    string // code for the first account, empty once there is one
 	rooms    *rooms
+	live     *live
 	repos    repoLocks
 	runs     testRuns
 	mux      *http.ServeMux
@@ -43,12 +44,14 @@ func newServer(dir string) (*Server, error) {
 	if users == 0 {
 		s.setup = newID()[:10]
 	}
+	s.live = newLive()
 	s.rooms = newRooms(s)
 	s.accountRoutes()
 	s.projectRoutes()
 	s.courseRoutes()
 	s.taskRoutes()
 	s.testRoutes()
+	s.shareRoutes()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeError(w, errNotFound) })
 
 	ctx, stop := context.WithCancel(context.Background())

@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { onDestroy } from 'svelte';
+	import type { Awareness } from 'y-protocols/awareness';
 	import * as Y from 'yjs';
 	import { m } from '../paraglide/messages';
 	import type { Workspace } from '../workspace.svelte';
 	import { createEditor, type Editor } from './codemirror';
 
-	let { workspace }: { workspace: Workspace } = $props();
+	let { workspace, awareness }: { workspace: Workspace; awareness?: Awareness } = $props();
 	let host: HTMLElement;
 	let editor: Editor | null = null;
 	const undo = new Map<Y.Text, Y.UndoManager>();
@@ -18,7 +19,7 @@
 		}
 		let manager = undo.get(text);
 		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
-		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint });
+		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint, awareness });
 		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {

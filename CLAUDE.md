@@ -36,6 +36,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
   `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
+  `shares.go` Freigaben und Anfragen, `live.go` meldet offenen Browsern Änderungen,
   `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
   ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
 
@@ -79,4 +80,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   nicht geprüft.
 - [ ] Etappe 5: Kurse, Aufgaben, Tests und Nachprüfen. Tests bestanden (Go und Browser), vom
   Projektinhaber noch nicht geprüft.
-- [ ] Einladen, Anfragen und gemeinsames Bearbeiten, IServ
+- [ ] Etappe 6: Einladen, Anfragen, gemeinsames Bearbeiten mit fremden Schreibmarken. Tests
+  bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur
+  Lehrkräfte; ob Schüler einander einladen dürfen, ist nicht entschieden.
+- [ ] IServ

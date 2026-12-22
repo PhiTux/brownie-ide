@@ -3,8 +3,10 @@
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
 	import { checkCopies, copyFiles, type CopyRow, type TaskCourse, type TaskDetails } from '../account/teaching';
+	import { sharing } from '../account/sharing.svelte';
+	import { account } from '../account/user.svelte';
 	import { fileName } from '../project/project';
-	import { momentOf } from './dates';
+	import { momentOf, timeOf } from './dates';
 	import TestSquares from './TestSquares.svelte';
 
 	/** What the students of a course have made of a task. */
@@ -27,10 +29,14 @@
 	$effect(() => {
 		void refresh();
 		const timer = setInterval(() => !document.hidden && void refresh(), 10_000);
-		return () => clearInterval(timer);
+		const ignore = sharing.listen(refresh);
+		return () => {
+			clearInterval(timer);
+			ignore();
+		};
 	});
 
-	async function work(what: () => Promise<void>) {
+	async function work(what: () => Promise<unknown>) {
 		problem = '';
 		try {
 			await what();
@@ -40,6 +46,8 @@
 		progress = '';
 		await refresh();
 	}
+	let minutes = $state(localStorage.getItem('request-minutes') === '90' ? 90 : 45);
+	const ask = (project: string) => work(() => api('POST', `projects/${project}/request`, { minutes }));
 	const check = () => {
 		progress = m.check_starting();
 		void work(() => checkCopies(task.id, over.map((row) => row.project!), (done) => (progress = m.check_progress({ done: done + 1, all: over.length }))));
@@ -107,12 +115,27 @@
 							{/if}
 						{/if}
 						<td class="muted">{row.project ? momentOf(row.changed) : m.task_not_started()}</td>
-						<td>{#if row.open}<a href="#/s/{row.project}">{m.action_open()}</a>{:else if row.project}<span class="muted">{m.copies_closed()}</span>{/if}</td>
+						<td>
+							{#if row.open}
+								<a href="#/s/{row.project}">{m.action_open()}</a>{#if row.share?.until}<span class="muted">, {m.share_until({ time: timeOf(row.share.until) })}</span>{/if}
+							{:else if row.share?.asked}
+								<span class="muted">{m.request_waiting()}</span>
+								<button type="button" class="link-button" onclick={() => work(() => sharing.end(row.project!, account.user!.id))}>{m.share_take_back()}</button>
+							{:else if row.project}
+								<button type="button" class="link-button" aria-label={m.request_from({ name: row.name })} onclick={() => ask(row.project!)}>{m.request_access()}</button>
+							{/if}
+						</td>
 					</tr>
 				{/each}
 			</tbody>
 		</table>
 	</div>
+	{#if started.length > over.length}
+		<p class="muted">
+			{m.request_text()}
+			<label class="check">{m.request_minutes()} <select class="input" bind:value={minutes} onchange={() => localStorage.setItem('request-minutes', String(minutes))}>{#each [45, 90] as count (count)}<option value={count}>{m.share_option({ count })}</option>{/each}</select></label>
+		</p>
+	{/if}
 	{#if hasTests}<p class="muted">{m.results_text()}</p>{/if}
 {/if}
 

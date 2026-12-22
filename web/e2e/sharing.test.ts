@@ -1,0 +1,125 @@
+import type { Page } from '@playwright/test';
+import { expect, test } from './accounts';
+
+const editor = (page: Page) => page.locator('.code .cm-content');
+const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
+const newClass = async (page: Page, name: string) => {
+	await page.getByRole('button', { name: 'Neue Klasse' }).click();
+	await page.getByLabel('Name der Klasse').fill(name);
+	await page.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+	await expect(editor(page)).toContainText(`class ${name}`);
+};
+/** Writes at the beginning, where nobody else is. */
+const write = async (page: Page, text: string) => {
+	await editor(page).click();
+	await page.keyboard.press('ControlOrMeta+Home');
+	await page.keyboard.type(text);
+};
+
+test('a request during the working time, and writing together', async ({ browser, school }) => {
+	test.setTimeout(90_000);
+	const [mira, lena] = [await school.person('Mira'), await school.person('Lena', 'teacher')];
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
+	const { id: task } = await school.api<{ id: string }>('POST', 'tasks', { title: 'Zusammen', text: '', template: '', solution: '' });
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: Date.now() + 3_600_000, showSolution: false });
+	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+
+	const student = await school.open(browser, mira.login);
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await saved(student);
+	await newClass(student, 'Hund');
+	const teacher = await school.open(browser, lena.login);
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await teacher.getByRole('link', { name: 'Zusammen' }).click();
+	const ask = teacher.getByRole('button', { name: `Zugriff bei ${mira.name} anfragen` });
+
+	// Declined, then allowed.
+	await ask.click();
+	await expect(teacher.getByText('Angefragt, wartet auf Antwort')).toBeVisible();
+	await expect(student.getByText(`${lena.name} möchte deinen Code öffnen und mitschreiben.`)).toBeVisible();
+	await student.getByRole('button', { name: 'Ablehnen' }).click();
+	await ask.click();
+	await student.getByRole('button', { name: 'Erlauben' }).click();
+	await expect(student.getByText(`${lena.name} kann deinen Code öffnen`)).toBeVisible();
+	await teacher.getByRole('row', { name: mira.name }).getByRole('link', { name: 'Öffnen' }).click();
+	await expect(teacher.getByText(`${mira.name} hat den Code bis`)).toBeVisible();
+	await expect(student.getByText(`${lena.name} sieht deinen Code und kann mitschreiben.`)).toBeVisible();
+
+	// Both write, see each other's cursor, and undo only their own.
+	await teacher.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Hund', exact: true }).click();
+	await write(teacher, '// Lehrkraft\n');
+	await expect(editor(student)).toContainText('// Lehrkraft');
+	await expect(student.locator('.cm-ySelectionInfo')).toHaveText(lena.name);
+	await editor(student).click();
+	await student.keyboard.press('ControlOrMeta+End');
+	await student.keyboard.type('// Klasse');
+	await expect(editor(teacher)).toContainText('// Klasse');
+	await expect(teacher.locator('.cm-ySelectionInfo')).toHaveText(mira.name);
+	await teacher.keyboard.press('ControlOrMeta+z');
+	await expect(editor(student)).not.toContainText('// Lehrkraft');
+	await expect(editor(teacher)).toContainText('// Klasse');
+
+	// One click ends it.
+	await student.getByRole('button', { name: 'Freigabe beenden' }).click();
+	await expect(teacher.getByText('Dieses Projekt ist nicht oder nicht mehr')).toBeVisible();
+	await expect(student.getByText(lena.name)).toHaveCount(0);
+	for (const page of [student, teacher]) await page.context().close();
+});
+
+test('an invitation to a private project', async ({ browser, school }) => {
+	test.setTimeout(90_000);
+	const [mira, lena] = [await school.person('Mira'), await school.person('Lena', 'teacher')];
+	const student = await school.open(browser, mira.login);
+	await student.getByRole('button', { name: 'Neues Projekt' }).click();
+	await student.getByRole('dialog').getByRole('textbox').fill('Geheim');
+	await student.getByRole('button', { name: 'Anlegen' }).click();
+	await saved(student);
+
+	// Without a course there is nobody to invite.
+	await student.getByRole('button', { name: 'Lehrkraft einladen' }).click();
+	await expect(student.getByText('Es gibt keine Lehrkraft')).toBeVisible();
+	await student.getByRole('button', { name: 'Abbrechen' }).click();
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
+
+	const teacher = await school.open(browser, lena.login);
+	await expect(teacher.getByText('Geheim')).toHaveCount(0);
+	await student.getByRole('button', { name: 'Lehrkraft einladen' }).click();
+	await student.getByRole('combobox', { name: 'Lehrkraft' }).selectOption(lena.name);
+	await student.getByLabel('Wie lange').selectOption('Bis ich es beende');
+	await student.getByRole('button', { name: 'Einladen', exact: true }).click();
+	await expect(student.getByText('Das gilt, bis du es beendest.')).toBeVisible();
+	await teacher.getByRole('link', { name: `${mira.name}: Geheim` }).click();
+	await expect(teacher.getByText(`${mira.name} hat den Code freigegeben.`)).toBeVisible();
+
+	// The teacher does not leave tests in a project of a student.
+	await teacher.getByRole('button', { name: 'Neue Klasse' }).click();
+	await expect(teacher.getByRole('dialog')).toBeVisible();
+	await expect(teacher.getByText('Testklasse (JUnit)')).toHaveCount(0);
+	await teacher.getByRole('button', { name: 'Abbrechen' }).click();
+	await teacher.getByRole('button', { name: 'Zugriff beenden' }).click();
+	await expect(student.getByText(lena.name)).toHaveCount(0);
+	for (const page of [student, teacher]) await page.context().close();
+});
+
+test('one user in two tabs', async ({ browser, school }) => {
+	const mira = await school.person('Mira');
+	const one = await school.open(browser, mira.login);
+	await one.getByRole('button', { name: 'Neues Projekt' }).click();
+	await one.getByRole('dialog').getByRole('textbox').fill('Doppelt');
+	await one.getByRole('button', { name: 'Anlegen' }).click();
+	await saved(one);
+	const two = await one.context().newPage();
+	await two.goto(one.url());
+	await saved(two);
+	await newClass(one, 'Hund');
+	await two.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Hund', exact: true }).click();
+	await write(two, '// zwei\n');
+	await expect(editor(one)).toContainText('// zwei');
+	// That is nobody else.
+	await expect(one.getByText('sieht deinen Code')).toHaveCount(0);
+	await one.context().close();
+});

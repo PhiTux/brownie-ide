@@ -61,6 +61,8 @@ export interface CopyRow {
 	changed: number;
 	over: boolean;
 	open: boolean;
+	/** What the teacher has asked for or got, during the working time. */
+	share: { asked: boolean; until: number | null } | null;
 	own: Result | null;
 	check: Result | null;
 }

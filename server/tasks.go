@@ -341,6 +341,7 @@ func (s *Server) dueChanged() error {
 // endWorkingTimes keeps the state that each copy had when its time was over,
 // and closes and opens doors that depend on the time.
 func (s *Server) endWorkingTimes() {
+	s.endShares()
 	projects, err := strings1(s.db, `SELECT c.project_id FROM copies c JOIN copy_due d USING (project_id) JOIN projects p ON p.id = c.project_id
 		WHERE c.due_commit IS NULL AND d.due <= ? AND p.created < d.due LIMIT 500`, now())
 	if err != nil {

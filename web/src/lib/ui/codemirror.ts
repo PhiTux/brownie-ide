@@ -8,6 +8,7 @@ import { EditorState, StateEffect, StateField, type Extension } from '@codemirro
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import type { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 import type { Diagnostic } from '../runtime/runtime';
 import { format } from '../java/format';
@@ -61,6 +62,10 @@ const look = EditorView.theme({
 	'.cm-call-hint': { maxWidth: 'min(640px, 92vw)', padding: '6px 12px', fontFamily: 'var(--mono)', fontSize: '15px', lineHeight: '1.5' },
 	'.cm-call-hint strong': { color: 'var(--accent)' },
 	'.cm-call-hint .doc': { color: 'var(--muted)', fontFamily: 'var(--sans)' },
+	// The cursors of others, with their names.
+	'.cm-ySelectionInfo': { top: '-1.45em', padding: '0 6px', borderRadius: '6px 6px 6px 0', opacity: 1, fontFamily: 'var(--sans)', fontSize: '12px', fontWeight: 600, lineHeight: '1.45' },
+	'.cm-line:first-child .cm-ySelectionInfo': { top: '1.55em', borderRadius: '0 6px 6px 6px' },
+	'.cm-ySelectionCaretDot': { display: 'none' },
 	'.cm-message.warning': { backgroundColor: 'var(--hover)', color: 'var(--muted)' }
 });
 
@@ -136,7 +141,7 @@ export function readOnly(label: string): Extension {
 	];
 }
 
-export function createEditor(parent: HTMLElement, { compile, completions, callHint }: { compile: () => void } & Help): Editor {
+export function createEditor(parent: HTMLElement, { compile, completions, callHint, awareness }: { compile: () => void; awareness?: Awareness } & Help): Editor {
 	const view = new EditorView({ parent });
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
 	let current: { text: Y.Text; undo: Y.UndoManager; isJava: boolean } | null = null;
@@ -182,7 +187,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint })] : EditorView.lineWrapping, yCollab(text, null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint })] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;

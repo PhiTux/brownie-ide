@@ -20,17 +20,17 @@
 		opening
 			.then(async (result) => ({ result, copy: result.info.kind === 'copy' ? await CopyTask.load(result) : undefined }))
 			.then(
-			({ result, copy }) => {
-				if (!current) return;
-				task = copy;
-				connection = result;
-			},
-			(error) => {
-				if (!current) return;
-				problem = error instanceof ApiError && error.code === 'not-found' ? m.project_closed() : explain(error);
-				if (error instanceof ApiError && error.code === 'login') void account.refresh();
-			}
-		);
+				({ result, copy }) => {
+					if (!current) return;
+					task = copy;
+					connection = result;
+				},
+				(error) => {
+					if (!current) return;
+					problem = error instanceof ApiError && error.code === 'not-found' ? m.project_closed() : explain(error);
+					if (error instanceof ApiError && error.code === 'login') void account.refresh();
+				}
+			);
 		return () => {
 			current = false;
 			void opening.then(

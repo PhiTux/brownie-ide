@@ -39,8 +39,11 @@ func (s *Server) accessTo(project string, user *User) (access, error) {
 		// Once the time to work on it is over.
 		may, err = has(s.db, `SELECT 1 FROM copy_due d JOIN copy_teachers ct USING (project_id) WHERE project_id = ? AND d.due <= ? AND ct.user_id = ?`, project, now(), user.ID)
 	}
-	if may {
-		return mayWrite, err
+	if !may && err == nil {
+		may, err = has(s.db, `SELECT 1 FROM shares WHERE project_id = ? AND user_id = ? AND active AND (until IS NULL OR until > ?)`, project, user.ID, now())
+	}
+	if may && err == nil {
+		return mayWrite, nil
 	}
 	return mayNothing, err
 }

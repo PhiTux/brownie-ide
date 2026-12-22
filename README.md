@@ -27,7 +27,8 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
   (JUnit 6 and 4). Students see which tests pass and the teacher's hints, never the tests.
   All tests run in the browser; teachers can run them again after the working time
 
-Working on the same project together is planned.
+- Teachers see code during the working time only after the student has allowed it or invited
+  them. Then both write in the same project, with each other's cursors, until it ends
 
 ## Run it
 

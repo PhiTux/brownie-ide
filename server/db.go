@@ -185,6 +185,18 @@ CREATE VIEW task_teachers AS
 	SELECT id AS task_id, owner_id AS user_id FROM tasks
 	UNION
 	SELECT tc.task_id, ct.user_id FROM task_courses tc JOIN course_teachers ct ON ct.course_id = tc.course_id;
+`, `
+-- Teachers that the owner has let into a project, or who have asked.
+CREATE TABLE shares (
+	project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	active INTEGER NOT NULL, -- 0: asked, without an answer
+	minutes INTEGER, -- how long, NULL: until it is ended
+	until INTEGER, -- NULL: until it is ended
+	created INTEGER NOT NULL,
+	PRIMARY KEY (project_id, user_id)
+);
+CREATE INDEX shares_user ON shares(user_id);
 `}
 
 func openDB(dir string) (*sql.DB, error) {

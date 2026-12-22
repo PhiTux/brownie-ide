@@ -4,6 +4,7 @@
 	import { m } from '../paraglide/messages';
 	import { account } from '../account/user.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
+	import SharingBar from './SharingBar.svelte';
 	import { theme, toggleLanguage } from './theme.svelte';
 
 	const links = $derived.by(() => {
@@ -51,12 +52,21 @@
 		{/if}
 	</div>
 </header>
+<div class="sharing"><SharingBar /></div>
 {#if menu}<Menu {...menu} onclose={() => (menu = null)} />{/if}
 
 <style>
 	header {
 		border-bottom: 1px solid var(--line);
 		background: var(--surface);
+	}
+	.sharing {
+		max-width: 1400px;
+		margin: 0 auto;
+		padding: 14px 32px 0;
+	}
+	.sharing:not(:has(p)) {
+		display: none;
 	}
 	header > div {
 		display: flex;
