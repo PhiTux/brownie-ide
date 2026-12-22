@@ -1,0 +1,161 @@
+<script lang="ts" module>
+	export interface MenuItem {
+		text: string;
+		/** Java code, in the code font. */
+		code?: boolean;
+		danger?: boolean;
+		run: () => void;
+	}
+	/** Items under a heading that opens them. */
+	export interface MenuGroup {
+		title: string;
+		items: MenuItem[];
+	}
+	export interface MenuContent {
+		label: string;
+		/** What it opened from. */
+		anchor: HTMLElement;
+		main: MenuItem[];
+		/** Shown instead of main, if that is empty. */
+		empty?: string;
+		groups?: MenuGroup[];
+		more?: MenuItem[];
+	}
+</script>
+
+<script lang="ts">
+	let { label, anchor, main, empty, groups = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
+	let opened = $state<string | null>(null);
+
+	function place(menu: HTMLElement) {
+		menu.showPopover();
+		const update = () => {
+			const from = anchor.getBoundingClientRect();
+			const { offsetWidth: width, scrollHeight } = menu;
+			const below = innerHeight - from.bottom - 16;
+			const above = from.top - 16;
+			const down = below >= Math.min(scrollHeight, 260) || below >= above;
+			const room = Math.max(120, down ? below : above);
+			menu.style.maxHeight = `${room}px`;
+			menu.style.left = `${Math.max(8, Math.min(from.left, innerWidth - width - 8))}px`;
+			menu.style.top = down ? `${from.bottom + 6}px` : `${from.top - Math.min(scrollHeight, room) - 6}px`;
+		};
+		update();
+		const observer = new ResizeObserver(update);
+		for (const child of menu.children) observer.observe(child);
+		menu.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+		return () => observer.disconnect();
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key === 'Tab') return onclose();
+		const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+		if (!step) return;
+		e.preventDefault();
+		const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
+		const index = items.indexOf(document.activeElement as HTMLElement);
+		items[(index + step + items.length) % items.length]?.focus();
+	}
+
+	function choose(item: MenuItem) {
+		// First the focus, so that a dialog gives it back to what the menu was for.
+		anchor.focus({ preventScroll: true });
+		const { run } = item;
+		onclose();
+		run();
+	}
+</script>
+
+{#snippet entry(item: MenuItem)}
+	<button type="button" role="menuitem" class={{ code: item.code, danger: item.danger }} onclick={() => choose(item)}>{item.text}</button>
+{/snippet}
+
+<div
+	class="menu"
+	popover="auto"
+	role="menu"
+	tabindex="-1"
+	aria-label={label}
+	{@attach place}
+	{onkeydown}
+	ontoggle={(e) => {
+		if (e.newState === 'closed') onclose();
+	}}
+>
+	<div>
+		{#each main as item, i (i)}{@render entry(item)}{:else}{#if empty}<p>{empty}</p>{/if}{/each}
+		{#each groups as group (group.title)}
+			<button type="button" role="menuitem" class="group" aria-expanded={opened === group.title} onclick={() => (opened = opened === group.title ? null : group.title)}>
+				<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 7 5 3 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
+				{group.title}
+			</button>
+			{#if opened === group.title}{#each group.items as item, i (i)}{@render entry(item)}{/each}{/if}
+		{/each}
+		{#if more.length}
+			<hr />
+			{#each more as item, i (i)}{@render entry(item)}{/each}
+		{/if}
+	</div>
+</div>
+
+<style>
+	.menu {
+		position: fixed;
+		inset: auto;
+		min-width: 220px;
+		max-width: min(420px, calc(100vw - 16px));
+		margin: 0;
+		padding: 6px 0;
+		overflow: auto;
+		border: 1px solid var(--strong);
+		border-radius: 16px;
+		background: var(--surface);
+		color: var(--ink);
+		box-shadow: var(--shadow-high);
+	}
+	button {
+		display: block;
+		width: 100%;
+		min-height: 44px;
+		padding: 8px 16px;
+		border: 0;
+		background: transparent;
+		text-align: left;
+		overflow-wrap: anywhere;
+		cursor: pointer;
+	}
+	button:hover,
+	button:focus-visible {
+		background: var(--hover);
+		outline-offset: -3px;
+	}
+	.code {
+		font: 15px/1.4 var(--mono);
+	}
+	.danger {
+		color: var(--error);
+	}
+	.group {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		color: var(--muted);
+		font-size: 15px;
+	}
+	.group svg {
+		flex: none;
+	}
+	.group[aria-expanded='true'] svg {
+		transform: rotate(90deg);
+	}
+	p {
+		padding: 10px 16px;
+		color: var(--muted);
+		font-size: 15px;
+	}
+	hr {
+		margin: 6px 0;
+		border: 0;
+		border-top: 1px solid var(--line);
+	}
+</style>

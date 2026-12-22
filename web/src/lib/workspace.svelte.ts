@@ -1,0 +1,452 @@
+import { analyse, arrows, binaryName, className, codeOnly, type SourceInfo } from './java/source';
+import { formatValue, isObject, shortType, type JavaValue } from './java/values';
+import { m } from './paraglide/messages';
+import { getLocale } from './paraglide/runtime';
+import type { Project } from './project/project';
+import { getRuntime, type ClassInfo, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
+
+export interface BenchObject {
+	name: string;
+	type: string;
+	id: number;
+}
+
+/** A line, or several of one kind, in the output. */
+export interface OutputEntry {
+	key: number;
+	kind: 'out' | 'error' | 'call' | 'value' | 'info' | 'success' | 'input';
+	text: string;
+	/** An object the user can put on the bench. */
+	object?: { type: string; id: number };
+	/** A place in the code the text is about. */
+	place?: Place;
+}
+
+export interface Place {
+	path: string;
+	line: number;
+	column?: number;
+}
+
+export type RuntimeState = { state: 'loading'; share: number } | { state: 'starting' } | { state: 'ready' } | { state: 'failed'; message: string };
+
+/** A constructor or method that was picked and may need arguments. */
+export type Call = { kind: 'new'; className: string; member: Executable } | { kind: 'method'; target: BenchObject | string; member: Method };
+
+const MAX_ENTRIES = 1000;
+const MAX_TEXT = 200_000;
+
+export class Workspace {
+	name = $state('');
+	/** What the diagram and the tabs show. */
+	sources = $state.raw<Map<string, SourceInfo>>(new Map());
+	textFiles = $state.raw<string[]>([]);
+	positions = $state.raw<Map<string, { x: number; y: number }>>(new Map());
+	arrows = $derived(arrows(this.sources));
+	active = $state<string | null>(null);
+	/** Where the editor should go; a new object each time. */
+	jump = $state.raw<Place | null>(null);
+
+	runtime = $state.raw<RuntimeState>({ state: 'loading', share: 0 });
+	/** Sources changed since they were compiled, and what depends on them. */
+	stale = $state.raw<Set<string>>(new Set());
+	diagnostics = $state.raw<Diagnostic[]>([]);
+	compiling = $state(false);
+	running = $state(false);
+	windows = $state.raw<WindowInfo[]>([]);
+	bench = $state.raw<BenchObject[]>([]);
+	output = $state.raw<OutputEntry[]>([]);
+
+	readonly ready = $derived(this.runtime.state === 'ready');
+	readonly canStop = $derived(this.running || this.windows.some((w) => w.visible));
+
+	#session: Session | null = null;
+	#compiled = new Map<string, string>();
+	#classes = new Map<string, Promise<ClassInfo>>();
+	#counters = new Map<string, number>();
+	#key = 0;
+	#decoders = new Map<number, TextDecoder>();
+	#pendingOutput: { fd: number; text: string }[] = [];
+	#closed = false;
+
+	constructor(readonly project: Project) {
+		this.#refresh();
+		this.active = [...this.sources.keys()][0] ?? this.textFiles[0] ?? null;
+		project.files.observeDeep(this.#refresh);
+		project.diagram.observe(this.#refreshPositions);
+		project.info.observe(this.#refresh);
+	}
+
+	// ---- the project ----
+
+	#refresh = () => {
+		const { project } = this;
+		this.name = project.name;
+		const infos = new Map<string, SourceInfo>();
+		for (const [path, text] of project.sources()) infos.set(path, analyse(text));
+		this.sources = infos;
+		this.textFiles = [...project.texts().keys()].filter((path) => !path.endsWith('.java'));
+		if (this.active && !project.files.has(this.active)) this.active = [...infos.keys()][0] ?? this.textFiles[0] ?? null;
+		this.#refreshPositions();
+		this.#refreshStale();
+	};
+
+	#refreshPositions = () => {
+		this.positions = new Map(this.project.diagram);
+	};
+
+	#refreshStale() {
+		const texts = this.project.sources();
+		const stale = new Set([...texts].filter(([path, text]) => this.#compiled.get(path) !== text).map(([path]) => path));
+		for (const path of this.#compiled.keys()) if (!texts.has(path)) for (const p of texts.keys()) stale.add(p);
+		const all = arrows(this.sources);
+		for (let size = -1; size !== stale.size; ) {
+			size = stale.size;
+			for (const arrow of all) if (stale.has(arrow.to)) stale.add(arrow.from);
+		}
+		this.stale = stale;
+	}
+
+	/** Why a name can't be given to a class, or null. */
+	nameProblem(name: string, except?: string): 'invalid' | 'taken' | null {
+		if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(name)) return 'invalid';
+		const taken = [...this.sources.keys()].some((path) => path !== except && className(path).toLowerCase() === name.toLowerCase());
+		return taken ? 'taken' : null;
+	}
+
+	goTo(place: Place) {
+		this.active = place.path;
+		this.jump = { ...place };
+	}
+
+	// ---- the JVM ----
+
+	async start(container?: HTMLElement) {
+		try {
+			const runtime = await getRuntime((share) => {
+				if (!this.#closed) this.runtime = share >= 1 ? { state: 'starting' } : { state: 'loading', share };
+			});
+			if (this.#closed) return;
+			this.runtime = { state: 'starting' };
+			const binaries = this.project.binaries();
+			const files: Record<string, Uint8Array | string> = {};
+			const libraries: Record<string, Uint8Array> = {};
+			for (const [path, data] of binaries) {
+				if (path.toLowerCase().endsWith('.jar')) libraries[path.slice(path.lastIndexOf('/') + 1)] = data;
+				else files[path] = data;
+			}
+			for (const [path, text] of this.project.texts()) if (!path.endsWith('.java')) files[path] = text;
+			const session = await JavaSession.start({
+				runtime,
+				libraries,
+				files,
+				jvmOptions: [`-Duser.language=${getLocale()}`],
+				windows: new JavaWindows({ container, onChange: (windows) => (this.windows = windows) }),
+				onOutput: this.#onOutput,
+				onRestart: ({ reason, exitCode }) => {
+					this.bench = [];
+					this.windows = [];
+					if (reason === 'exited') this.#print('info', m.output_exited({ code: exitCode ?? 0 }));
+					else if (reason === 'crashed') this.#print('error', m.output_crashed());
+				}
+			});
+			if (this.#closed) return session.close();
+			this.#session = session;
+			this.runtime = { state: 'ready' };
+			// So that a click on a class offers its constructors right away.
+			if (this.sources.size > 0) await this.compile({ quiet: true });
+		} catch (error) {
+			console.error(error);
+			if (!this.#closed) this.runtime = { state: 'failed', message: error instanceof Error ? error.message : String(error) };
+		}
+	}
+
+	close() {
+		this.#closed = true;
+		this.project.files.unobserveDeep(this.#refresh);
+		this.project.diagram.unobserve(this.#refreshPositions);
+		this.project.info.unobserve(this.#refresh);
+		this.#session?.close();
+		this.#session = null;
+	}
+
+	/** Compiles everything. quiet: says nothing about errors in the output. */
+	async compile({ quiet = false } = {}): Promise<boolean> {
+		const session = this.#session;
+		if (!session || this.compiling) return false;
+		if (this.sources.size === 0) {
+			if (!quiet) this.#print('info', m.output_no_classes());
+			return false;
+		}
+		this.compiling = true;
+		try {
+			this.#renameFilesByType();
+			if (this.running) await this.stop();
+			const texts = this.project.sources();
+			const { success, diagnostics } = await session.compile(Object.fromEntries(texts));
+			// Places are in the text that was compiled, not in a later one.
+			this.diagnostics = diagnostics.filter((d) => d.file && this.project.text(d.file)?.toString() === texts.get(d.file));
+			if (success) {
+				this.#compiled = texts;
+				this.#classes.clear();
+				this.bench = [];
+				this.#counters.clear();
+				this.#refreshStale();
+			}
+			const errors = diagnostics.filter((d) => d.kind === 'error');
+			if (quiet) return success;
+			if (success) this.#print('success', m.output_compiled({ count: texts.size }));
+			else {
+				this.#print('error', m.output_compile_failed({ count: errors.length }));
+				for (const d of errors.slice(0, 20)) {
+					this.#print('error', `${d.file ? `${d.file}:${d.line}  ` : ''}${d.message}`, d.file ? { place: { path: d.file, line: d.line, column: d.column } } : {});
+				}
+				const first = errors.find((d) => d.file);
+				if (first && !errors.some((d) => d.file === this.active)) this.active = first.file;
+			}
+			return success;
+		} catch (error) {
+			this.#report(error as SessionError);
+			return false;
+		} finally {
+			this.compiling = false;
+		}
+	}
+
+	/** Who renames a class in the code gets the file renamed too. */
+	#renameFilesByType() {
+		for (const [path, info] of this.sources) {
+			if (!info.name || info.name === className(path) || !info.isPublic || this.nameProblem(info.name, path)) continue;
+			const target = this.project.renameFile(path, info.name);
+			if (this.active === path || this.active === null) this.active = target;
+		}
+	}
+
+	async #compiledOrNot(): Promise<boolean> {
+		return this.stale.size === 0 || (await this.compile());
+	}
+
+	describe(name: string): Promise<ClassInfo> {
+		if (!this.#session) return Promise.reject(new Error('not ready'));
+		let info = this.#classes.get(name);
+		if (!info) {
+			info = this.#session.describeClass(name).then((result) => this.#inSourceOrder(result));
+			this.#classes.set(name, info);
+			info.catch(() => this.#classes.delete(name));
+		}
+		return info;
+	}
+
+	/** Java does not say in which order the methods were written. */
+	#inSourceOrder(info: ClassInfo): ClassInfo {
+		const source = [...this.sources].find(([path, source]) => binaryName(path, source) === info.name);
+		const text = source && this.project.text(source[0]);
+		if (!text) return info;
+		const code = codeOnly(text.toString());
+		const place = new Map<string, number>();
+		for (const { name } of info.methods) place.set(name, code.search(new RegExp(`[\\p{L}\\p{N}_$>\\]]\\s+${name.replaceAll('$', '\\$')}\\s*\\(`, 'u')));
+		return { ...info, methods: [...info.methods].sort((a, b) => place.get(a.name)! - place.get(b.name)!) };
+	}
+
+	/** The class of a source file, or null if it has none that is compiled. */
+	async describeSource(path: string): Promise<ClassInfo | null> {
+		const info = this.sources.get(path);
+		if (!info || this.stale.has(path)) return null;
+		return this.describe(binaryName(path, info)).catch(() => null);
+	}
+
+	/** The methods to offer for an object, by the class that declares them. */
+	async methodsOf(type: string): Promise<{ type: string; methods: Method[] }[]> {
+		const groups: { type: string; methods: Method[] }[] = [];
+		const seen = new Set<string>();
+		for (let name: string | null = type; name; ) {
+			const info: ClassInfo = await this.describe(name);
+			const own = !name.startsWith('java');
+			const methods = info.methods.filter((method) => {
+				if (method.modifiers.includes('static') || method.modifiers.includes('private')) return false;
+				if (!own && !method.modifiers.includes('public')) return false;
+				if (seen.has(method.signature)) return false; // overridden
+				seen.add(method.signature);
+				return true;
+			});
+			if (methods.length) groups.push({ type: name, methods });
+			name = info.superclass;
+		}
+		return groups;
+	}
+
+	inspect(target: { id: number }, offset = 0) {
+		if (!this.#session) return Promise.reject(new Error('not ready'));
+		return this.#session.inspect(target, { offset, limit: 100 });
+	}
+
+	// ---- running ----
+
+	/** Runs main of the class, or of the only class that has one. */
+	async run(path?: string) {
+		if (!this.ready || this.running || !(await this.#compiledOrNot())) return;
+		const candidates: { path: string; info: ClassInfo; main: Method }[] = [];
+		for (const p of path ? [path] : this.sources.keys()) {
+			const info = await this.describeSource(p);
+			const main = info?.methods.find(isMain);
+			if (info && main) candidates.push({ path: p, info, main });
+		}
+		const chosen = candidates.find((c) => c.path === this.active) ?? candidates[0];
+		if (!chosen) return this.#print('info', m.output_no_main());
+		const { info, main } = chosen;
+		this.#print('call', `${shortType(info.name)}.main()`);
+		await this.#guard(async (session) => {
+			const target = main.modifiers.includes('static') ? info.name : ((await session.construct(info.name, [], { signature: `${info.name}()` })) as { id: number });
+			await session.invoke(target, main.signature, main.parameters.length ? [[]] : []);
+			if (!this.windows.some((w) => w.visible)) this.#print('info', m.output_finished());
+		});
+	}
+
+	/** args: as the user wrote them, for the output; values: for Java. */
+	async call(call: Call, args: string[], values: unknown[]) {
+		const written = args.map((arg, i) => (call.member.parameters[i].type === 'java.lang.String' && typeof values[i] === 'string' ? formatValue({ type: 'java.lang.String', value: values[i] as string }) : arg.trim())).join(', ');
+		if (call.kind === 'new') {
+			const type = shortType(call.className);
+			const name = this.freeName(type);
+			this.#print('call', `${name} = new ${type}(${written})`);
+			await this.#guard(async (session) => {
+				const object = await session.construct(call.className, values, { signature: call.member.signature });
+				this.addToBench(object as { type: string; id: number }, name);
+			});
+		} else {
+			const { target, member } = call;
+			const on = typeof target === 'string' ? shortType(target) : target.name;
+			this.#print('call', `${on}.${member.name}(${written})`);
+			await this.#guard(async (session) => {
+				const value = await session.invoke(typeof target === 'string' ? target : { id: target.id }, member.signature, values);
+				if (value.type !== 'void') this.#printValue(value);
+			});
+		}
+	}
+
+	#printValue(value: JavaValue) {
+		const text = isObject(value) ? formatValue(value) : `${formatValue(value)}  (${shortType(value.type)})`;
+		this.#print('value', text, isObject(value) ? { object: { type: value.type, id: value.id! } } : {});
+	}
+
+	async #guard(run: (session: Session) => Promise<void>) {
+		const session = this.#session;
+		if (!session) return;
+		if (this.running) return this.#print('info', m.output_busy());
+		this.running = true;
+		try {
+			await run(session);
+		} catch (error) {
+			this.#report(error as SessionError);
+		} finally {
+			this.running = false;
+			this.#flush();
+		}
+	}
+
+	async stop() {
+		if (!this.#session) return;
+		const { restarted } = await this.#session.stop();
+		this.#print('info', restarted ? m.output_stopped_restarted() : m.output_stopped());
+	}
+
+	async input(line: string) {
+		if (!this.#session) return;
+		this.#print('input', line + '\n');
+		await this.#session.input(line + '\n');
+	}
+
+	async endInput() {
+		await this.#session?.endInput();
+	}
+
+	// ---- the object bench ----
+
+	freeName(type: string): string {
+		const simple = type.replace(/<.*/, '').replaceAll('[]', 'Array').split('.').at(-1)!;
+		const base = simple[0].toLowerCase() + simple.slice(1);
+		let number = (this.#counters.get(base) ?? 0) + 1;
+		while (this.bench.some((object) => object.name === base + number)) number++;
+		return base + number;
+	}
+
+	addToBench(object: { type: string; id: number }, name = this.freeName(shortType(object.type))) {
+		const base = name.replace(/\d+$/, '');
+		this.#counters.set(base, Number(name.slice(base.length)) || 0);
+		this.bench = [...this.bench, { name, type: object.type, id: object.id }];
+	}
+
+	removeFromBench(object: BenchObject) {
+		this.bench = this.bench.filter((other) => other !== object);
+		if (!this.bench.some((other) => other.id === object.id) && !this.output.some((entry) => entry.object?.id === object.id)) {
+			this.#session?.release({ id: object.id }).catch(() => {});
+		}
+	}
+
+	// ---- the output ----
+
+	clearOutput() {
+		this.#pendingOutput = [];
+		this.output = [];
+	}
+
+	#onOutput = (fd: number, bytes: Uint8Array) => {
+		let decoder = this.#decoders.get(fd);
+		if (!decoder) this.#decoders.set(fd, (decoder = new TextDecoder()));
+		const text = decoder.decode(bytes, { stream: true });
+		if (this.#pendingOutput.length === 0) setTimeout(() => this.#flush(), 30);
+		const last = this.#pendingOutput.at(-1);
+		if (last?.fd === fd) last.text = (last.text + text).slice(-MAX_TEXT);
+		else this.#pendingOutput.push({ fd, text });
+	};
+
+	#flush() {
+		const pending = this.#pendingOutput;
+		if (pending.length === 0) return;
+		this.#pendingOutput = [];
+		const output = [...this.output];
+		for (const { fd, text } of pending) {
+			const kind = fd === 2 ? 'error' : 'out';
+			const last = output.at(-1);
+			if (last && last.kind === kind && !last.place) output[output.length - 1] = { ...last, text: (last.text + text).slice(-MAX_TEXT) };
+			else output.push({ key: this.#key++, kind, text });
+		}
+		this.output = output.slice(-MAX_ENTRIES);
+	}
+
+	#print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place'> = {}) {
+		this.#flush();
+		this.output = [...this.output, { key: this.#key++, kind, text, ...more }].slice(-MAX_ENTRIES);
+	}
+
+	#report(error: SessionError) {
+		this.#flush();
+		if (error.code === 'exception' && error.exception) {
+			const { type, message, frames } = error.exception;
+			const place = (frame: (typeof frames)[number]) => {
+				const path = [...this.sources.keys()].find((p) => frame.file && (p === frame.file || p.endsWith('/' + frame.file)) && this.#owns(p, frame.class));
+				return path ? { path, line: frame.line } : undefined;
+			};
+			this.#print('error', `${shortType(type)}${message ? ': ' + message : ''}`);
+			for (const frame of frames.slice(0, 12)) {
+				const at = place(frame);
+				if (at) this.#print('error', `    ${m.output_at({ place: `${shortType(frame.class)}.${frame.method}`, file: frame.file ?? '', line: frame.line })}`, { place: at });
+			}
+		} else if (error.code === 'busy') this.#print('info', m.output_busy());
+		// Reported by stop() and onRestart.
+		else if (!['stopped', 'exited', 'crashed', 'closed'].includes(error.code)) this.#print('error', error.message);
+	}
+
+	#owns(path: string, frameClass: string): boolean {
+		const name = binaryName(path, this.sources.get(path)!);
+		const packageOf = (s: string) => s.slice(0, s.lastIndexOf('.') + 1);
+		return packageOf(name) === packageOf(frameClass);
+	}
+}
+
+export function isMain(method: Method): boolean {
+	if (method.name !== 'main' || method.returnType !== 'void' || method.modifiers.includes('private')) return false;
+	const { parameters } = method;
+	return parameters.length === 0 || (parameters.length === 1 && parameters[0].type === 'java.lang.String[]');
+}
+

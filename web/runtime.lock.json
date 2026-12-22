@@ -1,0 +1,13 @@
+{
+	"url": "https://phitux.github.io/browser-jvm/playground/",
+	"files": {
+		"java.js": "bde0366686b7e4ba89b993e08cef151f0cb75d1ce3e5e464aab6a9ae9a0fa957",
+		"java.wasm": "92be2b755a32d7bbdbd5548e0ad7384618b64933d00c3b4c687353082b2bf2bc",
+		"jdk.bundle.gz": "964cc9453969cf12efd024abbd6f9ff6ec77175210458bf34e4536b0c21adeda",
+		"jvm-host.js": "6c5cbf4f8738ae229d8b0677ab91aaf516a8d2586388e51ae8123f0ccd48fd3b",
+		"session-worker.js": "84ffc4fd42493f558247ae90f1f7c5fe2804dc65e090ba259fb15ae0edbca58d",
+		"session.jar": "c341a60c8338d75bf8729ec60c34b5ea55f97ce4df2a7a6937a5ba1d7f52d901",
+		"session.js": "8f1a9576fc5ce354651284b32a53f92a721b062c9059f72ac80fd1dceef1e7e0",
+		"windows.js": "e54ec758cb323516870a12b50b73c70b635a3fdb9b3ade9c49daaa59d6217152"
+	}
+}

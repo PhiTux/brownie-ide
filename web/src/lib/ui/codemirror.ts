@@ -1,0 +1,171 @@
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
+import { defaultKeymap, indentWithTab } from '@codemirror/commands';
+import { java } from '@codemirror/lang-java';
+import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
+import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
+import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
+import { tags } from '@lezer/highlight';
+import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
+import type * as Y from 'yjs';
+import type { Diagnostic } from '../runtime/runtime';
+
+export interface Editor {
+	show(text: Y.Text, undo: Y.UndoManager, isJava: boolean, label: string): void;
+	hide(): void;
+	/** Shows compiler messages below their lines. */
+	mark(diagnostics: Diagnostic[]): void;
+	goTo(line: number, column?: number): void;
+	destroy(): void;
+}
+
+const highlighting = HighlightStyle.define([
+	{ tag: [tags.keyword, tags.modifier, tags.bool, tags.null, tags.self], color: 'var(--keyword)' },
+	{ tag: [tags.string, tags.character], color: 'var(--string)' },
+	{ tag: [tags.typeName, tags.className, tags.annotation, tags.meta], color: 'var(--type)' },
+	{ tag: tags.comment, color: 'var(--comment)' },
+	{ tag: tags.number, color: 'var(--number)' },
+	{ tag: tags.definition(tags.typeName), color: 'var(--type)', fontWeight: '600' }
+]);
+
+const look = EditorView.theme({
+	'&': { backgroundColor: 'var(--surface)', color: 'var(--ink)', fontSize: '16px' },
+	'&.cm-focused': { outline: 'none' },
+	'.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
+	'.cm-content': { padding: '12px 0', caretColor: 'var(--ink)' },
+	'.cm-line': { padding: '0 16px 0 4px' },
+	'.cm-gutters': { backgroundColor: 'var(--surface)', color: 'var(--muted)', border: '0' },
+	'.cm-lineNumbers .cm-gutterElement': { minWidth: '44px', padding: '0 14px 0 8px' },
+	'.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--hover) 60%, transparent)' },
+	'.cm-cursor': { borderLeftColor: 'var(--ink)', borderLeftWidth: '2px' },
+	'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': { background: 'var(--selection) !important' },
+	'.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--selection)', color: 'inherit' },
+	'.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)' },
+	'.cm-error-line': { backgroundColor: 'var(--error-bg)' },
+	'.cm-error-place': { textDecoration: 'underline wavy var(--error)', textUnderlineOffset: '4px' },
+	'.cm-message': { padding: '6px 16px 8px 4px', backgroundColor: 'var(--error-bg)', color: 'var(--error)', fontFamily: 'var(--sans)', fontWeight: '600', whiteSpace: 'pre-wrap' },
+	'.cm-message.warning': { backgroundColor: 'var(--hover)', color: 'var(--muted)' }
+});
+
+class Message extends WidgetType {
+	constructor(
+		readonly text: string,
+		readonly kind: Diagnostic['kind']
+	) {
+		super();
+	}
+	eq(other: Message) {
+		return other.text === this.text && other.kind === this.kind;
+	}
+	toDOM() {
+		const element = document.createElement('div');
+		element.className = 'cm-message' + (this.kind === 'error' ? '' : ' warning');
+		element.textContent = this.text;
+		return element;
+	}
+}
+
+const setMarks = StateEffect.define<Diagnostic[]>();
+const marks = StateField.define<DecorationSet>({
+	create: () => Decoration.none,
+	update(decorations, transaction) {
+		// Marks in a line that is edited go; the others move along.
+		decorations = decorations.map(transaction.changes);
+		if (transaction.docChanged) {
+			transaction.changes.iterChangedRanges((_, __, from, to) => {
+				const start = transaction.state.doc.lineAt(from).from;
+				const end = transaction.state.doc.lineAt(to).to;
+				decorations = decorations.update({ filter: (a, b) => b < start || a > end });
+			});
+		}
+		for (const effect of transaction.effects) if (effect.is(setMarks)) decorations = build(transaction.state, effect.value);
+		return decorations;
+	},
+	provide: (field) => EditorView.decorations.from(field)
+});
+
+function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
+	const length = state.doc.length;
+	const ranges = diagnostics
+		.filter((d) => d.kind !== 'note' && d.line >= 1 && d.line <= state.doc.lines)
+		.flatMap((d) => {
+			const line = state.doc.line(d.line);
+			const result = [Decoration.widget({ widget: new Message(d.message, d.kind), block: true, side: 1 }).range(line.to)];
+			if (d.kind === 'error') {
+				result.push(Decoration.line({ class: 'cm-error-line' }).range(line.from));
+				const from = Math.min(Math.max(d.start, 0), length);
+				const to = Math.min(Math.max(d.end, from), line.to);
+				if (to > from) result.push(Decoration.mark({ class: 'cm-error-place' }).range(from, to));
+			}
+			return result;
+		});
+	return Decoration.set(ranges, true);
+}
+
+export function createEditor(parent: HTMLElement, { compile }: { compile: () => void }): Editor {
+	const view = new EditorView({ parent });
+	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
+	let current: Y.Text | null = null;
+
+	const base: Extension = [
+		lineNumbers(),
+		highlightActiveLineGutter(),
+		highlightSpecialChars(),
+		drawSelection(),
+		EditorState.allowMultipleSelections.of(true),
+		indentOnInput(),
+		indentUnit.of('    '),
+		EditorState.tabSize.of(4),
+		bracketMatching(),
+		closeBrackets(),
+		highlightActiveLine(),
+		highlightSelectionMatches(),
+		syntaxHighlighting(highlighting),
+		look,
+		marks,
+		keymap.of([
+			{ key: 'Mod-s', run: () => (compile(), true), preventDefault: true },
+			...closeBracketsKeymap,
+			...yUndoManagerKeymap,
+			...defaultKeymap,
+			...searchKeymap,
+			indentWithTab
+		])
+	];
+
+	function remember() {
+		if (current) places.set(current, { anchor: view.state.selection.main.anchor, top: view.scrollDOM.scrollTop });
+	}
+
+	return {
+		show(text, undo, isJava, label) {
+			if (text === current) return;
+			remember();
+			current = text;
+			const place = places.get(text);
+			const doc = text.toString();
+			view.setState(
+				EditorState.create({
+					doc,
+					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
+					extensions: [base, isJava ? java() : EditorView.lineWrapping, yCollab(text, null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+				})
+			);
+			view.scrollDOM.scrollTop = place?.top ?? 0;
+		},
+		hide() {
+			remember();
+			current = null;
+		},
+		mark(diagnostics) {
+			view.dispatch({ effects: setMarks.of(diagnostics) });
+		},
+		goTo(lineNumber, column = 1) {
+			const line = view.state.doc.line(Math.min(Math.max(1, lineNumber), view.state.doc.lines));
+			const anchor = Math.min(line.from + Math.max(0, column - 1), line.to);
+			view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
+			view.focus();
+		},
+		destroy: () => view.destroy()
+	};
+}

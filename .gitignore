@@ -1,0 +1,12 @@
+node_modules/
+.svelte-kit/
+/web/build/
+/web/src/lib/paraglide/
+# Downloaded by `npm run runtime`
+/web/static/runtime/
+/web/test-results/
+/web/playwright-report/
+# The built web app, copied there to be embedded
+/server/www/*
+!/server/www/.gitkeep
+/server/brownie
