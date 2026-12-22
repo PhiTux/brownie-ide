@@ -27,6 +27,17 @@
 		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' } | null
 	>(null);
 	const close = () => (dialog = null);
+	let editor: Editor;
+
+	function onkeydown(e: KeyboardEvent) {
+		if (!(e.ctrlKey || e.metaKey) || e.altKey || dialog) return;
+		const key = e.key.toLowerCase();
+		if (key === 'k' && !e.shiftKey) void workspace.compile();
+		else if (key === 'i' && e.shiftKey) editor.format();
+		else return;
+		// Otherwise the browser would open its search or its developer tools.
+		e.preventDefault();
+	}
 
 	function call(call: Call) {
 		if (call.member.parameters.length) dialog = { kind: 'call', call };
@@ -65,7 +76,7 @@
 </script>
 
 <svelte:head><title>{workspace.name} – BROWNIE</title></svelte:head>
-<svelte:window {onpagehide} {onpageshow} />
+<svelte:window {onpagehide} {onpageshow} {onkeydown} />
 
 <div class="workspace">
 	<header>
@@ -79,7 +90,7 @@
 			{#if workspace.runtime.state === 'failed'}<button type="button" class="button" onclick={() => location.reload()}>{m.action_retry()}</button>{/if}
 		</div>
 		<div class="card bar">
-			<button type="button" class="button primary" disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
+			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
 			<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
 			<button type="button" class="button plain stop" disabled={!workspace.canStop} onclick={() => void workspace.stop()}>{m.action_stop()}</button>
 		</div>
@@ -108,12 +119,15 @@
 		</div>
 		<div class="right">
 			<div class="card code">
-				<nav aria-label={m.editor_files()}>
+				<div class="files">
+					<nav aria-label={m.editor_files()}>
 					{#each tabs as path (path)}
 						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)}>{path.endsWith('.java') ? className(path) : path}</button>
 					{/each}
-				</nav>
-				<Editor {workspace} />
+					</nav>
+					<button type="button" class="button plain" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
+				</div>
+				<Editor {workspace} bind:this={editor} />
 			</div>
 			<Output {workspace} />
 		</div>
@@ -279,14 +293,20 @@
 		flex-direction: column;
 		overflow: hidden;
 	}
+	.files {
+		display: flex;
+		flex: none;
+		align-items: flex-start;
+		padding-right: 6px;
+		border-bottom: 1px solid var(--line);
+	}
 	nav {
 		display: flex;
 		max-height: 100px;
-		flex: none;
+		flex: 1;
 		flex-wrap: wrap;
 		padding: 0 8px;
 		overflow: auto;
-		border-bottom: 1px solid var(--line);
 	}
 	nav button {
 		min-height: 46px;

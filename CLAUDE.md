@@ -58,6 +58,9 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   `javac` in der Laufzeit findet sie (`complete`, `parameters`), `java/completion.ts` ergänzt
   Schlüsselwörter und JDK-Klassen und sortiert, `ui/help.ts` zeigt sie an. Mit der veröffentlichten
   Laufzeit in Chromium getestet, vom Projektinhaber noch nicht geprüft.
-- [ ] Quelltext formatieren (dringend gewünscht), Fehler schon beim Tippen anzeigen
+- [ ] Formatieren mit Strg+Umschalt+I (`java/format.ts`, arbeitet auf Tokens und ändert nur
+  Leerraum), Übersetzen mit Strg+K, Klassenmenü per Rechtsklick (Tablet: lange drücken). Tests
+  bestanden, vom Projektinhaber noch nicht geprüft.
+- [ ] Fehler schon beim Tippen anzeigen
 - [ ] Anmeldung, Projekte auf dem Server, Ordner
 - [ ] Kurse und Aufgaben, Tests, gemeinsames Bearbeiten, IServ

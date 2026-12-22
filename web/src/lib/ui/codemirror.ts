@@ -9,6 +9,7 @@ import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type * as Y from 'yjs';
 import type { Diagnostic } from '../runtime/runtime';
+import { format } from '../java/format';
 import { help, type Help } from './help';
 
 export interface Editor {
@@ -17,6 +18,8 @@ export interface Editor {
 	/** Shows compiler messages below their lines. */
 	mark(diagnostics: Diagnostic[]): void;
 	goTo(line: number, column?: number): void;
+	/** Formats the code, as one step to undo. */
+	format(): void;
 	destroy(): void;
 }
 
@@ -118,7 +121,7 @@ function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
 export function createEditor(parent: HTMLElement, { compile, completions, callHint }: { compile: () => void } & Help): Editor {
 	const view = new EditorView({ parent });
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
-	let current: Y.Text | null = null;
+	let current: { text: Y.Text; undo: Y.UndoManager; isJava: boolean } | null = null;
 
 	const base: Extension = [
 		lineNumbers(),
@@ -147,14 +150,14 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 	];
 
 	function remember() {
-		if (current) places.set(current, { anchor: view.state.selection.main.anchor, top: view.scrollDOM.scrollTop });
+		if (current) places.set(current.text, { anchor: view.state.selection.main.anchor, top: view.scrollDOM.scrollTop });
 	}
 
 	return {
 		show(text, undo, path, label) {
-			if (text === current) return;
+			if (text === current?.text) return;
 			remember();
-			current = text;
+			current = { text, undo, isJava: path.endsWith('.java') };
 			const place = places.get(text);
 			const doc = text.toString();
 			view.setState(
@@ -178,6 +181,14 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 			const anchor = Math.min(line.from + Math.max(0, column - 1), line.to);
 			view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
 			view.focus();
+		},
+		format() {
+			if (!current?.isJava) return;
+			const changes = format(view.state.doc.toString());
+			if (changes.length === 0) return;
+			current.undo.stopCapturing();
+			view.dispatch({ changes, userEvent: 'format' });
+			current.undo.stopCapturing();
 		},
 		destroy: () => view.destroy()
 	};

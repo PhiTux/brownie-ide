@@ -37,6 +37,7 @@
 				kind: info.kind,
 				state: failed.has(path) ? ('error' as const) : workspace.stale.has(path) ? ('stale' as const) : ('compiled' as const),
 				active: workspace.active === path,
+				select: () => (workspace.active = path),
 				open: (anchor: HTMLElement) => void open(path, anchor)
 			}
 		}));

@@ -30,6 +30,10 @@
 		if (jump && jump.path === workspace.active) editor?.goTo(jump.line, jump.column);
 	});
 	onDestroy(() => editor?.destroy());
+
+	export function format() {
+		editor?.format();
+	}
 </script>
 
 <div class="editor" bind:this={host} hidden={!text}></div>

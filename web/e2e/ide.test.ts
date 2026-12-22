@@ -25,11 +25,11 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 	await page.getByRole('button', { name: 'Formen' }).click();
 	await ready(page);
 
-	await classBox(page, 'Form').click();
+	await classBox(page, 'Form').click({ button: 'right' });
 	await expect(page.getByRole('menu')).toContainText('Keine Konstruktoren'); // abstract
 	await page.keyboard.press('Escape');
 
-	await classBox(page, 'Kreis').click();
+	await classBox(page, 'Kreis').click({ button: 'right' });
 	await menu(page, 'new Kreis(String farbe, double radius)');
 	await page.getByRole('textbox', { name: 'String farbe' }).fill('rot');
 	await page.getByRole('textbox', { name: 'double radius' }).fill('viel');
@@ -39,7 +39,7 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 	await page.keyboard.press('Enter');
 	await expect(log(page)).toContainText('kreis1 = new Kreis("rot", 2)');
 
-	await classBox(page, 'Zeichnung').click();
+	await classBox(page, 'Zeichnung').click({ button: 'right' });
 	await menu(page, 'new Zeichnung()');
 	await objectButton(page, 'zeichnung1').click();
 	await menu(page, /fuegeHinzu/);
@@ -116,7 +116,7 @@ public class Lauf {
 	await expect(log(page)).toContainText('Hallo Ümit');
 	await expect(log(page)).toContainText('Programm beendet');
 
-	await classBox(page, 'Lauf').click();
+	await classBox(page, 'Lauf').click({ button: 'right' });
 	await menu(page, 'new Lauf()');
 	await objectButton(page, 'lauf1').click();
 	await menu(page, /fehler/);
@@ -149,7 +149,7 @@ test('new project, new class, rename; all there after a reload', async ({ page }
 	await page.keyboard.press('Escape');
 	await create('Tier', 'Interface');
 	await create('Hund', 'Klasse');
-	await classBox(page, 'Tier').click();
+	await classBox(page, 'Tier').click({ button: 'right' });
 	await menu(page, 'Umbenennen');
 	await page.getByLabel('Name der Klasse').fill('Lebewesen');
 	await page.keyboard.press('Enter');
@@ -282,4 +282,41 @@ test('suggestions while a program runs', async ({ page }) => {
 	await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('max(');
 	await page.getByRole('button', { name: 'Stopp' }).click();
 	await expect(log(page)).toContainText('Programm angehalten');
+});
+
+test('format and compile with the keyboard, and undo in one step', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A {\nint x=1;\nvoid f( ){\nif(x>0)\nx--;\n}\n}\n' });
+	const code = page.locator('.cm-content');
+	const text = () => code.evaluate((element) => [...element.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n'));
+	await page.locator('.cm-line').nth(1).click();
+	await page.keyboard.press('End');
+	await page.keyboard.type(' ');
+	await page.keyboard.press('Control+Shift+I');
+	await expect.poll(text).toBe('public class A {\n    int x = 1;\n    void f() {\n        if (x > 0)\n            x--;\n    }\n}\n');
+	await page.keyboard.press('Control+K');
+	await expect(log(page)).toContainText('Übersetzt: 1 Klasse');
+	await page.keyboard.press('Control+z');
+	await expect.poll(text).toBe('public class A {\nint x=1; \nvoid f( ){\nif(x>0)\nx--;\n}\n}\n');
+	await page.getByRole('button', { name: 'Formatieren' }).click();
+	await expect.poll(text).toContain('    int x = 1;');
+});
+
+test('a click on a class shows its code, a right click its menu', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A { }', 'B.java': 'public class B { }' });
+	await classBox(page, 'B').click();
+	await expect(page.locator('.cm-content')).toContainText('class B');
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	// The menu stays when the button is released.
+	const box = (await classBox(page, 'A').boundingBox())!;
+	await page.mouse.move(box.x + 20, box.y + 20);
+	await page.mouse.down({ button: 'right' });
+	await page.waitForTimeout(200);
+	await page.mouse.up({ button: 'right' });
+	await expect(page.getByRole('menuitem', { name: 'new A()' })).toBeVisible();
+	await page.waitForTimeout(300);
+	await expect(page.getByRole('menuitem', { name: 'new A()' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await classBox(page, 'A').focus();
+	await page.keyboard.press('Shift+F10');
+	await expect(page.getByRole('menuitem', { name: 'new A()' })).toBeVisible();
 });
