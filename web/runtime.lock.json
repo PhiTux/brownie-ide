@@ -5,9 +5,9 @@
 		"java.wasm": "92be2b755a32d7bbdbd5548e0ad7384618b64933d00c3b4c687353082b2bf2bc",
 		"jdk.bundle.gz": "964cc9453969cf12efd024abbd6f9ff6ec77175210458bf34e4536b0c21adeda",
 		"jvm-host.js": "6c5cbf4f8738ae229d8b0677ab91aaf516a8d2586388e51ae8123f0ccd48fd3b",
-		"session-worker.js": "84ffc4fd42493f558247ae90f1f7c5fe2804dc65e090ba259fb15ae0edbca58d",
-		"session.jar": "c341a60c8338d75bf8729ec60c34b5ea55f97ce4df2a7a6937a5ba1d7f52d901",
-		"session.js": "8f1a9576fc5ce354651284b32a53f92a721b062c9059f72ac80fd1dceef1e7e0",
+		"session-worker.js": "4ac6efcac9298f84de29a1dc56756311c0317b50adc469e77ec71f7bcb5ea001",
+		"session.jar": "45c200513267dd1fb197983ba031820a88ef327fdc7fda243ef64167b6493740",
+		"session.js": "59e6a1a79a24e6149e507443793e65cd66b8aea55d7d98e129a1365bfb9918c3",
 		"windows.js": "e54ec758cb323516870a12b50b73c70b635a3fdb9b3ade9c49daaa59d6217152"
 	}
 }
