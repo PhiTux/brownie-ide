@@ -1,0 +1,51 @@
+// The projects of an account, which are on the server.
+
+import * as Y from 'yjs';
+import { Project } from '../project/project';
+import { deleteProject, openProject, summarize, type Summary } from '../project/store';
+import { api, toBase64 } from './api';
+
+export interface ServerEntry {
+	id: string;
+	kind: 'private' | 'copy';
+	name: string;
+	changed: number;
+	folder: string | null;
+	summary: Partial<Summary>;
+}
+
+export interface Folder {
+	id: string;
+	parent: string | null;
+	name: string;
+}
+
+export const listProjects = () => api<{ folders: Folder[]; projects: ServerEntry[] }>('GET', 'projects');
+
+async function upload(project: Project, folder: string | null): Promise<string> {
+	const { id } = await api<{ id: string }>('POST', 'projects', {
+		name: project.name,
+		folder,
+		summary: summarize(project),
+		state: toBase64(Y.encodeStateAsUpdate(project.doc))
+	});
+	return id;
+}
+
+export function createProject(fill: (project: Project) => void, folder: string | null = null): Promise<string> {
+	const project = new Project();
+	fill(project);
+	return upload(project, folder);
+}
+
+/** Moves a project from this browser into the account. */
+export async function takeOver(id: string): Promise<void> {
+	const opened = await openProject(id);
+	if (!opened) return;
+	try {
+		await upload(opened.project, null);
+	} finally {
+		await opened.close();
+	}
+	await deleteProject(id);
+}

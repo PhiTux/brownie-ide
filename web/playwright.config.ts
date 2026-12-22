@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 // Tests the finished app as the server delivers it. Run `npm run build` first.
 export default defineConfig({
 	testDir: 'e2e',
+	globalSetup: './e2e/accounts.ts',
 	timeout: 60_000,
 	expect: { timeout: 20_000 },
 	fullyParallel: true,

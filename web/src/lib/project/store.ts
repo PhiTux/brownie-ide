@@ -7,14 +7,18 @@ import { analyse, arrows } from '../java/source';
 import type { Position } from './bluej';
 import { Project } from './project';
 
-export interface Entry {
-	id: string;
-	name: string;
-	changed: number;
+/** What the overview shows of a project. */
+export interface Summary {
 	classes: number;
 	/** For the small picture: places, and which ones are connected. */
 	places: Position[];
 	lines: [number, number][];
+}
+
+export interface Entry extends Summary {
+	id: string;
+	name: string;
+	changed: number;
 }
 
 const documentName = (id: string) => `brownie-project-${id}`;
@@ -47,18 +51,17 @@ export async function listProjects(): Promise<Entry[]> {
 	return all.sort((a, b) => b.changed - a.changed);
 }
 
-function describe(id: string, project: Project, changed: number): Entry {
+export function summarize(project: Project): Summary {
 	const infos = new Map([...project.sources()].map(([path, text]) => [path, analyse(text)]));
 	const paths = [...infos.keys()];
 	return {
-		id,
-		name: project.name,
-		changed,
 		classes: paths.length,
 		places: paths.map((path) => project.diagram.get(path) ?? { x: 0, y: 0 }),
 		lines: arrows(infos).map((arrow) => [paths.indexOf(arrow.from), paths.indexOf(arrow.to)])
 	};
 }
+
+const describe = (id: string, project: Project, changed: number): Entry => ({ id, name: project.name, changed, ...summarize(project) });
 
 export async function createProject(fill: (project: Project) => void): Promise<string> {
 	const id = crypto.randomUUID();

@@ -1,0 +1,142 @@
+import { writeSyncStep1 } from 'y-protocols/sync';
+import type { Awareness } from 'y-protocols/awareness';
+import { createEncoder, toUint8Array, writeVarUint } from 'lib0/encoding';
+import { WebsocketProvider } from 'y-websocket';
+import { Project } from '../project/project';
+import { summarize } from '../project/store';
+import { api, ApiError } from './api';
+
+export interface ProjectInfo {
+	id: string;
+	kind: 'private' | 'template' | 'solution' | 'copy';
+	name: string;
+	/** The name of the owner. */
+	owner: string;
+	mine: boolean;
+	mayWrite: boolean;
+}
+
+const SYNC = 0;
+const STEP_2 = 1;
+
+/**
+ * An open project of the server. Changes go there while typing, and those of
+ * others come back.
+ */
+export class Connection {
+	readonly project = new Project();
+	info = $state.raw<ProjectInfo>()!;
+	/** closed: the server does not let us in any more. */
+	state = $state<'connecting' | 'connected' | 'closed'>('connecting');
+	/** Whether there are changes that the server may not have. */
+	pending = $state(false);
+
+	#provider: WebsocketProvider;
+	#waiting: ((answered: boolean) => void)[] = [];
+	#timers: { save?: ReturnType<typeof setTimeout>; summary?: ReturnType<typeof setTimeout> } = {};
+	#synced = Promise.withResolvers<void>();
+
+	private constructor(readonly id: string) {
+		const url = new URL('api/sync', document.baseURI);
+		url.protocol = url.protocol.replace('http', 'ws');
+		this.#provider = new WebsocketProvider(url.href, id, this.project.doc, { connect: false, disableBc: true, maxBackoffTime: 5000 });
+		const provider = this.#provider;
+		const read = provider.messageHandlers[SYNC];
+		provider.messageHandlers[SYNC] = (encoder, decoder, ...rest) => {
+			const type = decoder.arr[decoder.pos];
+			read(encoder, decoder, ...rest);
+			if (type === STEP_2) this.#answer(true);
+		};
+		provider.on('sync', (synced) => {
+			if (!synced) return;
+			this.state = 'connected';
+			this.#synced.resolve();
+			// What was written meanwhile has been sent along.
+			if (this.pending) void this.flush();
+		});
+		provider.on('connection-close', () => {
+			this.#answer(false);
+			if (this.state === 'closed') return;
+			this.state = 'connecting';
+			void this.#ask();
+		});
+		provider.on('closed', () => this.#end());
+		this.project.doc.on('update', this.#onUpdate);
+	}
+
+	static async open(id: string): Promise<Connection> {
+		const connection = new Connection(id);
+		connection.info = await api<ProjectInfo>('GET', `projects/${id}`);
+		connection.#provider.connect();
+		await connection.#synced.promise;
+		return connection;
+	}
+
+	get awareness(): Awareness {
+		return this.#provider.awareness;
+	}
+
+	/** Whether we may still open it. A refused connection does not say why. */
+	async #ask() {
+		try {
+			this.info = await api<ProjectInfo>('GET', `projects/${this.id}`);
+		} catch (error) {
+			if (error instanceof ApiError && ['not-found', 'login', 'denied', 'change-password'].includes(error.code)) this.#end(error);
+		}
+	}
+
+	#end(reason: unknown = new ApiError('not-found')) {
+		this.state = 'closed';
+		this.pending = false;
+		this.#provider.disconnect();
+		this.#synced.promise.catch(() => {});
+		this.#synced.reject(reason);
+	}
+
+	#answer(answered: boolean) {
+		for (const resolve of this.#waiting.splice(0)) resolve(answered);
+	}
+
+	#onUpdate = (_: Uint8Array, origin: unknown) => {
+		if (origin === this.#provider || this.state === 'closed') return;
+		this.pending = true;
+		clearTimeout(this.#timers.save);
+		this.#timers.save = setTimeout(() => void this.flush(), 400);
+		this.#timers.summary ??= setTimeout(() => this.#saveSummary(), 4000);
+	};
+
+	#saveSummary() {
+		clearTimeout(this.#timers.summary);
+		if (!this.#timers.summary) return;
+		this.#timers.summary = undefined;
+		const { project } = this;
+		if (!this.info.mayWrite || this.state === 'closed') return;
+		api('PUT', `projects/${this.id}/summary`, { name: project.name, summary: summarize(project) }).catch(console.warn);
+	}
+
+	/** Waits until the server has everything written so far. False if there is no connection. */
+	async flush(): Promise<boolean> {
+		clearTimeout(this.#timers.save);
+		const { ws, synced } = this.#provider;
+		if (!synced || ws?.readyState !== WebSocket.OPEN) return false;
+		this.pending = false;
+		// It answers in order, so with this answer it has read what came before.
+		const encoder = createEncoder();
+		writeVarUint(encoder, SYNC);
+		writeSyncStep1(encoder, this.project.doc);
+		ws.send(toUint8Array(encoder));
+		const done = await new Promise<boolean>((resolve) => this.#waiting.push(resolve));
+		if (!done) this.pending = true;
+		return done;
+	}
+
+	async close(): Promise<void> {
+		this.#saveSummary();
+		if (this.pending) await Promise.race([this.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]);
+		clearTimeout(this.#timers.save);
+		this.project.doc.off('update', this.#onUpdate);
+		this.state = 'closed';
+		this.#provider.destroy();
+		this.project.doc.destroy();
+	}
+}

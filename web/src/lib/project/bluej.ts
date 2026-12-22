@@ -35,8 +35,15 @@ const NATIVE = /\.(dll|so|dylib|jnilib)$/i;
 const PACKAGE_FILE = /(^|\/)(package\.bluej|bluej\.pkg)$/;
 
 export function importFiles(files: Files): Imported {
+	const root = findRoot([...files.keys()].filter((path) => !JUNK.test(path)));
+	const result = readFiles(files, root);
+	if (![...result.texts.keys()].some((path) => path.endsWith('.java'))) throw new ImportError('no-sources');
+	return result;
+}
+
+/** Sorts the files of a project out, which are in the directory root. */
+export function readFiles(files: Files, root = ''): Imported {
 	const paths = [...files.keys()].filter((path) => !JUNK.test(path));
-	const root = findRoot(paths);
 	const result: Imported = {
 		name: root.split('/').at(-2) ?? null,
 		texts: new Map(),
@@ -58,7 +65,6 @@ export function importFiles(files: Files): Imported {
 		else if (TEXT.test(path)) result.texts.set(path, decodeText(data));
 		else result.binaries.set(path, data);
 	}
-	if (![...result.texts.keys()].some((path) => path.endsWith('.java'))) throw new ImportError('no-sources');
 	for (const [directory, properties] of result.packages) {
 		for (const { name, x, y } of targets(properties)) {
 			const path = `${directory}${name}.java`.normalize('NFC');

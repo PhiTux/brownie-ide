@@ -33,10 +33,15 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/runtime`: Typen und Laden der Laufzeit
 - `web/src/lib/workspace.svelte.ts`: Zustand eines geöffneten Projekts, spricht mit der JVM
 - `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
-- `server`: liefert die App aus (Header für Threads, Zwischenspeicher, gzip)
+- `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
+- `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
+  `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
+  ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
 
 ## Zu beachten
 
+- Auf GitHub Pages gibt es keinen Server: `__ACCOUNTS__` in `vite.config.ts` schaltet Konten dort ab.
+- Nach jeder Änderung an Rechten `rooms.recheck()` aufrufen, sonst bleiben offene Verbindungen bestehen.
 - Java braucht COOP/COEP-Header. Wo sie fehlen (GitHub Pages), ergänzt sie `static/sw.js`.
 - `jdk.bundle.gz` darf nicht mit `Content-Encoding: gzip` ausgeliefert werden.
 - Die Laufzeit kommt von der Pages-Seite von browser-jvm und ist über Prüfsummen festgelegt.
@@ -62,5 +67,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Leerraum), Übersetzen mit Strg+K, Klassenmenü per Rechtsklick (Tablet: lange drücken). Tests
   bestanden, vom Projektinhaber noch nicht geprüft.
 - [ ] Fehler schon beim Tippen anzeigen
-- [ ] Anmeldung, Projekte auf dem Server, Ordner
+- [ ] Etappe 4: Anmeldung, Konten verwalten, Projekte auf dem Server, Ordner, Verlauf mit
+  Vergleich und Wiederherstellen. Tests bestanden (Go und Browser), vom Projektinhaber noch
+  nicht geprüft.
 - [ ] Kurse und Aufgaben, Tests, gemeinsames Bearbeiten, IServ

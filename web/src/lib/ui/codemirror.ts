@@ -1,3 +1,4 @@
+import { m } from '../paraglide/messages';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { java } from '@codemirror/lang-java';
@@ -116,6 +117,23 @@ function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
 			return result;
 		});
 	return Decoration.set(ranges, true);
+}
+
+/** Code to look at, for the comparison of two versions. */
+export function readOnly(label: string): Extension {
+	return [
+		lineNumbers(),
+		highlightSpecialChars(),
+		EditorState.phrases.of({ '$ unchanged lines': m.history_unchanged() }),
+		EditorState.tabSize.of(4),
+		EditorState.readOnly.of(true),
+		EditorView.editable.of(false),
+		EditorView.lineWrapping,
+		EditorView.contentAttributes.of({ 'aria-label': label }),
+		syntaxHighlighting(highlighting),
+		java(),
+		look
+	];
 }
 
 export function createEditor(parent: HTMLElement, { compile, completions, callHint }: { compile: () => void } & Help): Editor {

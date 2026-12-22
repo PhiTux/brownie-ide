@@ -16,12 +16,18 @@
 	const id = $props.id();
 
 	function open(dialog: HTMLDialogElement) {
+		const closed = () => onclose();
+		dialog.addEventListener('close', closed);
 		dialog.showModal();
-		return () => dialog.close();
+		return () => {
+			// Another dialog may have taken its place, which is to stay.
+			dialog.removeEventListener('close', closed);
+			dialog.close();
+		};
 	}
 </script>
 
-<dialog {@attach open} aria-labelledby={id} style:width {onclose} onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
+<dialog {@attach open} aria-labelledby={id} style:width onclick={(e) => e.target === e.currentTarget && e.currentTarget.close()}>
 	<form
 		method="dialog"
 		onsubmit={(e) => {

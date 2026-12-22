@@ -2,7 +2,7 @@
 # built in.
 #
 #   docker build -t brownie .
-#   docker run --rm -p 8080:8080 brownie
+#   docker run -p 8080:8080 -v brownie:/data brownie
 
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web
 WORKDIR /src/web
@@ -18,10 +18,14 @@ WORKDIR /src/server
 COPY server/ ./
 COPY --from=web /src/web/build/ ./www/
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /brownie .
+RUN mkdir /data
 
 FROM scratch
 COPY LICENSE /
 COPY --from=server /brownie /brownie
+COPY --from=server --chown=65534:65534 /data /data
 USER 65534:65534
+ENV BROWNIE_DATA=/data
+VOLUME /data
 EXPOSE 8080
 ENTRYPOINT ["/brownie"]

@@ -147,6 +147,9 @@ const (
 func (s *Server) startSession(c *call, userID string, stay bool) error {
 	token := rand.Text()
 	hashed := sha256.Sum256([]byte(token))
+	if _, err := s.db.Exec(`UPDATE users SET seen = ? WHERE id = ?`, now(), userID); err != nil {
+		return err
+	}
 	if _, err := s.db.Exec(`INSERT INTO sessions (token, user_id, seen, stay) VALUES (?, ?, ?, ?)`, hashed[:], userID, now(), stay); err != nil {
 		return err
 	}
@@ -461,9 +464,6 @@ func (s *Server) accountRoutes() {
 		s.attempts.record(login, right)
 		if !right || disabled {
 			return nil, refuse(http.StatusForbidden, "login-wrong")
-		}
-		if _, err := s.db.Exec(`UPDATE users SET seen = ? WHERE id = ?`, now(), id); err != nil {
-			return nil, err
 		}
 		if _, err := s.db.Exec(`DELETE FROM sessions WHERE seen < ?`, now()-longSessionTime.Milliseconds()); err != nil {
 			return nil, err

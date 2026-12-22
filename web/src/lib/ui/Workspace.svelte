@@ -4,6 +4,8 @@
 	import { className, template, type Kind } from '../java/source';
 	import { m } from '../paraglide/messages';
 	import { fileName, type Project } from '../project/project';
+	import { account } from '../account/user.svelte';
+	import type { Connection } from '../account/connection.svelte';
 	import { Workspace, type BenchObject, type Call } from '../workspace.svelte';
 	import Bench from './Bench.svelte';
 	import CallDialog from './CallDialog.svelte';
@@ -11,20 +13,22 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Diagram from './Diagram.svelte';
 	import Editor from './Editor.svelte';
+	import History from './History.svelte';
 	import Inspector from './Inspector.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import Output from './Output.svelte';
 	import { theme } from './theme.svelte';
 
-	let { project }: { project: Project } = $props();
+	/** connection: for a project on the server. */
+	let { project, connection }: { project: Project; connection?: Connection } = $props();
 	// svelte-ignore state_referenced_locally
 	const workspace = new Workspace(project);
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' } | null
+		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' | 'history' } | null
 	>(null);
 	const close = () => (dialog = null);
 	let editor: Editor;
@@ -66,9 +70,16 @@
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.runtime_failed() : m.runtime_unsupported();
 		if (workspace.compiling) return m.runtime_compiling();
 		if (workspace.running) return m.runtime_running();
-		return m.project_saved();
+		if (!connection) return m.project_saved();
+		if (connection.state === 'connecting') return m.project_offline();
+		return connection.pending ? m.project_saving() : m.project_saved_account();
 	});
 	const tabs = $derived([...workspace.sources.keys(), ...workspace.textFiles]);
+
+	/** Changes that nobody has yet would be lost. */
+	const onbeforeunload = (e: BeforeUnloadEvent) => {
+		if (connection?.pending) e.preventDefault();
+	};
 
 	// An iPad keeps the memory of pages that were left for a while.
 	const onpagehide = () => workspace.close();
@@ -76,7 +87,7 @@
 </script>
 
 <svelte:head><title>{workspace.name} – BROWNIE</title></svelte:head>
-<svelte:window {onpagehide} {onpageshow} {onkeydown} />
+<svelte:window {onpagehide} {onpageshow} {onkeydown} {onbeforeunload} />
 
 <div class="workspace">
 	<header>
@@ -98,6 +109,8 @@
 		<div class="card bar">
 			<button type="button" class="button plain" onclick={theme.toggle}>{theme.dark ? m.action_light() : m.action_dark()}</button>
 			<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
+			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
+			{#if account.user}<span class="person">{account.user.name}</span>{:else if account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
 		</div>
 	</header>
 	<main>
@@ -147,6 +160,8 @@
 	<CallDialog {workspace} call={dialog.call} onclose={close} />
 {:else if dialog?.kind === 'inspect'}
 	<Inspector {workspace} object={dialog.object} onclose={close} />
+{:else if dialog?.kind === 'history' && connection}
+	<History {connection} onclose={close} />
 {:else if dialog?.kind === 'rename-project'}
 	<NameDialog title={m.project_rename()} current={workspace.name} action={m.action_rename()} ondone={(name) => (project.name = name)} onclose={close} />
 {/if}
@@ -238,6 +253,10 @@
 		flex-wrap: wrap;
 		gap: 6px;
 		padding: 5px;
+	}
+	.person {
+		align-self: center;
+		padding: 0 12px;
 	}
 	.stop:not(:disabled) {
 		color: var(--error);

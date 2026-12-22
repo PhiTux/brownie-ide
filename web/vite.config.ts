@@ -18,6 +18,10 @@ const serve: Connect.NextHandleFunction = (request, response, next) => {
 };
 
 export default defineConfig({
+	// GitHub Pages, which has the app in a directory, has only files.
+	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH) },
+	// While developing, run the server with `go run . -data ../data` in server/.
+	server: { proxy: { '/api': { target: 'http://localhost:8080', ws: true } } },
 	plugins: [
 		{
 			name: 'java-runtime',

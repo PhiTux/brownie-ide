@@ -1,0 +1,55 @@
+import { m } from '../paraglide/messages';
+
+/** An answer of the server that is not what was asked for. */
+export class ApiError extends Error {
+	constructor(readonly code: string) {
+		super(code);
+	}
+}
+
+/** Asks the server. The page is always at the root of the app, so the path is relative to it. */
+export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+	let response: Response;
+	try {
+		response = await fetch(`api/${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }) });
+	} catch {
+		throw new ApiError('offline');
+	}
+	const answer = await response.json().catch(() => null);
+	if (!response.ok) throw new ApiError(answer?.error ?? (response.status >= 502 ? 'offline' : 'internal'));
+	return answer as T;
+}
+
+/** What to tell the user about something that went wrong. */
+export function explain(error: unknown): string {
+	const code = error instanceof ApiError ? error.code : 'internal';
+	const texts: Record<string, () => string> = {
+		offline: m.error_offline,
+		login: m.error_login,
+		denied: m.error_denied,
+		'not-found': m.error_not_found,
+		'slow-down': m.error_slow_down,
+		'login-wrong': m.error_login_wrong,
+		'code-wrong': m.error_code_wrong,
+		'password-short': m.error_password_short,
+		'password-wrong': m.error_password_wrong,
+		'password-same': m.error_password_same,
+		'name-invalid': m.error_name_invalid,
+		'login-invalid': m.error_login_invalid,
+		'login-taken': m.error_login_taken,
+		'last-admin': m.error_last_admin,
+		'too-large': m.error_too_large
+	};
+	if (!texts[code]) console.error(error);
+	return (texts[code] ?? m.error_internal)();
+}
+
+export function toBase64(data: Uint8Array): string {
+	let text = '';
+	for (let i = 0; i < data.length; i += 0x8000) text += String.fromCharCode(...data.subarray(i, i + 0x8000));
+	return btoa(text);
+}
+
+export function fromBase64(text: string): Uint8Array {
+	return Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+}

@@ -1,0 +1,22 @@
+import { getLocale } from '../paraglide/runtime';
+
+const relative = new Intl.RelativeTimeFormat(getLocale(), { numeric: 'auto' });
+
+/** "heute", "vor 3 Tagen", and the date if it is longer ago. */
+export function dayOf(time: number): string {
+	const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+	const days = Math.round((midnight(time) - midnight(Date.now())) / 86_400_000);
+	return days > -7 ? relative.format(days, 'day') : new Date(time).toLocaleDateString(getLocale());
+}
+
+const clock = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
+const dayWithYear = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'long', year: 'numeric' });
+
+export const timeOf = (time: number) => clock.format(time);
+
+/** "Freitag, 15. Januar, 12:00" */
+export function momentOf(time: number): string {
+	const sameYear = new Date(time).getFullYear() === new Date().getFullYear();
+	return `${(sameYear ? day : dayWithYear).format(time)}, ${clock.format(time)}`;
+}

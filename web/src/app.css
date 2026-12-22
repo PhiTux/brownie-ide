@@ -178,3 +178,91 @@ select {
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
+
+.check {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-height: 32px;
+}
+
+.check input,
+input[type='radio'] {
+	width: 20px;
+	height: 20px;
+	flex: none;
+	accent-color: var(--accent);
+}
+
+/* Pages with tables and forms, below the header. */
+.page-main {
+	display: flex;
+	max-width: 1160px;
+	margin: 0 auto;
+	padding: 32px 32px 56px;
+	flex-direction: column;
+	gap: 26px;
+}
+
+.page-main h1 {
+	font-size: 32px;
+	letter-spacing: -0.01em;
+}
+
+.page-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: flex-end;
+	justify-content: space-between;
+	gap: 14px 24px;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.table {
+	overflow-x: auto;
+	border-radius: 20px;
+	background: var(--surface);
+}
+
+.table table {
+	width: 100%;
+	border-spacing: 0;
+}
+
+.table :is(th, td) {
+	padding: 9px 16px;
+	border-bottom: 1px solid var(--line);
+	text-align: left;
+}
+
+.table thead th {
+	border-bottom-color: var(--strong);
+	color: var(--muted);
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.table tbody tr:last-child > * {
+	border-bottom: 0;
+}
+
+.link-button {
+	min-height: 44px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--accent);
+	font-weight: 600;
+	text-decoration: underline;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+@media (max-width: 600px) {
+	.page-main {
+		padding: 24px 18px 40px;
+	}
+}

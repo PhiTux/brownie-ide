@@ -64,6 +64,37 @@ export class Project {
 		});
 	}
 
+	/** Gives a text file this content, by changing only what differs. */
+	setText(path: string, text: string): void {
+		const file = this.text(path);
+		if (!file) return void this.files.set(path, new Y.Text(text));
+		const old = file.toString();
+		if (old === text) return;
+		let start = 0;
+		while (start < old.length && start < text.length && old[start] === text[start]) start++;
+		let end = 0;
+		while (end < old.length - start && end < text.length - start && old[old.length - 1 - end] === text[text.length - 1 - end]) end++;
+		this.doc.transact(() => {
+			file.delete(start, old.length - start - end);
+			file.insert(start, text.slice(start, text.length - end));
+		});
+	}
+
+	/** Goes back to an earlier version, with all its files. */
+	restore(version: Pick<Imported, 'texts' | 'binaries' | 'positions' | 'packages'>): void {
+		this.doc.transact(() => {
+			for (const path of [...this.files.keys()]) if (!version.texts.has(path) && !version.binaries.has(path)) this.remove(path);
+			for (const [path, text] of version.texts) this.setText(path, text);
+			for (const [path, data] of version.binaries) {
+				const old = this.files.get(path);
+				if (!(old instanceof Uint8Array) || old.length !== data.length || old.some((byte, i) => byte !== data[i])) this.files.set(path, data);
+			}
+			for (const [path, position] of version.positions) this.diagram.set(path, position);
+			for (const [directory, properties] of version.packages) this.packages.set(directory, properties);
+			this.placeAll();
+		});
+	}
+
 	addText(path: string, text: string): void {
 		this.doc.transact(() => {
 			this.files.set(path, new Y.Text(text));

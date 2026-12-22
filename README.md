@@ -20,28 +20,41 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - Opening BlueJ projects (ZIP) and saving them again, with the places in the diagram and with
   libraries (`+libs/*.jar`)
 - Projects are kept in the browser, without an account
+- With an account they are on the server: in folders, open on several devices at once, and
+  with a history to compare and to go back to
+- Teachers create the pupils' accounts, one by one or from a list
 
-Accounts, courses, assignments and tests are planned.
+Courses, assignments and tests are planned.
 
 ## Run it
 
 ```sh
 docker build -t brownie .
-docker run --rm -p 8080:8080 brownie
+docker run -d --name brownie -p 8080:8080 -v brownie:/data brownie
+docker logs brownie      # shows the code for the first account
 ```
 
-Then open <http://localhost:8080>. For any other address than localhost, browsers require
-HTTPS, so put a reverse proxy in front.
+Then open <http://localhost:8080/#/setup> and create the first account with that code. The
+app works without an account too, projects then stay in the browser.
+
+For any other address than localhost, browsers require HTTPS, so put a reverse proxy in front.
+It has to pass on the `Host` header and WebSocket connections (`/api/`). A finished image is
+at `ghcr.io/phitux/brownie-ide`.
+
+Everything is in the volume `/data`: `brownie.db` (SQLite) with accounts and projects, and
+`repos` with a Git repository per project. To back it up, stop the container and copy the
+directory. With `-e BROWNIE_DATA=` there are no accounts at all.
 
 ## Develop
 
-Needs Node.js 22 or newer and Go 1.24 or newer. Node.js is only used for building.
+Needs Node.js 22 or newer and Go 1.27 or newer. Node.js is only used for building.
 
 ```sh
 cd web
 npm install
 npm run runtime     # downloads the Java runtime (40 MB)
 npm run dev         # http://localhost:5173
+(cd ../server && go run . -data ../data)    # for accounts, next to it
 
 npm run check       # types
 npm test            # logic
