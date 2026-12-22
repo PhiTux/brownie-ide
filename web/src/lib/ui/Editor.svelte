@@ -18,8 +18,8 @@
 		}
 		let manager = undo.get(text);
 		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
-		editor ??= createEditor(host, { compile: () => void workspace.compile() });
-		editor.show(text, manager, workspace.active!.endsWith('.java'), m.editor_label({ name: workspace.active! }));
+		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint });
+		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {
 		void text;

@@ -9,9 +9,10 @@ import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type * as Y from 'yjs';
 import type { Diagnostic } from '../runtime/runtime';
+import { help, type Help } from './help';
 
 export interface Editor {
-	show(text: Y.Text, undo: Y.UndoManager, isJava: boolean, label: string): void;
+	show(text: Y.Text, undo: Y.UndoManager, path: string, label: string): void;
 	hide(): void;
 	/** Shows compiler messages below their lines. */
 	mark(diagnostics: Diagnostic[]): void;
@@ -44,6 +45,18 @@ const look = EditorView.theme({
 	'.cm-error-line': { backgroundColor: 'var(--error-bg)' },
 	'.cm-error-place': { textDecoration: 'underline wavy var(--error)', textUnderlineOffset: '4px' },
 	'.cm-message': { padding: '6px 16px 8px 4px', backgroundColor: 'var(--error-bg)', color: 'var(--error)', fontFamily: 'var(--sans)', fontWeight: '600', whiteSpace: 'pre-wrap' },
+	'.cm-tooltip': { border: '1px solid var(--strong)', borderRadius: '12px', backgroundColor: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--shadow-high)', overflow: 'hidden' },
+	'.cm-tooltip.cm-tooltip-autocomplete > ul': { maxHeight: '290px', maxWidth: 'min(560px, 92vw)', fontFamily: 'var(--mono)', fontSize: '15px' },
+	'.cm-tooltip.cm-tooltip-autocomplete > ul > li': { display: 'flex', alignItems: 'baseline', gap: '14px', padding: '5px 12px', lineHeight: '1.4' },
+	'.cm-tooltip.cm-tooltip-autocomplete > ul > li[aria-selected]': { backgroundColor: 'var(--selection)', color: 'var(--ink)' },
+	'.cm-completionLabel': { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis' },
+	'.cm-completionMatchedText': { color: 'var(--accent)', fontWeight: '700', textDecoration: 'none' },
+	'.cm-completionDetail': { margin: '0', color: 'var(--muted)', fontStyle: 'normal', fontSize: '14px' },
+	'.cm-deprecated .cm-completionLabel': { textDecoration: 'line-through' },
+	'.cm-tooltip.cm-completionInfo': { maxWidth: '340px', padding: '10px 14px', fontFamily: 'var(--sans)', fontSize: '15px', lineHeight: '1.45', whiteSpace: 'pre-wrap' },
+	'.cm-call-hint': { maxWidth: 'min(640px, 92vw)', padding: '6px 12px', fontFamily: 'var(--mono)', fontSize: '15px', lineHeight: '1.5' },
+	'.cm-call-hint strong': { color: 'var(--accent)' },
+	'.cm-call-hint .doc': { color: 'var(--muted)', fontFamily: 'var(--sans)' },
 	'.cm-message.warning': { backgroundColor: 'var(--hover)', color: 'var(--muted)' }
 });
 
@@ -102,7 +115,7 @@ function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
 	return Decoration.set(ranges, true);
 }
 
-export function createEditor(parent: HTMLElement, { compile }: { compile: () => void }): Editor {
+export function createEditor(parent: HTMLElement, { compile, completions, callHint }: { compile: () => void } & Help): Editor {
 	const view = new EditorView({ parent });
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
 	let current: Y.Text | null = null;
@@ -138,7 +151,7 @@ export function createEditor(parent: HTMLElement, { compile }: { compile: () => 
 	}
 
 	return {
-		show(text, undo, isJava, label) {
+		show(text, undo, path, label) {
 			if (text === current) return;
 			remember();
 			current = text;
@@ -148,7 +161,7 @@ export function createEditor(parent: HTMLElement, { compile }: { compile: () => 
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, isJava ? java() : EditorView.lineWrapping, yCollab(text, null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint })] : EditorView.lineWrapping, yCollab(text, null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;

@@ -13,6 +13,8 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 
 - Class diagram with inheritance, interfaces and uses; classes can be moved, created, renamed
 - Editor with compiler messages below the line they are about
+- Suggestions while typing, with parameters, documentation and imports, also in code that does
+  not compile yet
 - Objects: constructors, methods with parameters, fields, exceptions with a link to the line
 - `main`, input and output, Swing windows, stopping endless loops
 - Opening BlueJ projects (ZIP) and saving them again, with the places in the diagram and with

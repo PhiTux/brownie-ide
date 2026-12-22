@@ -76,7 +76,38 @@ export interface SessionError extends Error {
 	exitCode?: number;
 }
 
+/** Something that can be written at a place in the code. */
+export interface CompletionItem {
+	name: string;
+	kind: 'method' | 'constructor' | 'field' | 'constant' | 'variable' | 'class' | 'interface' | 'enum' | 'record' | 'annotation' | 'typeParameter' | 'package' | 'keyword';
+	/** The larger, the farther away it is declared. */
+	distance: number;
+	type?: string;
+	parameters?: { name: string | null; type: string }[];
+	owner?: string;
+	package?: string;
+	abstract?: boolean;
+	deprecated?: boolean;
+	doc?: string;
+}
+
+export interface Completions {
+	/** Where the word begins that an item replaces. */
+	start: number;
+	/** What fits besides the items. */
+	context: 'expression' | 'new' | 'type' | 'body' | 'annotation' | 'package' | 'member' | 'none';
+	items: CompletionItem[];
+}
+
+export interface CallHint {
+	start: number;
+	active: number;
+	signatures: CompletionItem[];
+}
+
 export interface Session {
+	complete(sources: Record<string, string>, file: string, offset: number): Promise<Completions>;
+	parameters(sources: Record<string, string>, file: string, offset: number): Promise<CallHint | null>;
 	compile(sources: Record<string, string>, options?: { options?: string[] }): Promise<{ success: boolean; diagnostics: Diagnostic[] }>;
 	describeClass(name: string): Promise<ClassInfo>;
 	construct(name: string, args: unknown[], options: { signature: string }): Promise<JavaValue>;

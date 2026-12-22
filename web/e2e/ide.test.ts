@@ -196,3 +196,77 @@ test('what is no project is refused with a reason', async ({ page }) => {
 	await choose('leer.zip', Buffer.from(zipSync({ 'a.txt': strToU8('a') })));
 	await expect(page.getByRole('alert')).toContainText('keine Java-Quelltexte');
 });
+
+test('suggestions while typing, also in code with mistakes', async ({ page }) => {
+	await open(page, {
+		'Lampe.java': `public class Lampe {
+    /** Schaltet die Lampe an oder aus. */
+    public void schalte(boolean an) { }
+    public String gibFarbe() { return "rot"; }
+}`,
+		'Ampel.java': `public class Ampel {
+    private Lampe rot = new Lampe();
+
+    public void weiter() {
+        int zahl = "falsch"
+
+    }
+}`
+	});
+	const popup = page.locator('.cm-tooltip-autocomplete');
+	// The editor ignores Enter in the first 75 ms, when it was meant for the text.
+	const accept = async () => {
+		await page.waitForTimeout(150);
+		await page.keyboard.press('Enter');
+	};
+	const code = page.locator('.cm-content');
+	await page.getByRole('navigation').getByRole('button', { name: 'Ampel' }).click();
+	await page.locator('.cm-line').nth(5).click();
+
+	await page.keyboard.type('        rot.');
+	await expect(popup).toContainText('schalte(boolean an)');
+	await expect(popup).toContainText('gibFarbe()');
+	await page.keyboard.type('sch');
+	await expect(page.locator('.cm-completionInfo')).toContainText('Schaltet die Lampe an oder aus.');
+	await accept();
+	await expect(code).toContainText('rot.schalte()');
+	const hint = page.locator('.cm-call-hint');
+	await expect(hint.locator('strong')).toHaveText('boolean an');
+	await page.keyboard.type('true');
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('End');
+	await page.keyboard.type(';');
+	await expect(hint).toHaveCount(0);
+
+	// A class of the JDK brings its import.
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('ArrayLis');
+	await expect(popup.getByRole('option').first()).toContainText('ArrayList');
+	await accept();
+	await expect(page.locator('.cm-line').first()).toHaveText('import java.util.ArrayList;');
+	await page.keyboard.type('<Lampe> liste = new ArrayList<>();');
+
+	// Enter after a whole word is a new line.
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('zahl');
+	await expect(popup).toBeVisible();
+	const lines = await page.locator('.cm-line').count();
+	await accept();
+	await expect(page.locator('.cm-line')).toHaveCount(lines + 1);
+
+	// None in comments.
+	await page.keyboard.type('// rot.');
+	await page.waitForTimeout(500);
+	await expect(popup).toHaveCount(0);
+});
+
+test('suggestions while a program runs', async ({ page }) => {
+	await open(page, { 'Lauf.java': 'public class Lauf {\n    public static void main(String[] args) { while (true) { } }\n\n}' });
+	await page.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(page.getByRole('status').first()).toHaveText('Programm läuft');
+	await page.locator('.cm-line').nth(2).click();
+	await page.keyboard.type('    int x = Math.ma');
+	await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('max(');
+	await page.getByRole('button', { name: 'Stopp' }).click();
+	await expect(log(page)).toContainText('Programm angehalten');
+});

@@ -3,7 +3,7 @@ import { formatValue, isObject, shortType, type JavaValue } from './java/values'
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
 import type { Project } from './project/project';
-import { getRuntime, type ClassInfo, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
+import { getRuntime, type CallHint, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
 
 export interface BenchObject {
 	name: string;
@@ -64,6 +64,8 @@ export class Workspace {
 	#compiled = new Map<string, string>();
 	#classes = new Map<string, Promise<ClassInfo>>();
 	#counters = new Map<string, number>();
+	#asked = { complete: 0, parameters: 0 };
+	#answering: Promise<void> = Promise.resolve();
 	#key = 0;
 	#ended: Promise<void> = Promise.resolve();
 	/** The entry that says that the program has ended. */
@@ -158,6 +160,9 @@ export class Workspace {
 			this.runtime = { state: 'ready' };
 			// So that a click on a class offers its constructors right away.
 			if (this.sources.size > 0) await this.compile({ quiet: true });
+			// The first question takes a second or two, so it is not left to the user.
+			const [first] = this.project.sources();
+			if (first) void this.completions(first[0], first[1], first[1].lastIndexOf('}'));
 		} catch (error) {
 			console.error(error);
 			if (!this.#closed) this.runtime = { state: 'failed', message: error instanceof Error ? error.message : String(error) };
@@ -286,6 +291,30 @@ export class Workspace {
 		}
 		return groups;
 	}
+
+	// ---- help while typing ----
+
+	/** Asks the JVM about a place in the code. One question at a time: of those that come meanwhile, only the last is asked. */
+	async #ask<T>(kind: 'complete' | 'parameters', path: string, text: string, offset: number): Promise<T | null> {
+		const number = ++this.#asked[kind];
+		await this.#answering;
+		const session = this.#session;
+		if (!session || number !== this.#asked[kind]) return null;
+		const sources = Object.fromEntries(this.project.sources());
+		const answer = session[kind]({ ...sources, [path]: text }, path, offset) as Promise<T | null>;
+		this.#answering = answer.then(
+			() => {},
+			() => {}
+		);
+		return answer.catch((error) => {
+			console.warn(error);
+			return null;
+		});
+	}
+
+	/** text: the code of path as the editor has it. */
+	completions = (path: string, text: string, offset: number) => this.#ask<Completions>('complete', path, text, offset);
+	callHint = (path: string, text: string, offset: number) => this.#ask<CallHint>('parameters', path, text, offset);
 
 	inspect(target: { id: number }, offset = 0) {
 		if (!this.#session) return Promise.reject(new Error('not ready'));

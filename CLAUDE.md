@@ -44,13 +44,18 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
 - Erfolgreiches Übersetzen verwirft alle Objekte.
+- `jdk-types.json` entsteht mit `scripts/JdkTypes.java`, bei neuer Java-Version neu erzeugen.
 - Schülerprojekte aus dem Unterricht nicht ins Repo legen.
 - Kein Pull Request ohne Auftrag. Nur als erledigt melden, was tatsächlich ausgeführt wurde.
 
 ## Stand
 
-- [ ] Etappe 1: IDE ohne Anmeldung. Gebaut und in Chromium getestet, vom Projektinhaber noch
-  nicht geprüft.
-- [ ] Vorschläge beim Tippen über `javac` (braucht zuerst eine Operation in der Laufzeit)
+- [x] Etappe 1: IDE ohne Anmeldung. Tests in Chromium und Firefox bestanden, vom
+  Projektinhaber geprüft („funktioniert soweit“).
+- [ ] Vorschläge beim Tippen, mit Parametern, Javadoc der eigenen Klassen und Importen.
+  `javac` in der Laufzeit findet sie (`complete`, `parameters`), `java/completion.ts` ergänzt
+  Schlüsselwörter und JDK-Klassen und sortiert, `ui/help.ts` zeigt sie an. Gebaut und mit einer
+  hier zusammengestellten Laufzeit getestet; braucht die neue Fassung aus browser-jvm.
+- [ ] Quelltext formatieren (dringend gewünscht), Fehler schon beim Tippen anzeigen
 - [ ] Anmeldung, Projekte auf dem Server, Ordner
 - [ ] Kurse und Aufgaben, Tests, gemeinsames Bearbeiten, IServ
