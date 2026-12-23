@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, test } from './accounts';
+import { choose, expect, test } from './accounts';
 
 const editor = (page: Page) => page.locator('.code .cm-content');
 const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
@@ -22,8 +22,8 @@ test('a request during the working time, and writing together', async ({ browser
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
 	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
-	const { id: task } = await school.api<{ id: string }>('POST', 'tasks', { title: 'Zusammen', text: '', template: '', solution: '' });
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: Date.now() + 3_600_000, showSolution: false });
+	const { task } = await school.project('Zusammen');
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: Date.now() + 3_600_000, published: true });
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 
 	const student = await school.open(browser, mira.login);
@@ -72,6 +72,7 @@ test('an invitation to a private project', async ({ browser, school }) => {
 	test.setTimeout(90_000);
 	const [mira, lena] = [await school.person('Mira'), await school.person('Lena', 'teacher')];
 	const student = await school.open(browser, mira.login);
+	await student.getByRole('link', { name: 'Meine Projekte' }).click();
 	await student.getByRole('button', { name: 'Neues Projekt' }).click();
 	await student.getByRole('dialog').getByRole('textbox').fill('Geheim');
 	await student.getByRole('button', { name: 'Anlegen' }).click();
@@ -88,7 +89,7 @@ test('an invitation to a private project', async ({ browser, school }) => {
 	const teacher = await school.open(browser, lena.login);
 	await expect(teacher.getByText('Geheim')).toHaveCount(0);
 	await student.getByRole('button', { name: 'Lehrkraft einladen' }).click();
-	await student.getByRole('combobox', { name: 'Lehrkraft' }).selectOption(lena.name);
+	await choose(student, 'Lehrkraft', lena.name);
 	await student.getByLabel('Wie lange').selectOption('Bis ich es beende');
 	await student.getByRole('button', { name: 'Einladen', exact: true }).click();
 	await expect(student.getByText('Das gilt, bis du es beendest.')).toBeVisible();
@@ -108,6 +109,7 @@ test('an invitation to a private project', async ({ browser, school }) => {
 test('one user in two tabs', async ({ browser, school }) => {
 	const mira = await school.person('Mira');
 	const one = await school.open(browser, mira.login);
+	await one.getByRole('link', { name: 'Meine Projekte' }).click();
 	await one.getByRole('button', { name: 'Neues Projekt' }).click();
 	await one.getByRole('dialog').getByRole('textbox').fill('Doppelt');
 	await one.getByRole('button', { name: 'Anlegen' }).click();
@@ -129,16 +131,14 @@ test('a software project that two students write', async ({ browser, school }) =
 	const [mira, ben] = [await school.person('Mira'), await school.person('Ben')];
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id, ben.id] });
-	const teacher = await school.open(browser, 'lea');
-	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
-	await teacher.getByRole('button', { name: 'Neue Aufgabe' }).click();
 	const title = `Spiel ${mira.login}`;
-	await teacher.getByLabel('Titel').fill(title);
-	await teacher.getByRole('radio', { name: 'Softwareprojekt' }).check();
-	await teacher.getByRole('button', { name: 'Anlegen' }).click();
-	await expect(teacher.getByRole('heading', { name: title })).toBeVisible();
-	const task = teacher.url().split('/').pop()!;
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, showSolution: false });
+	const { project, task } = await school.project(title);
+	const teacher = await school.open(browser, 'lea');
+	await teacher.goto(`/#/s/${project}`);
+	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByRole('checkbox', { name: 'Softwareprojekt' }).check()]);
+	await teacher.goto(`/#/tasks/${task}`);
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, published: true });
 	await school.api('POST', `tasks/${task}/publish`, { list: [{ id: '1', class: 'T', name: 'Ein Test' }], hidden: [], classes: { T: 'AAAA' } });
 
 	const one = await school.open(browser, mira.login);
@@ -148,7 +148,7 @@ test('a software project that two students write', async ({ browser, school }) =
 	const two = await school.open(browser, ben.login);
 	await expect(two.getByRole('button', { name: 'Aufgabe beginnen' })).toBeVisible();
 	await one.getByRole('button', { name: 'Einladen' }).click();
-	await expect(one.getByRole('combobox', { name: 'Wen' }).locator('option:checked')).toHaveText(ben.name);
+	await expect(one.getByRole('combobox', { name: 'Wen' })).toHaveValue(ben.name);
 	await one.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
 	// It appears there without reloading.
 	await two.getByRole('button', { name: `Bei ${mira.name} mitarbeiten` }).click();

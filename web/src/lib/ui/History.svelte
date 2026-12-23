@@ -10,7 +10,7 @@
 	interface Version {
 		id: string;
 		time: number;
-		kind: 'auto' | 'named' | 'due' | 'restored';
+		kind: 'auto' | 'saved' | 'compiled' | 'named' | 'due' | 'restored';
 		label: string;
 		authors: string[];
 	}
@@ -78,7 +78,7 @@
 		chosen = { ...chosen! }; // compare again
 	}
 
-	const titleOf = (version: Version) => ({ auto: () => m.version_auto(), named: () => version.label, due: () => m.version_due(), restored: () => m.version_restored() })[version.kind]();
+	const titleOf = (version: Version) => ({ auto: () => m.version_auto(), saved: () => m.version_saved(), compiled: () => m.version_compiled(), named: () => version.label, due: () => m.version_due(), restored: () => m.version_restored() })[version.kind]();
 </script>
 
 <Dialog title={m.history_title()} {onclose} width="1100px">

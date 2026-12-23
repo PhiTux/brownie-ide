@@ -31,21 +31,35 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 
 	await classBox(page, 'Kreis').click({ button: 'right' });
 	await menu(page, 'new Kreis(String farbe, double radius)');
+	const name = page.getByRole('textbox', { name: 'Name des Objekts' });
+	await expect(page.getByRole('textbox', { name: 'String farbe' })).toBeFocused();
+	await expect(name).toHaveValue('kreis1');
 	await page.getByRole('textbox', { name: 'String farbe' }).fill('rot');
 	await page.getByRole('textbox', { name: 'double radius' }).fill('viel');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toContainText('Hier gehört eine Zahl hin');
 	await page.getByRole('textbox', { name: 'double radius' }).fill('2');
 	await page.keyboard.press('Enter');
-	await expect(log(page)).toContainText('kreis1 = new Kreis("rot", 2)');
+	await expect(log(page)).toContainText('Kreis kreis1 = new Kreis("rot", 2);');
 
 	await classBox(page, 'Zeichnung').click({ button: 'right' });
 	await menu(page, 'new Zeichnung()');
-	await objectButton(page, 'zeichnung1').click();
+	await expect(name).toBeFocused(); // no parameters
+	await expect(name).toHaveValue('zeichnung1');
+	await page.keyboard.type('1a'); // in place of the suggestion
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('kein Java-Schlüsselwort');
+	await name.fill('kreis1');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('gibt es schon');
+	await name.fill('bild');
+	await page.keyboard.press('Enter');
+	await expect(log(page)).toContainText('Zeichnung bild = new Zeichnung();');
+	await objectButton(page, 'bild').click();
 	await menu(page, /fuegeHinzu/);
 	await page.getByRole('textbox', { name: 'Form form' }).fill('kreis1');
 	await page.keyboard.press('Enter');
-	await objectButton(page, 'zeichnung1').click();
+	await objectButton(page, 'bild').click();
 	await menu(page, /gibAus/);
 	await expect(log(page)).toContainText('rot, Fläche 12.566370614359172');
 
@@ -54,10 +68,12 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 	await menu(page, 'String gibFarbe()');
 	await expect(log(page)).toContainText('"rot"  (String)');
 	await objectButton(page, 'kreis1').click();
-	await menu(page, 'Felder ansehen');
-	await expect(page.getByRole('dialog')).toContainText('double radius');
-	await expect(page.getByRole('dialog')).toContainText('String farbe');
-	await page.keyboard.press('Escape');
+	await menu(page, 'Inspizieren');
+	const fields = page.getByRole('region', { name: 'Felder von kreis1' });
+	await expect(fields).toContainText('double radius');
+	await expect(fields).toContainText('String farbe');
+	await fields.getByRole('button', { name: 'Schließen' }).click();
+	await expect(fields).toHaveCount(0);
 
 	await objectButton(page, 'kreis1').click();
 	await menu(page, 'Entfernen');
@@ -78,7 +94,7 @@ test('a window opens, can be used, and Stopp closes it', async ({ page }) => {
 	await expect.poll(red).not.toBe('255,0,0');
 	await page.getByRole('button', { name: 'Stopp' }).click();
 	await expect(canvas).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Stopp' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Stopp' })).toHaveCount(0);
 });
 
 test('a mistake is shown at its line and gone when corrected', async ({ page }) => {
@@ -118,6 +134,7 @@ public class Lauf {
 
 	await classBox(page, 'Lauf').click({ button: 'right' });
 	await menu(page, 'new Lauf()');
+	await page.keyboard.press('Enter');
 	await objectButton(page, 'lauf1').click();
 	await menu(page, /fehler/);
 	await expect(log(page)).toContainText('ArrayIndexOutOfBoundsException');
@@ -186,6 +203,258 @@ test('a class keeps the place it was dragged to, also in the ZIP', async ({ page
 	// The first step of the mouse only starts the dragging.
 	expect(Math.abs(x - 160)).toBeLessThan(15);
 	expect(Math.abs(y - 90)).toBeLessThan(15);
+});
+
+test('the fields of an object stay open and follow what happens to it', async ({ page }) => {
+	await open(page, {
+		'Punkt.java': 'public class Punkt { int x = 1; }',
+		'Zaehler.java': `public class Zaehler {
+    private int stand; private Punkt punkt = new Punkt();
+    public void hoch() { stand++; }
+    public void neu() { punkt = new Punkt(); punkt.x = 42; }
+    public void lange() { while (true) { stand++; pause(); } }
+    private void pause() { try { Thread.sleep(1); } catch (InterruptedException e) { throw new RuntimeException(e); } }
+}`
+	});
+	await expect(page.getByRole('button', { name: 'Ausführen' })).toHaveCount(0); // no main
+	await expect(page.getByRole('button', { name: 'Stopp' })).toHaveCount(0);
+	await classBox(page, 'Zaehler').click({ button: 'right' });
+	await menu(page, 'new Zaehler()');
+	await page.keyboard.press('Enter');
+	const object = objectButton(page, 'zaehler1');
+	await object.dblclick();
+	const fields = page.getByRole('region', { name: 'Felder von zaehler1' });
+	const row = (name: string) => fields.locator('dl > div').filter({ hasText: name });
+	await expect(row('stand')).toContainText('0');
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	// Right above the object.
+	const [above, below] = [(await fields.boundingBox())!, (await object.boundingBox())!];
+	expect(Math.abs(above.y + above.height + 8 - below.y)).toBeLessThan(2);
+	expect(Math.abs(above.x - below.x)).toBeLessThan(2);
+
+	await object.click({ button: 'right' });
+	await menu(page, 'void hoch()');
+	await expect(row('stand')).toContainText('1');
+	await fields.getByRole('button', { name: /Punkt/ }).click();
+	const inner = page.getByRole('region', { name: 'Felder von zaehler1.punkt' });
+	await expect(inner).toContainText('1');
+	await object.click({ button: 'right' });
+	await menu(page, 'void neu()'); // another object in the same field
+	await expect(inner).toContainText('42');
+	await inner.getByRole('button', { name: 'Zurück' }).click();
+
+	await object.click({ button: 'right' });
+	await menu(page, 'void lange()');
+	const stand = async () => Number((await row('stand').locator('dd').textContent())!.replace(/\D/g, ''));
+	await expect.poll(stand).toBeGreaterThan(20);
+	const before = await stand();
+	await expect.poll(stand).not.toBe(before);
+	await page.getByRole('button', { name: 'Stopp' }).click();
+	await expect(page.getByRole('button', { name: 'Stopp' })).toHaveCount(0);
+	await expect(fields).toBeVisible();
+});
+
+test('the output follows new text, but not while one reads further up', async ({ page }) => {
+	await open(page, {
+		'Viel.java': `public class Viel {
+    public static void main(String[] args) throws Exception {
+        for (int i = 0; ; i++) { System.out.println("Zeile " + i); Thread.sleep(20); }
+    }
+}`
+	});
+	const rest = () => log(page).evaluate((list) => Math.round(list.scrollHeight - list.clientHeight - list.scrollTop));
+	const top = () => log(page).evaluate((list) => list.scrollTop);
+	await page.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(log(page)).toContainText('Zeile 40');
+	await expect.poll(top).toBeGreaterThan(300);
+	expect(await rest()).toBeLessThan(80);
+	await log(page).hover();
+	await page.mouse.wheel(0, -200);
+	await expect.poll(rest).toBeGreaterThan(250);
+	const reading = await top();
+	await page.waitForTimeout(500);
+	expect(await top()).toBe(reading);
+	// Firefox goes one page at most each time.
+	await expect.poll(async () => (await page.mouse.wheel(0, 1000), rest()), { intervals: [80] }).toBeLessThan(80);
+	await page.waitForTimeout(500);
+	expect(await rest()).toBeLessThan(80);
+	await page.getByRole('button', { name: 'Stopp' }).click();
+	await expect.poll(rest).toBeLessThanOrEqual(1);
+});
+
+test('the parts of the window can be made larger and smaller', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A { }' });
+	const width = async () => (await page.locator('.diagram').boundingBox())!.width;
+	const height = async () => (await log(page).boundingBox())!.height;
+	const drag = async (name: string, x: number, y: number) => {
+		const bar = (await page.getByRole('separator', { name }).boundingBox())!;
+		const [fromX, fromY] = [bar.x + bar.width / 2, bar.y + bar.height / 2];
+		await page.mouse.move(fromX, fromY);
+		await page.mouse.down();
+		await page.mouse.move(fromX + x, fromY + y, { steps: 5 });
+		await page.mouse.up();
+	};
+	const [oldWidth, oldHeight] = [await width(), await height()];
+	await drag('Breite des Klassendiagramms ändern', 150, 0);
+	await drag('Höhe von Code und Ausgabe ändern', 0, -90);
+	const near = async () => {
+		expect(Math.abs((await width()) - oldWidth - 150)).toBeLessThan(3);
+		expect(Math.abs((await height()) - oldHeight - 90)).toBeLessThan(3);
+	};
+	await near();
+	await page.reload();
+	await ready(page);
+	await near();
+	await drag('Breite des Klassendiagramms ändern', -2000, 0);
+	expect(await width()).toBeGreaterThan(270);
+	await page.getByRole('separator', { name: 'Breite des Klassendiagramms ändern' }).dblclick();
+	expect(Math.abs((await width()) - oldWidth)).toBeLessThan(3);
+});
+
+/** Drops files on the page, as if from the desktop. */
+async function drop(page: Page, target: string, files: Record<string, string | Uint8Array>) {
+	const data = await page.evaluateHandle(
+		(files) => {
+			const transfer = new DataTransfer();
+			for (const [name, bytes] of files) transfer.items.add(new File([new Uint8Array(bytes)], name));
+			return transfer;
+		},
+		Object.entries(files).map(([name, data]) => [name, [...(typeof data === 'string' ? strToU8(data) : data)]] as const)
+	);
+	await page.locator(target).dispatchEvent('dragover', { dataTransfer: data });
+	await expect(page.getByText(/BlueJ-Projekt hier ablegen/)).toBeVisible();
+	await page.locator(target).dispatchEvent('drop', { dataTransfer: data });
+	await expect(page.getByText(/BlueJ-Projekt hier ablegen/)).toHaveCount(0);
+}
+
+test('BlueJ projects are dropped on the overview and into an open project', async ({ page }) => {
+	const bluej = 'target1.name=Hund\ntarget1.x=40\ntarget1.y=40\n';
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Neues Projekt' }).waitFor();
+	await drop(page, 'body', { 'package.bluej': bluej, 'Hund.java': 'public class Hund { }', 'README.TXT': 'Hallo' });
+	await ready(page);
+	await expect(classBox(page, 'Hund')).toBeVisible();
+
+	// A ZIP, dropped on the code: it must not land in there.
+	const zip = zipSync({ 'Zoo/Katze.java': strToU8('public class Katze { int neu; }'), 'Zoo/Hund.java': strToU8('public class Hund { int neu; }'), 'Zoo/daten.txt': strToU8('eins') });
+	await drop(page, '.cm-content', { 'Zoo.zip': zip });
+	const dialog = page.getByRole('dialog', { name: 'Diese Dateien gibt es schon' });
+	await expect(dialog.getByRole('listitem')).toHaveText(['Hund.java']);
+	await dialog.getByRole('button', { name: 'Vorhandene behalten' }).click();
+	await expect(classBox(page, 'Katze')).toBeInViewport({ ratio: 1 });
+	await classBox(page, 'Hund').click();
+	await expect(page.locator('.cm-content')).toHaveText('public class Hund { }');
+	await expect(log(page)).toContainText('1 Klasse eingefügt');
+
+	// Single files, one of which reads what came with the ZIP.
+	await drop(page, '.diagram', { 'Leser.java': 'public class Leser { public static void main(String[] a) throws Exception { System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of("daten.txt")) + "!"); } }' });
+	await expect(classBox(page, 'Leser')).toBeVisible();
+	await page.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(log(page)).toContainText('eins!');
+
+	// Everything can be deleted again, also for the program.
+	const others = page.getByRole('list', { name: 'Weitere Dateien' });
+	await expect(others.getByRole('listitem')).toHaveText(['daten.txt', 'README.TXT']);
+	for (const name of ['README.TXT', 'daten.txt']) {
+		await others.getByRole('button', { name: `${name} löschen` }).click();
+		await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+	}
+	await expect(others).toHaveCount(0);
+	await expect(page.getByRole('navigation', { name: 'Dateien' })).not.toContainText('README');
+	await page.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(log(page)).toContainText('NoSuchFileException');
+
+	// A library: the classes that use it have to be compiled again.
+	await drop(page, '.diagram', { 'leer.jar': zipSync({ 'a.txt': strToU8('a') }), 'Maus.java': 'public class Maus { }' });
+	await expect(others.getByRole('listitem')).toHaveText(['leer.jar']);
+	await others.getByRole('button', { name: 'leer.jar löschen' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+	await expect(classBox(page, 'Katze')).toHaveAccessibleName(/nicht übersetzt/);
+	await page.getByRole('button', { name: 'Übersetzen' }).click();
+	await expect(classBox(page, 'Katze')).toHaveAccessibleName('Katze übersetzt');
+});
+
+test('new classes come to a free place on the screen, and an arrow makes them inherit', async ({ page }) => {
+	await open(page, { 'Tier.java': 'public class Tier {\n}\n', 'Hund.java': 'public class Hund {\n}\n' });
+	const area = (await page.locator('.diagram').boundingBox())!;
+	const create = async (name: string) => {
+		await page.getByRole('textbox', { name: 'Name der Klasse' }).fill(name);
+		await page.keyboard.press('Enter');
+		await expect(classBox(page, name)).toBeVisible();
+	};
+	const apart = async (names: string[]) => {
+		const boxes = await Promise.all(names.map(async (name) => (await classBox(page, name).boundingBox())!));
+		for (const a of boxes) {
+			expect(a.x >= area.x && a.y >= area.y && a.x + a.width <= area.x + area.width && a.y + a.height <= area.y + area.height).toBe(true);
+			for (const b of boxes) expect(a === b || a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y).toBe(true);
+		}
+	};
+	// Away from where the classes are.
+	await page.mouse.move(area.x + 20, area.y + 20);
+	await page.mouse.down();
+	await page.mouse.move(area.x + 420, area.y + 320, { steps: 4 });
+	await page.mouse.up();
+	await page.getByRole('button', { name: 'Neue Klasse' }).click();
+	await create('Eins');
+	await apart(['Eins']);
+	await page.getByRole('button', { name: 'Alles zeigen' }).click();
+	await expect(classBox(page, 'Tier')).toBeInViewport();
+	await page.waitForTimeout(400);
+
+	// Where the right click was.
+	const spot = { x: area.x + 30, y: area.y + area.height - 170 };
+	await page.mouse.click(spot.x, spot.y, { button: 'right' });
+	await menu(page, 'Neue Klasse');
+	await create('Zwei');
+	const box = (await classBox(page, 'Zwei').boundingBox())!;
+	expect(Math.hypot(box.x - spot.x, box.y - spot.y)).toBeLessThan(120);
+	await apart(['Tier', 'Hund', 'Eins', 'Zwei']);
+
+	const inherit = page.getByRole('button', { name: /^Vererbung/ });
+	await inherit.click();
+	const note = page.locator('.diagram > p:not(.hint)');
+	await expect(note).toHaveText('Wähle die abgeleitete Klasse aus');
+	await expect(page.locator('.diagram > svg')).toHaveCount(0);
+	await classBox(page, 'Hund').click();
+	await expect(note).toHaveText('Wähle die Superklasse aus');
+	await page.mouse.move(area.x + 200, area.y + 30);
+	const at = (await note.boundingBox())!;
+	expect(Math.hypot(at.x - area.x - 200, at.y - area.y - 30)).toBeLessThan(40);
+	await expect(page.locator('.diagram > svg path').last()).toHaveAttribute('d', / L200 30 /);
+	await classBox(page, 'Tier').click();
+	await expect(page.locator('.cm-line').first()).toHaveText('public class Hund extends Tier {');
+	await expect(inherit).toHaveAttribute('aria-pressed', 'false');
+	await inherit.click();
+	await classBox(page, 'Tier').click();
+	await classBox(page, 'Hund').click();
+	await expect(page.locator('.hint')).toContainText('erbt selbst schon');
+	await page.keyboard.press('Escape');
+	await expect(inherit).toHaveAttribute('aria-pressed', 'false');
+	// A click shows the code again.
+	await classBox(page, 'Tier').click();
+	await expect(page.locator('.cm-line').first()).toHaveText('public class Tier {');
+});
+
+test('a class can be put anywhere in the diagram, and the others stay', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A { }', 'B.java': 'public class B { }' });
+	const area = (await page.locator('.diagram').boundingBox())!;
+	const other = (await classBox(page, 'B').boundingBox())!;
+	// Left of and above where the diagram began, then to the right.
+	for (const [x, y] of [[80, 40], [area.width - 80, 40], [80, area.height - 100]]) {
+		const box = (await classBox(page, 'A').boundingBox())!;
+		const [fromX, fromY] = [box.x + box.width / 2, box.y + box.height / 2];
+		await page.mouse.move(fromX, fromY);
+		await page.mouse.down();
+		await page.mouse.move(area.x + x, area.y + y, { steps: 20 });
+		await page.mouse.up();
+		await expect(async () => {
+			const now = (await classBox(page, 'A').boundingBox())!;
+			// The first step of the mouse only starts the dragging.
+			expect(Math.abs(now.x + now.width / 2 - area.x - x)).toBeLessThan(25);
+			expect(Math.abs(now.y + now.height / 2 - area.y - y)).toBeLessThan(25);
+		}).toPass({ timeout: 3000 });
+		expect(await classBox(page, 'B').boundingBox()).toEqual(other);
+	}
 });
 
 test('what is no project is refused with a reason', async ({ page }) => {

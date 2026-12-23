@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import type { Page } from '@playwright/test';
-import { expect, test } from './accounts';
+import { choose, expect, test } from './accounts';
 
 const KONTO = `public class Konto {
     private int stand;
@@ -28,6 +28,7 @@ public class GeheimTest {
 
 const editor = (page: Page) => page.locator('.cm-content');
 const file = (page: Page, name: string) => page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name, exact: true }).click();
+const files = (page: Page) => page.getByRole('navigation', { name: 'Dateien' });
 const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
 
 async function replace(page: Page, text: string) {
@@ -50,8 +51,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.getByRole('dialog').getByLabel('Kurs', { exact: true }).fill(course);
 	await teacher.getByRole('button', { name: 'Anlegen' }).click();
 	await teacher.getByRole('button', { name: 'Vorhandene Konten hinzufügen' }).click();
-	await teacher.getByLabel('Suchen').fill(mira.name);
-	await teacher.getByRole('checkbox', { name: mira.name }).check();
+	await choose(teacher, 'Name oder Benutzername', mira.name);
 	await teacher.getByRole('button', { name: '1 hinzufügen' }).click();
 	await expect(teacher.getByRole('rowheader', { name: mira.name })).toBeVisible();
 	await teacher.getByRole('button', { name: 'Kurscode erzeugen' }).click();
@@ -68,36 +68,60 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await saved(teacher);
 	await teacher.getByRole('button', { name: 'Testen' }).click();
 	await expect(teacher.getByRole('button', { name: 'Tests (3 von 3)' })).toBeVisible({ timeout: 30_000 });
-	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
-	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
-	await teacher.getByRole('button', { name: 'Neue Aufgabe' }).click();
-	await teacher.getByLabel('Titel').fill('Das Konto');
-	await teacher.getByLabel('Aufgabentext').fill('Schreibe die Klasse Konto.');
-	await teacher.getByLabel('Beginnen mit').selectOption('Konto');
-	await teacher.getByRole('button', { name: 'Anlegen' }).click();
-	await expect(teacher.getByRole('heading', { name: 'Das Konto' })).toBeVisible();
 
-	// The template without the solution, and without the tests.
-	await teacher.getByRole('link', { name: 'Vorlage bearbeiten' }).click();
+	// Its text, and a solution that begins as a copy of it.
+	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(teacher.getByText('Nur du siehst dieses Projekt')).toBeVisible();
+	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByLabel('Aufgabenstellung').fill('Schreibe die Klasse Konto.')]);
+	await teacher.getByRole('button', { name: 'Lösung anlegen' }).click();
+	await teacher.getByRole('dialog').getByRole('button', { name: 'Lösung anlegen' }).click();
+	await expect(teacher.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
+	await expect(files(teacher).getByRole('button', { name: 'KontoTest', exact: true })).toBeVisible();
+	// More can be imported there.
+	await teacher.locator('input[type=file]').setInputFiles({ name: 'Zusatz.java', mimeType: 'text/plain', buffer: Buffer.from('public class Zusatz {}') });
+	await expect(files(teacher).getByRole('button', { name: 'Zusatz', exact: true })).toBeVisible();
 	await saved(teacher);
-	await expect(teacher.getByRole('button', { name: 'KontoTest', exact: true })).toHaveCount(0);
+	await teacher.getByRole('link', { name: 'Vorlage' }).click();
+	await expect(teacher.getByRole('heading', { name: 'Konto', exact: true })).toBeVisible();
+	await saved(teacher);
 	await file(teacher, 'Konto');
 	await replace(teacher, 'public class Konto {\n    // Hier fehlt noch alles.\n}\n');
 	await saved(teacher);
-	await teacher.getByRole('link', { name: 'Zur Aufgabe' }).click();
-	await teacher.getByRole('button', { name: 'Kurs zuweisen' }).click();
-	await teacher.getByRole('dialog').getByRole('checkbox', { name: 'Musterlösung' }).check();
-	await teacher.getByRole('dialog').getByRole('button', { name: 'Kurs zuweisen' }).click();
-	await expect(teacher.getByText('0 von 2 haben begonnen.')).toBeVisible();
+
+	// Only the project is listed. The course gets it in a folder.
+	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(teacher.getByRole('listitem').getByRole('link', { name: 'Lösung', exact: true })).toHaveCount(1);
+	await expect(teacher.getByRole('listitem')).toHaveCount(1);
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await teacher.getByRole('button', { name: 'Neuer Ordner' }).click();
+	await teacher.getByLabel('Name des Ordners').fill('Erste Klassen');
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await teacher.getByRole('button', { name: 'Erste Klassen 0' }).click();
+	await teacher.getByRole('button', { name: 'Projekt als Aufgabe hinzufügen' }).click();
+	await choose(teacher, 'Projekt', 'Konto');
+	await teacher.getByRole('button', { name: 'Weiter' }).click();
+	await expect(teacher.getByRole('combobox', { name: 'Ordner' })).toHaveValue('Erste Klassen');
+	await teacher.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
+	await expect(teacher.getByText('Entwurf: für den Kurs noch nicht sichtbar.')).toBeVisible();
+	const early = await school.open(browser, mira.login);
+	await expect(early.getByText('Alle Aufgaben')).toBeVisible();
+	await expect(early.getByRole('button', { name: 'Aufgabe beginnen' })).toHaveCount(0);
 	await teacher.getByRole('button', { name: 'Veröffentlichen' }).click();
 	await expect(teacher.getByText('Alle 3 Tests bestehen')).toBeVisible({ timeout: 40_000 });
 	await teacher.getByRole('group', { name: 'GeheimTest' }).getByRole('checkbox').check();
 	await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+	await expect(teacher.getByText('0 von 2 haben begonnen.')).toBeVisible();
+	// It appears without reloading.
+	await expect(early.getByRole('button', { name: 'Aufgabe beginnen' })).toBeVisible();
+	await early.context().close();
+	await teacher.getByRole('link', { name: 'Konto', exact: true }).click();
 	await expect(teacher.getByText(/^Veröffentlicht/)).toBeVisible();
 
 	// The student begins.
 	const student = await school.open(browser, mira.login);
-	await expect(student.getByText(course)).toBeVisible();
+	await expect(student.getByRole('combobox', { name: 'Kurs' }).locator('option:checked')).toContainText(course);
+	await student.getByRole('button', { name: 'Erste Klassen 1' }).click();
+	await expect(student.getByRole('button', { name: 'Neuer Ordner' })).toHaveCount(0);
 	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(student.getByText('Schreibe die Klasse Konto.')).toBeVisible();
 	await expect(student.getByText('Du musst nichts abschicken')).toBeVisible();
@@ -127,7 +151,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(student.getByRole('button', { name: 'Tests (2 von 2)' })).toBeVisible({ timeout: 30_000 });
 
 	// The end of the working time.
-	await teacher.getByRole('button', { name: 'Bearbeitungszeit und Lösung' }).click();
+	await teacher.getByRole('button', { name: 'Bearbeitungszeit und Ordner' }).click();
 	const past = new Date(Date.now() - 60_000);
 	await teacher.getByLabel('Bearbeitungszeit bis').fill(new Date(past.getTime() - past.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
 	await teacher.getByRole('button', { name: 'Speichern' }).click();
@@ -135,7 +159,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(row).toContainText('stimmt überein', { timeout: 40_000 });
 	await expect(row).toContainText('3 von 3');
 	await row.getByRole('link', { name: 'Öffnen' }).click();
-	await expect(teacher.getByRole('heading', { name: `${mira.name}: Das Konto` })).toBeVisible();
+	await expect(teacher.getByRole('heading', { name: `${mira.name}: Konto` })).toBeVisible();
 	await file(teacher, 'Konto');
 	await editor(teacher).click();
 	await teacher.keyboard.press('ControlOrMeta+Home');
@@ -143,30 +167,41 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(editor(student)).toContainText('// Gut gemacht!');
 	await student.reload();
 	await expect(student.getByText('Die Bearbeitungszeit ist vorbei')).toBeVisible();
-	await student.getByRole('button', { name: 'Musterlösung ansehen' }).click();
+	await expect(student.getByRole('button', { name: 'Lösung', exact: true })).toHaveCount(0);
+	// The solution has to be released.
+	await teacher.getByRole('link', { name: 'Zur Aufgabe' }).click();
+	await expect(teacher.getByText('Lösung noch nicht freigeschaltet')).toBeVisible();
+	await teacher.goto('/#/tasks');
+	await expect(teacher.getByText('Noch nicht freigeschaltet')).toBeVisible();
+	await teacher.getByRole('button', { name: 'Ab sofort freischalten' }).click();
+	await expect(teacher.getByText('✓ Freigeschaltet')).toBeVisible();
+	await student.reload();
+	await student.getByRole('button', { name: 'Lösung', exact: true }).click();
 	await expect(student.getByRole('dialog').locator('.cm-merge-b')).toContainText('stand += betrag');
+	// Also for somebody who has never begun.
+	await two.reload();
+	await two.getByRole('button', { name: 'Lösung', exact: true }).click();
+	await expect(two.getByRole('dialog').locator('.cm-content')).toContainText('stand += betrag');
 	for (const page of [teacher, student, two]) await page.context().close();
 });
-
-const files = (page: Page) => page.getByRole('navigation', { name: 'Dateien' });
 
 test('a changed template, with a file the student has edited', async ({ browser, school }) => {
 	const mira = await school.person('Mira');
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
-	const { id: task } = await school.api<{ id: string }>('POST', 'tasks', { title: 'Tiere', text: '', template: '', solution: '' });
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, showSolution: false });
+	const { project, task } = await school.project('Tiere');
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, published: true });
 
 	const teacher = await school.open(browser, 'lea');
-	const publish = async () => {
+	const publish = async (again = false) => {
 		await teacher.goto(`/#/tasks/${task}`);
 		await teacher.getByRole('button', { name: /eröffentlichen$/ }).click();
-		await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+		// The first time, without tests, there is nothing to decide.
+		if (again) await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
 		await expect(teacher.getByText(/^Veröffentlicht/)).not.toContainText('Seitdem geändert');
 	};
 	const template = async () => {
-		await teacher.goto(`/#/tasks/${task}`);
-		await teacher.getByRole('link', { name: 'Vorlage bearbeiten' }).click();
+		await teacher.goto(`/#/s/${project}`);
 		await saved(teacher);
 	};
 	await template();
@@ -193,7 +228,7 @@ test('a changed template, with a file the student has edited', async ({ browser,
 		await replace(teacher, `public class ${name} { int neu; }\n`);
 	}
 	await saved(teacher);
-	await publish();
+	await publish(true);
 
 	await student.getByRole('button', { name: 'Weiter bearbeiten' }).click();
 	await expect(student.getByText('Die Vorlage wurde geändert, und du hast')).toBeVisible();
@@ -227,10 +262,12 @@ test('an account with a course code; imported tests are left out', async ({ brow
 	await expect(page.getByRole('alert')).toBeVisible();
 	await page.getByLabel('Kurscode').fill(code);
 	await page.getByRole('button', { name: 'Konto anlegen' }).click();
-	await expect(page.getByRole('heading', { name: 'Aktuelle Aufgaben' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Aufgaben Kurs mit Code' })).toBeVisible();
 	const { members } = await school.api<{ members: { login: string }[] }>('GET', `courses/${course}`);
 	expect(members.map((member) => member.login)).toEqual([login]);
 
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await page.getByRole('button', { name: 'Neues Projekt' }).waitFor();
 	const zip = zipSync({ 'Konto/Konto.java': strToU8(KONTO), 'Konto/KontoTest.java': strToU8(TESTS) });
 	await page.locator('input[type=file]').setInputFiles({ name: 'Konto.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) });
 	await expect(page.getByText(/Ohne die Testklassen KontoTest/)).toBeVisible();
@@ -240,18 +277,89 @@ test('an account with a course code; imported tests are left out', async ({ brow
 test('a teacher leaves, the tasks go to somebody else', async ({ browser, school }) => {
 	const [lena, tom] = [await school.person('Lena', 'teacher'), await school.person('Tom', 'teacher')];
 	const theirs = await school.open(browser, lena.login);
-	const answer = await theirs.request.post(`${school.url}/api/tasks`, { data: { title: `Von ${lena.name}`, text: '', template: '', solution: '' }, headers: { origin: school.url } });
-	expect(answer.ok()).toBe(true);
+	const ask = async (method: string, path: string, data: object = {}) => {
+		const answer = await theirs.request.fetch(`${school.url}/api/${path}`, { method, ...(method === 'GET' ? {} : { data }), headers: { origin: school.url } });
+		expect(answer.ok()).toBe(true);
+		return answer.json();
+	};
+	const { id: project } = await ask('POST', 'projects', { name: `Von ${lena.name}`, state: '' });
+	const { task } = await ask('GET', `projects/${project}`);
+	const { id: course } = await ask('POST', 'courses', { name: 'Verwaist', year: '' });
+	await ask('PUT', `tasks/${task}/courses/${course}`);
 	const admin = await school.open(browser, 'lea');
 	await admin.goto('/#/users');
 	await admin.getByLabel('Suchen').fill(lena.name);
 	await admin.getByRole('row', { name: lena.name }).getByRole('button').click();
 	await admin.getByRole('menuitem', { name: /öschen/ }).click();
-	await admin.getByLabel('Aufgaben gehen an').selectOption(tom.name);
+	await choose(admin, 'Aufgaben gehen an', tom.name);
 	await admin.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
 	await expect(admin.getByRole('row', { name: lena.name })).toHaveCount(0);
 	const next = await school.open(browser, tom.login);
-	await next.goto('/#/tasks');
 	await expect(next.getByRole('link', { name: `Von ${lena.name}` })).toBeVisible();
 	for (const page of [theirs, admin, next]) await page.context().close();
+});
+
+test('a project becomes the solution of another one, and the last course is remembered', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const page = await school.open(browser, lena.login);
+	const more = (name: string) => page.getByRole('button', { name: `Mehr zu „${name}“` });
+	for (const name of ['Vorlage A', 'Fertig A']) {
+		await page.getByRole('button', { name: 'Neues Projekt' }).click();
+		await page.getByRole('dialog').getByRole('textbox').fill(name);
+		await page.getByRole('button', { name: 'Anlegen' }).click();
+		await saved(page);
+		await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	}
+	await more('Fertig A').click();
+	await page.getByRole('menuitem', { name: 'Zur Lösung eines anderen Projekts machen' }).click();
+	// With the keyboard; Escape closes only the list.
+	const field = page.getByRole('combobox', { name: 'Projekt' });
+	await expect(field).toBeFocused();
+	await page.keyboard.type('gibt es nicht');
+	await expect(page.getByRole('option')).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('listbox')).toHaveCount(0);
+	await expect(field).toBeVisible();
+	await page.keyboard.type('vorl');
+	await page.keyboard.press('Enter');
+	await expect(field).toHaveValue('Vorlage A');
+	await page.getByRole('button', { name: 'Als Lösung verwenden' }).click();
+	await expect(page.getByRole('link', { name: 'Fertig A' })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Vorlage A' }).click();
+	await page.getByRole('link', { name: 'Lösung', exact: true }).click();
+	await expect(page.getByRole('heading', { name: 'Vorlage A (Lösung)' })).toBeVisible();
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await more('Vorlage A').click();
+	await page.getByRole('menuitem', { name: 'Lösung abtrennen' }).click();
+	await page.getByRole('button', { name: 'Abtrennen' }).click();
+	await expect(page.getByRole('link', { name: 'Fertig A' })).toBeVisible();
+
+	// Straight from the overview to a course; without tests, that is all.
+	for (const name of ['Kurs A', 'Kurs B']) {
+		const answer = await page.request.post(`${school.url}/api/courses`, { data: { name, year: '' }, headers: { origin: school.url } });
+		expect(answer.ok()).toBe(true);
+	}
+	await more('Vorlage A').click();
+	await page.getByRole('menuitem', { name: 'Zur Aufgabe für einen Kurs machen' }).click();
+	await choose(page, 'Kurs', 'Kurs B');
+	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
+	await expect(page.getByText('Aufgabe in Kurs B')).toBeVisible();
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await page.getByRole('link', { name: 'Aufgaben' }).click();
+	const course = page.getByRole('combobox', { name: 'Kurs' });
+	await course.selectOption('Kurs B');
+	await page.getByRole('button', { name: 'Veröffentlichen' }).click();
+	await expect(page.getByText('0 von 0 haben begonnen.')).toBeVisible();
+	// Into a folder by dragging, and out again.
+	await page.getByRole('button', { name: 'Neuer Ordner' }).click();
+	await page.getByLabel('Name des Ordners').fill('Thema');
+	await page.getByRole('button', { name: 'Anlegen' }).click();
+	const card = page.getByRole('listitem').filter({ hasText: 'Vorlage A' });
+	await card.dragTo(page.getByRole('button', { name: 'Thema 0' }));
+	await expect(page.getByRole('button', { name: 'Thema 1' })).toBeVisible();
+	await card.dragTo(page.getByRole('button', { name: 'Alle Aufgaben' }));
+	await expect(page.getByRole('button', { name: 'Thema 0' })).toBeVisible();
+	await page.reload();
+	await expect(course.locator('option:checked')).toHaveText('Kurs B');
+	await page.context().close();
 });

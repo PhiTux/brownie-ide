@@ -173,7 +173,7 @@ func TestSoftwareProject(t *testing.T) {
 	l.ben.do("POST", "/api/tasks/"+l.task+"/open?project="+id, nil)
 	cem.refused("not-found", "POST", "/api/tasks/"+l.task+"/open?project="+id, nil)
 	l.ben.refused("not-found", "PUT", project+"/shares/"+cemID, fields{"minutes": nil})
-	if a := obj(l.ben.do("GET", "/api/assignments", nil).([]any)[0]); a["project"] != nil || obj(a["shared"].([]any)[0])["owner"] != "Mira" {
+	if a := obj(l.tasks(l.ben)[0]); a["project"] != nil || obj(a["shared"].([]any)[0])["owner"] != "Mira" {
 		t.Fatal(a)
 	}
 	for _, r := range l.teacher.do("GET", "/api/tasks/"+l.task+"/courses/"+l.course, nil).([]any) {

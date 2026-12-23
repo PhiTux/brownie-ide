@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { m } from '../paraglide/messages';
 	import type { User } from '../account/user.svelte';
+	import Combobox from './Combobox.svelte';
 	import Dialog from './Dialog.svelte';
 
 	let { title, people, ondone, onclose }: { title: string; people: User[]; ondone: (ids: string[]) => void; onclose: () => void } = $props();
-	let search = $state('');
 	let chosen = $state<string[]>([]);
-	const shown = $derived(people.filter((p) => `${p.name} ${p.login}`.toLowerCase().includes(search.trim().toLowerCase())));
+	const options = $derived(people.filter((p) => !chosen.includes(p.id)).map((p) => ({ value: p.id, text: p.name, hint: p.login })));
 </script>
 
 <Dialog
@@ -18,12 +18,15 @@
 		onclose();
 	}}
 >
-	<!-- svelte-ignore a11y_autofocus (a dialog the user opened to search here) -->
-	<input class="input" type="search" autofocus placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
-	<div class="list">
-		{#each shown as person (person.id)}<label class="check"><input type="checkbox" value={person.id} bind:group={chosen} />{person.name} <span class="muted">{person.login}</span></label>{/each}
-		{#if !shown.length}<p class="muted">{m.people_none()}</p>{/if}
-	</div>
+	{#if people.length}
+		<Combobox label={m.people_pick()} autofocus {options} onchoose={(id) => chosen.push(id)} />
+		<ul>
+			{#each chosen as id (id)}
+				{const name = $derived(people.find((p) => p.id === id)?.name ?? '')}
+				<li>{name}<button type="button" class="link-button" aria-label={m.people_drop({ name })} onclick={() => (chosen = chosen.filter((other) => other !== id))}>{m.action_remove()}</button></li>
+			{/each}
+		</ul>
+	{:else}<p class="muted">{m.people_none()}</p>{/if}
 	{#snippet actions()}
 		<button class="button primary" disabled={!chosen.length}>{m.people_add({ count: chosen.length })}</button>
 		<button type="button" class="button" onclick={onclose}>{m.action_cancel()}</button>
@@ -31,12 +34,18 @@
 </Dialog>
 
 <style>
-	.list {
-		height: 300px;
+	ul {
+		max-height: 40vh;
+		margin: 0;
+		padding: 0;
 		overflow: auto;
-		padding: 0 4px;
+		list-style: none;
 	}
-	.check {
-		min-height: 40px;
+	li {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		overflow-wrap: anywhere;
 	}
 </style>

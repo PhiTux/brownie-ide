@@ -95,9 +95,49 @@ export class Project {
 		});
 	}
 
-	addText(path: string, text: string): void {
+	/** The file that has this path already, perhaps in other letter cases. */
+	#existing(path: string): string | undefined {
+		return this.files.has(path) ? path : [...this.files.keys()].find((other) => other.toLowerCase() === path.toLowerCase());
+	}
+
+	/** Which files another project would replace by different ones. */
+	conflicts(imported: Pick<Imported, 'texts' | 'binaries'>): string[] {
+		return [...imported.texts, ...imported.binaries].flatMap(([path, content]) => {
+			const old = this.#existing(path);
+			const file = old && this.files.get(old);
+			if (!file) return [];
+			const same = typeof content === 'string' ? file instanceof Y.Text && file.toString() === content : file instanceof Uint8Array && file.length === content.length && file.every((byte, i) => byte === content[i]);
+			return same ? [] : [path];
+		});
+	}
+
+	/** Adds another project; its classes come below those that are there. Returns the paths that are new or changed. */
+	merge(imported: Pick<Imported, 'texts' | 'binaries' | 'positions' | 'packages'>, replace: boolean): string[] {
+		const conflicts = new Set(this.conflicts(imported));
+		const wanted = [...imported.texts, ...imported.binaries].filter(([path]) => (conflicts.has(path) ? replace : !this.#existing(path)));
+		this.doc.transact(() => {
+			const here = [...this.diagram.values()];
+			const fresh = wanted.filter(([path]) => !this.#existing(path)).flatMap(([path]) => imported.positions.get(path) ?? []);
+			const least = (some: Position[], axis: 'x' | 'y') => Math.min(...some.map((p) => p[axis]));
+			const move = here.length && fresh.length ? { x: least(here, 'x') - least(fresh, 'x'), y: Math.max(...here.map((p) => p.y)) + ROW - least(fresh, 'y') } : { x: 0, y: 0 };
+			for (const [path, content] of wanted) {
+				const old = this.#existing(path);
+				const place = old === undefined ? imported.positions.get(path) : this.diagram.get(old);
+				if (old !== undefined && old !== path) this.remove(old);
+				if (typeof content === 'string') this.setText(path, content);
+				else this.files.set(path, content);
+				if (place) this.diagram.set(path, old === undefined ? { x: place.x + move.x, y: place.y + move.y } : place);
+			}
+			for (const [directory, properties] of imported.packages) if (!this.packages.has(directory)) this.packages.set(directory, properties);
+			this.placeAll();
+		});
+		return wanted.map(([path]) => path);
+	}
+
+	addText(path: string, text: string, position?: Position): void {
 		this.doc.transact(() => {
 			this.files.set(path, new Y.Text(text));
+			if (position) this.diagram.set(path, position);
 			this.placeAll();
 		});
 	}
@@ -120,7 +160,7 @@ export class Project {
 	}
 
 	move(path: string, position: Position): void {
-		this.diagram.set(path, { x: Math.max(0, Math.round(position.x)), y: Math.max(0, Math.round(position.y)) });
+		this.diagram.set(path, { x: Math.round(position.x), y: Math.round(position.y) });
 	}
 
 	remove(path: string): void {

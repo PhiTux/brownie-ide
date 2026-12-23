@@ -122,6 +122,31 @@ export function parseArgument(input: string, type: string, objects: Map<string, 
 	throw new ArgumentError('object');
 }
 
+/** An argument as it has to be in Java. The user may leave out quotes and the like. */
+export function writeArgument(input: string, type: string, value: unknown): string {
+	const text = input.trim();
+	if (value === null) return 'null';
+	if (type.endsWith('[]') && Array.isArray(value)) return `new ${shortType(type)} ${writeArray(text, type, value)}`;
+	if (typeof value === 'object') return text; // the name of an object
+	const primitive = BOXES[type] ?? type;
+	if (typeof value === 'string') return formatValue({ type: primitive === 'char' ? 'char' : 'java.lang.String', value });
+	if (primitive in RANGES) {
+		if (primitive === 'byte' || primitive === 'short') return `(${primitive}) ${value}`;
+		const [min, max] = RANGES.int;
+		return `${value}${primitive === 'long' && (type !== 'long' || BigInt(value as bigint) < min || BigInt(value as bigint) > max) ? 'L' : ''}`;
+	}
+	if (typeof value !== 'number') return String(value);
+	const number = text.replace(',', '.');
+	if (primitive === 'float') return /f$/i.test(number) || (type === 'float' && /^[+-]?\d+$/.test(number)) ? number : `${number.replace(/d$/i, '')}f`;
+	return type === 'java.lang.Double' && /^[+-]?\d+$/.test(number) ? `${number}.0` : number;
+}
+
+function writeArray(text: string, type: string, values: unknown[]): string {
+	const inner = type.slice(0, -2);
+	const parts = splitList(text.slice(1, -1)).map((part, i) => (Array.isArray(values[i]) ? writeArray(part, inner, values[i]) : writeArgument(part, inner, values[i])));
+	return `{${parts.join(', ')}}`;
+}
+
 function decimal(text: string): number {
 	// A comma as in German is what many type at first.
 	const number = text.replace(/^([+-]?\d+),(\d+)$/, '$1.$2').replace(/(?<=[\d.])[df]$/i, '');

@@ -10,9 +10,11 @@ test('names as people write them', () => {
 });
 
 test('columns from a spreadsheet', () => {
-	expect(parsePeople('\ufeffCem;Beispiel;cem.b\nDana;Beispiel\n;;\n')).toEqual([
+	// The name is one cell, also a name of one word.
+	expect(parsePeople('\ufeffCem Beispiel;cem.b\nDana Beispiel\nElif;elif.b\n;;\n')).toEqual([
 		{ name: 'Cem Beispiel', login: 'cem.b' },
-		{ name: 'Dana Beispiel', login: '' }
+		{ name: 'Dana Beispiel', login: '' },
+		{ name: 'Elif', login: 'elif.b' }
 	]);
 	expect(parsePeople('Elif Beispiel\telif')).toEqual([{ name: 'Elif Beispiel', login: 'elif' }]);
 	expect(parsePeople('Nachname;Vorname;Klasse;Benutzername\n"Beispiel";Finn;10b;finn.b')).toEqual([{ name: 'Finn Beispiel', login: 'finn.b' }]);

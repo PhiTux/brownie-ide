@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -386,13 +387,50 @@ func keepAdmin(tx *sql.Tx) error {
 	return nil
 }
 
+// userSettings is how the app looks and speaks. nil: never chosen.
+type userSettings struct {
+	Theme    *string `json:"theme"`
+	Language *string `json:"language"`
+}
+
 func (s *Server) accountRoutes() {
 	s.handle("GET /api/me", anyone, func(c *call) (any, error) {
 		var school string
 		if err := s.db.QueryRow(`SELECT name FROM schools WHERE id = 1`).Scan(&school); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		return fields{"user": c.user, "setup": s.setup != "", "school": school}, nil
+		var course *string
+		var settings *userSettings
+		if c.user != nil {
+			settings = new(userSettings)
+			if err := s.db.QueryRow(`SELECT course_id, theme, language FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language); err != nil {
+				return nil, err
+			}
+		}
+		return fields{"user": c.user, "setup": s.setup != "", "school": school, "course": course, "settings": settings}, nil
+	})
+
+	// Changes what is told in the request.
+	s.handle("PUT /api/me/settings", loggedIn, func(c *call) (any, error) {
+		var in userSettings
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if in.Theme != nil && !slices.Contains([]string{"light", "dark", "system"}, *in.Theme) || in.Language != nil && !slices.Contains([]string{"de", "en"}, *in.Language) {
+			return nil, errInvalid
+		}
+		_, err := s.db.Exec(`UPDATE users SET theme = coalesce(?, theme), language = coalesce(?, language) WHERE id = ?`, in.Theme, in.Language, c.user.ID)
+		return ok, err
+	})
+
+	// The course whose tasks the user looks at, to begin there the next time.
+	s.handle("PUT /api/me/course", loggedIn, func(c *call) (any, error) {
+		var in struct{ Course string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		_, err := s.db.Exec(`UPDATE users SET course_id = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM course_members WHERE course_id = ?1 AND user_id = ?2 UNION ALL SELECT 1 FROM course_teachers WHERE course_id = ?1 AND user_id = ?2)`, in.Course, c.user.ID)
+		return ok, err
 	})
 
 	var setupLock sync.Mutex
@@ -515,7 +553,28 @@ func (s *Server) accountRoutes() {
 	})
 
 	s.handle("GET /api/users", staff, func(c *call) (any, error) {
-		return list(s.db, func(row *sql.Rows, u *User) error { return scanUser(row, u) }, `SELECT `+userColumns+` ORDER BY u.name COLLATE NOCASE`)
+		type place struct{ user, course string }
+		places, err := list(s.db, func(row *sql.Rows, p *place) error { return row.Scan(&p.user, &p.course) },
+			`SELECT user_id, course_id FROM course_members UNION SELECT user_id, course_id FROM course_teachers`)
+		if err != nil {
+			return nil, err
+		}
+		courses := map[string][]string{}
+		for _, p := range places {
+			courses[p.user] = append(courses[p.user], p.course)
+		}
+		type listed struct {
+			User
+			// The courses they learn or teach in.
+			Courses []string `json:"courses"`
+		}
+		return list(s.db, func(row *sql.Rows, u *listed) error {
+			err := scanUser(row, &u.User)
+			if u.Courses = courses[u.ID]; u.Courses == nil {
+				u.Courses = []string{}
+			}
+			return err
+		}, `SELECT `+userColumns+` ORDER BY u.name COLLATE NOCASE`)
 	})
 
 	s.handle("POST /api/users", staff, func(c *call) (any, error) {
@@ -570,6 +629,9 @@ func (s *Server) accountRoutes() {
 			if _, err := tx.Exec(`UPDATE users SET name = ?, login = ?, role = ?, admin = ?, disabled = ? WHERE id = ?`, in.Name, in.Login, in.Role, in.Admin, u.Disabled, u.ID); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(missingTasks+` AND u.id = ?`, u.ID); err != nil {
+				return err
+			}
 			return keepAdmin(tx)
 		})
 		s.rooms.recheck()
@@ -584,7 +646,19 @@ func (s *Server) accountRoutes() {
 		if u.ID == c.user.ID {
 			return nil, errInvalid // that would be a way around the old password
 		}
-		password := newPassword()
+		// Without a password in the request, one is made up.
+		var in struct{ Password string }
+		if c.ContentLength != 0 {
+			if err := c.read(&in); err != nil {
+				return nil, err
+			}
+		}
+		password := in.Password
+		if password == "" {
+			password = newPassword()
+		} else if err := checkPassword(password); err != nil {
+			return nil, err
+		}
 		if _, err := s.db.Exec(`INSERT INTO passwords (user_id, hash, temporary) VALUES (?, ?, 1) ON CONFLICT DO UPDATE SET hash = excluded.hash, temporary = 1`, u.ID, s.hashNew(password)); err != nil {
 			return nil, err
 		}
@@ -625,7 +699,7 @@ func checkRole(by *User, role *string, admin *bool) error {
 
 // leaveCourses is for somebody who gets another role.
 func leaveCourses(tx *sql.Tx, user string) error {
-	if owns, err := has(tx, `SELECT 1 FROM tasks WHERE owner_id = ?`, user); err != nil {
+	if owns, err := has(tx, `SELECT 1 FROM tasks t WHERE owner_id = ? AND `+inUse, user); err != nil {
 		return err
 	} else if owns {
 		return refuse(http.StatusConflict, "has-tasks")
@@ -637,12 +711,12 @@ func leaveCourses(tx *sql.Tx, user string) error {
 	return err
 }
 
-// deleteUser removes an account with its projects. The tasks of a teacher go
-// to another one, whom the request names.
+// deleteUser removes an account with its projects. Those that are tasks of a
+// course go to another teacher, whom the request names.
 func (s *Server) deleteUser(u *User, heir string) error {
 	var projects []string
 	err := s.inTx(func(tx *sql.Tx) error {
-		if owns, err := has(tx, `SELECT 1 FROM tasks WHERE owner_id = ?`, u.ID); err != nil {
+		if owns, err := has(tx, `SELECT 1 FROM tasks t WHERE owner_id = ? AND `+inUse, u.ID); err != nil {
 			return err
 		} else if owns {
 			if is, err := has(tx, `SELECT 1 FROM users WHERE id = ? AND id != ? AND role = 'teacher'`, heir, u.ID); err != nil {
@@ -650,12 +724,16 @@ func (s *Server) deleteUser(u *User, heir string) error {
 			} else if !is {
 				return refuse(http.StatusConflict, "has-tasks")
 			}
-			if _, err := tx.Exec(`UPDATE projects SET owner_id = ? WHERE owner_id = ? AND kind IN ('template', 'solution')`, heir, u.ID); err != nil {
+			if _, err := tx.Exec(`UPDATE projects SET owner_id = ?1 WHERE owner_id = ?2 AND EXISTS (SELECT 1 FROM tasks t WHERE projects.id IN (t.template_id, t.solution_id) AND `+inUse+`)`, heir, u.ID); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`UPDATE tasks SET owner_id = ? WHERE owner_id = ?`, heir, u.ID); err != nil {
+			// Also the row that a solution has had as a project of its own.
+			if _, err := tx.Exec(`UPDATE tasks SET owner_id = ?1 WHERE owner_id = ?2 AND template_id IN (SELECT id FROM projects WHERE owner_id = ?1)`, heir, u.ID); err != nil {
 				return err
 			}
+		}
+		if _, err := tx.Exec(`DELETE FROM tasks WHERE owner_id = ?`, u.ID); err != nil {
+			return err
 		}
 		var err error
 		if projects, err = strings1(tx, `SELECT id FROM projects WHERE owner_id = ?`, u.ID); err != nil {

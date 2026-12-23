@@ -1,11 +1,15 @@
 <script lang="ts">
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
-	import { titleOf, type Course, type TaskCourse } from '../account/teaching';
+	import type { Folder } from '../account/projects';
+	import { titleOf, type Course, type CourseTask, type TaskDetails } from '../account/teaching';
+	import { account } from '../account/user.svelte';
+	import Combobox from './Combobox.svelte';
 	import Dialog from './Dialog.svelte';
+	import { folderOptions } from './FolderDialog.svelte';
 
-	/** current: to change it; otherwise one of the courses is chosen. */
-	let { task, current, taken, onsaved, onclose }: { task: string; current?: TaskCourse; taken: string[]; onsaved: (course: string) => void; onclose: () => void } = $props();
+	/** course: the one to give it to, or whose settings to change; otherwise one is chosen. */
+	let { task, course, folder = null, onsaved, onclose }: { task: TaskDetails; course?: string; folder?: string | null; onsaved: (course: string) => void; onclose: () => void } = $props();
 
 	/** As the input for date and time wants it, in local time. */
 	const local = (time: number) => new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -15,44 +19,64 @@
 		return date.setHours(23, 59, 0, 0);
 	};
 	let courses = $state.raw<Course[] | null>(null);
+	let folders = $state.raw<Folder[]>([]);
 	// svelte-ignore state_referenced_locally
-	let data = $state({ course: current?.id ?? '', due: current ? (current.due ? local(current.due) : '') : local(inAWeek()), showSolution: current?.showSolution ?? false });
+	const current = task.courses.find((c) => c.id === course);
+	// svelte-ignore state_referenced_locally
+	let data = $state({ course: course ?? '', due: current ? (current.due ? local(current.due) : '') : local(inAWeek()), folder: current?.folder ?? folder ?? '' });
 	let problem = $state('');
+	let busy = $state(false);
 	// svelte-ignore state_referenced_locally
-	if (!current) {
+	if (!course) {
 		api<Course[]>('GET', 'courses').then(
 			(list) => {
-				courses = list.filter((course) => course.mine && !course.archived && !taken.includes(course.id));
-				data.course = courses[0]?.id ?? '';
+				courses = list.filter((c) => c.mine && !c.archived && !task.courses.some((has) => has.id === c.id));
+				data.course = (courses.find((c) => c.id === account.course) ?? courses[0])?.id ?? '';
 			},
 			(error) => (problem = explain(error))
 		);
 	}
+	$effect(() => {
+		const { course } = data;
+		if (!course) return;
+		api<{ folders: Folder[]; tasks: CourseTask[] }>('GET', `courses/${course}/tasks`).then(
+			(answer) => {
+				if (course !== data.course) return;
+				folders = answer.folders;
+				if (!folders.some((f) => f.id === data.folder)) data.folder = '';
+			},
+			(error) => (problem = explain(error))
+		);
+	});
 
 	async function submit() {
-		if (!data.course) return;
+		if (!data.course || busy) return;
+		busy = true;
 		try {
-			await api('PUT', `tasks/${task}/courses/${data.course}`, { due: data.due ? new Date(data.due).getTime() : null, showSolution: data.showSolution });
+			await api('PUT', `tasks/${task.id}/courses/${data.course}`, { due: data.due ? new Date(data.due).getTime() : null, folder: data.folder || null });
 			onsaved(data.course);
-			onclose();
 		} catch (error) {
 			problem = explain(error);
 		}
+		busy = false;
 	}
 </script>
 
-<Dialog title={current ? titleOf(current) : m.task_assign()} {onclose} onsubmit={submit}>
-	{#if !current && courses}
+<Dialog title={current ? titleOf(current) : m.task_assign_title({ name: task.title })} {onclose} onsubmit={submit}>
+	{#if !course && courses}
 		{#if courses.length}
-			<label class="field">{m.course_name()}<select class="input" bind:value={data.course}>{#each courses as course (course.id)}<option value={course.id}>{titleOf(course)}</option>{/each}</select></label>
+			<Combobox label={m.course_name()} options={courses.map((c) => ({ value: c.id, text: titleOf(c) }))} bind:value={data.course} />
 		{:else}<p>{m.task_assign_none()}</p>{/if}
+	{/if}
+	{#if folders.length}
+		<Combobox label={m.folder_target()} options={folderOptions(folders)} bind:value={data.folder} />
 	{/if}
 	<label class="field">{m.task_due()}<input class="input" type="datetime-local" bind:value={data.due} /></label>
 	<p class="muted">{m.task_due_text()}</p>
-	<label class="check"><input type="checkbox" bind:checked={data.showSolution} />{m.task_show_solution()}</label>
+	{#if !current}<p class="muted">{m.task_assign_text()}</p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#snippet actions()}
-		<button class="button primary" disabled={!data.course}>{current ? m.action_save() : m.task_assign()}</button>
+		<button class="button primary" disabled={!data.course || busy}>{current ? m.action_save() : m.task_assign()}</button>
 		<button type="button" class="button" onclick={onclose}>{m.action_cancel()}</button>
 	{/snippet}
 </Dialog>

@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
 	import { sharing } from '../account/sharing.svelte';
+	import Combobox from './Combobox.svelte';
 	import Dialog from './Dialog.svelte';
 
 	/** team: students can be invited, too. */
@@ -12,10 +13,10 @@
 		teacher: boolean;
 	}
 	let people = $state.raw<Person[] | null>(null);
-	const groups = $derived([
-		{ title: m.share_mates(), list: people?.filter((person) => !person.teacher) ?? [] },
-		{ title: m.course_teachers(), list: people?.filter((person) => person.teacher) ?? [] }
-	]);
+	/** First the other students, if there can be some. */
+	const options = $derived(
+		[...(people ?? [])].sort((a, b) => Number(a.teacher) - Number(b.teacher)).map(({ id, name, teacher }) => ({ value: id, text: name, hint: team ? (teacher ? m.share_whom() : m.share_mates()) : undefined }))
+	);
 	let user = $state('');
 	// Working together takes longer than a hint of the teacher.
 	// svelte-ignore state_referenced_locally
@@ -43,13 +44,7 @@
 
 <Dialog title={team ? m.share_invite_team() : m.share_invite()} {onclose} onsubmit={submit}>
 	{#if people?.length}
-		<label class="field">{team ? m.share_whom_team() : m.share_whom()}
-			<select class="input" bind:value={user}>
-				{#each groups.filter((group) => group.list.length) as group (group.title)}
-					<optgroup label={group.title}>{#each group.list as person (person.id)}<option value={person.id}>{person.name}</option>{/each}</optgroup>
-				{/each}
-			</select>
-		</label>
+		<Combobox label={team ? m.share_whom_team() : m.share_whom()} {options} bind:value={user} />
 		<label class="field">
 			{m.share_how_long()}
 			<select class="input" bind:value={minutes}>

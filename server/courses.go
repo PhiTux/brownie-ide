@@ -31,12 +31,6 @@ type courseMember struct {
 	Seen  int64  `json:"seen"`
 }
 
-type courseTask struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Due   *int64 `json:"due"`
-}
-
 func (s *Server) teaches(course, user string) (bool, error) {
 	return has(s.db, `SELECT 1 FROM course_teachers WHERE course_id = ? AND user_id = ?`, course, user)
 }
@@ -161,9 +155,7 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error { return row.Scan(&t.ID, &t.Title, &t.Due) },
-			`SELECT t.id, t.title, tc.due FROM task_courses tc JOIN tasks t ON t.id = tc.task_id WHERE tc.course_id = ? ORDER BY tc.due IS NULL, tc.due DESC, t.title`, id)
-		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "mine": mine, "mayEdit": mayEdit, "teachers": teachers, "members": members, "tasks": tasks}, err
+		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "mine": mine, "mayEdit": mayEdit, "teachers": teachers, "members": members}, nil
 	})
 
 	s.handle("PATCH /api/courses/{id}", staff, func(c *call) (any, error) {

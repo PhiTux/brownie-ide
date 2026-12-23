@@ -1,13 +1,19 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { SvelteFlow, SvelteFlowProvider, type Edge } from '@xyflow/svelte';
 	import '@xyflow/svelte/dist/base.css';
+	import { inherit, type InheritProblem } from '../java/inherit';
 	import { className } from '../java/source';
 	import { shortType } from '../java/values';
 	import { m } from '../paraglide/messages';
+	import type { Position } from '../project/bluej';
+	import { placeWithin } from '../project/place';
 	import { isMain, type Call, type Workspace } from '../workspace.svelte';
 	import ArrowEdge from './ArrowEdge.svelte';
 	import ClassNodeView, { type ClassNode } from './ClassNode.svelte';
-	import DiagramTools from './DiagramTools.svelte';
+	import { onContextMenu } from './contextMenu';
+	import LinkArrow from './LinkArrow.svelte';
+	import DiagramTools, { VIEW } from './DiagramTools.svelte';
 	import type { MenuContent } from './Menu.svelte';
 	import { signature } from './signature';
 
@@ -17,8 +23,51 @@
 		call: (call: Call) => void;
 		rename: (path: string) => void;
 		remove: (path: string) => void;
+		/** near: on the screen. */
+		create: (near: Position) => void;
+		/** While an arrow for inheritance is drawn: from which class, once that is chosen. */
+		linking: { from: string | null; problem?: InheritProblem; mouse?: Position } | null;
 	}
-	let { workspace, openMenu, call, rename, remove }: Props = $props();
+	let { workspace, openMenu, call, rename, remove, create, linking = $bindable() }: Props = $props();
+	let area = $state<HTMLElement>()!;
+	let tools = $state<DiagramTools>();
+
+	/** A free place on the screen for a new class, if there is one. */
+	export function freePlace(name: string, near?: Position): Position | undefined {
+		if (!tools) return undefined;
+		const size = { width: Math.max(104, name.length * 9.5 + 32), height: 72 };
+		const point = near && tools.toDiagram(near);
+		return placeWithin(tools.visible(area), tools.boxes(), size, point) ?? undefined;
+	}
+	/** Shows all classes, also those just added. */
+	export async function showAll() {
+		await tick();
+		// Svelte Flow measures new ones first.
+		requestAnimationFrame(() => requestAnimationFrame(() => tools?.fit()));
+	}
+
+	function pick(path: string) {
+		if (!linking) return void (workspace.active = path);
+		const { from } = linking;
+		if (from === null) return void (linking = { ...linking, from: path });
+		const result = inherit(workspace.project.sources(), from, path);
+		if ('problem' in result) return void (linking = { ...linking, problem: result.problem });
+		workspace.project.setText(from, result.text);
+		workspace.active = from;
+		linking = null;
+	}
+	/** The note goes where the mouse is; a finger is only there when it touches. */
+	function onpointermove(e: PointerEvent) {
+		if (linking && e.pointerType !== 'touch') linking = { ...linking, mouse: { x: e.clientX, y: e.clientY } };
+	}
+	const problems = { same: m.inherit_same, 'not-possible': m.inherit_not_possible, cycle: m.inherit_cycle, unfinished: m.inherit_unfinished, package: m.inherit_package };
+	const step = $derived(!linking ? '' : linking.problem ? problems[linking.problem]() : linking.from === null ? m.inherit_first() : m.inherit_second());
+
+	function oncontextmenu(e: MouseEvent & { currentTarget: HTMLElement }) {
+		if ((e.target as Element).closest('button')) return;
+		const at = { x: e.clientX, y: e.clientY };
+		onContextMenu(e, (anchor) => openMenu({ label: m.diagram_title(), anchor, at, main: [{ text: m.class_new(), run: () => create(at) }] }));
+	}
 
 	const nodeTypes = { class: ClassNodeView };
 	const edgeTypes = { arrow: ArrowEdge };
@@ -27,6 +76,8 @@
 	// Svelte Flow changes the nodes while one is dragged; the project gets
 	// the place at the end.
 	let nodes = $state.raw<ClassNode[]>([]);
+	// By itself, or each move of the mouse would make all nodes anew.
+	const chosen = $derived(linking?.from);
 	$effect.pre(() => {
 		nodes = [...workspace.sources].map(([path, info]) => ({
 			id: path,
@@ -37,8 +88,9 @@
 				kind: info.kind,
 				state: failed.has(path) ? ('error' as const) : workspace.stale.has(path) ? ('stale' as const) : ('compiled' as const),
 				active: workspace.active === path,
+				chosen: chosen === path,
 				test: info.isTest,
-				select: () => (workspace.active = path),
+				select: () => pick(path),
 				open: (anchor: HTMLElement) => void open(path, anchor)
 			}
 		}));
@@ -75,7 +127,10 @@
 	}
 </script>
 
-<div class="diagram">
+<svelte:window {onpointermove} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions (what the menu offers is also a button above) -->
+<div class={['diagram', { linking }]} bind:this={area} {oncontextmenu}>
 	{#if workspace.sources.size === 0}
 		<p class="empty">{m.diagram_empty()}</p>
 	{:else}
@@ -86,21 +141,27 @@
 				{nodeTypes}
 				{edgeTypes}
 				fitView
-				fitViewOptions={{ maxZoom: 1, padding: '24px' }}
+				fitViewOptions={VIEW}
 				minZoom={0.3}
 				maxZoom={2}
 				nodesConnectable={false}
+				nodesDraggable={!linking}
+				onpaneclick={() => (linking = null)}
 				nodesFocusable={false}
 				edgesFocusable={false}
 				elementsSelectable={false}
 				nodeDragThreshold={5}
+				autoPanOnNodeDrag={false}
 				zoomOnDoubleClick={false}
 				proOptions={{ hideAttribution: true }}
 				onnodedragstop={({ targetNode }) => targetNode && workspace.project.move(targetNode.id, targetNode.position)}
 			/>
-			<DiagramTools />
+			<DiagramTools bind:this={tools} />
 		</SvelteFlowProvider>
-		<p class="hint">{m.diagram_hint()}</p>
+		<p class={['hint', { step: linking, problem: linking?.problem }]} aria-live="polite">
+			{linking ? `${step} ${m.inherit_cancel()}` : m.diagram_hint()}
+		</p>
+		{#if linking?.mouse}<LinkArrow {area} from={linking.from} mouse={linking.mouse} text={step} problem={!!linking.problem} />{/if}
 	{/if}
 </div>
 
@@ -125,6 +186,17 @@
 		font-size: 14px;
 		line-height: 1.4;
 		pointer-events: none;
+	}
+	.step {
+		color: var(--accent);
+		font-size: 16px;
+		font-weight: 600;
+	}
+	.problem {
+		color: var(--error);
+	}
+	.linking :global(.class) {
+		cursor: pointer;
 	}
 	.hint {
 		background: var(--bg);

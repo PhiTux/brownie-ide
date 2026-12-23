@@ -10,16 +10,16 @@
 	const info = $derived(task.info);
 	const { project } = $derived(task.connection);
 	let problem = $state('');
-	/** Two versions of the files: the student's and another one. */
-	let shown = $state.raw<{ kind: 'template' | 'solution'; texts: Record<string, string> } | null>(null);
+	/** The files of the template, to compare. */
+	let shown = $state.raw<Record<string, string> | null>(null);
 	let path = $state('');
-	const paths = $derived(!shown ? [] : shown.kind === 'template' ? info.conflicts : Object.keys(shown.texts).filter((path) => path.endsWith('.java')).sort());
+	const paths = $derived(shown ? info.conflicts : []);
 	const file = $derived(paths.includes(path) ? path : paths[0]);
 
-	async function show(kind: 'template' | 'solution', first = '') {
+	async function show(first: string) {
 		problem = '';
 		try {
-			shown = { kind, texts: await api<Record<string, string>>('GET', `projects/${task.connection.id}/${kind}`) };
+			shown = await api<Record<string, string>>('GET', `projects/${task.connection.id}/template`);
 			path = first;
 		} catch (error) {
 			problem = explain(error);
@@ -27,7 +27,7 @@
 	}
 
 	async function settle(take: boolean) {
-		const theirs = shown!.texts[file];
+		const theirs = shown![file];
 		if (take) {
 			if (theirs === undefined) project.remove(file);
 			else if (project.text(file)) project.setText(file, theirs);
@@ -49,24 +49,23 @@
 	{#if info.conflicts.length}
 		<div class="note">
 			<p>{m.task_conflict()}</p>
-			{#each info.conflicts as path (path)}<button type="button" class="link-button" onclick={() => show('template', path)}>{m.task_compare({ file: path })}</button>{/each}
+			{#each info.conflicts as path (path)}<button type="button" class="link-button" onclick={() => show(path)}>{m.task_compare({ file: path })}</button>{/each}
 		</div>
 	{/if}
 	<p class="text">{info.text}</p>
 	{#if info.team}<p>{m.task_team_text()}</p>{/if}
-	{#if info.solution}<button type="button" class="button" onclick={() => show('solution')}>{m.task_solution_show()}</button>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	<p class="muted">{info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>
 </section>
 
 {#if shown && file}
-	<Dialog title={shown.kind === 'template' ? m.task_template_changed() : m.task_solution()} width="1100px" onclose={() => (shown = null)}>
+	<Dialog title={m.task_template_changed()} width="1100px" onclose={() => (shown = null)}>
 		<select class="input" aria-label={m.history_file()} bind:value={path}>{#each paths as p (p)}<option value={p}>{p}</option>{/each}</select>
 		<div class="compare">
-			{#key file}<Compare left={project.text(file)?.toString() ?? ''} right={shown.texts[file] ?? ''} leftTitle={m.task_mine()} rightTitle={shown.kind === 'template' ? m.task_template() : m.task_solution()} />{/key}
+			{#key file}<Compare left={project.text(file)?.toString() ?? ''} right={shown[file] ?? ''} leftTitle={m.task_mine()} rightTitle={m.task_template()} />{/key}
 		</div>
 		{#snippet actions()}
-			{#if shown?.kind === 'template' && task.connection.info.mayWrite}
+			{#if task.connection.info.mayWrite}
 				<button type="button" class="button primary" onclick={() => settle(false)}>{m.task_keep_mine()}</button>
 				<button type="button" class="button" onclick={() => settle(true)}>{m.task_take_template()}</button>
 			{:else}

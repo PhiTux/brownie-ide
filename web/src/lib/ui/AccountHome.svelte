@@ -3,36 +3,32 @@
 	import { m } from '../paraglide/messages';
 	import { examples } from '../examples/index';
 	import type { Project } from '../project/project';
-	import { listProjects as localProjects, type Entry } from '../project/store';
 	import { account } from '../account/user.svelte';
 	import { api, explain } from '../account/api';
-	import { createProject, listProjects, takeOver, type Folder, type ServerEntry } from '../account/projects';
-	import Assignments from './Assignments.svelte';
+	import { createProject, listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import FolderDialog from './FolderDialog.svelte';
-	import FolderIcon from './icons/Folder.svelte';
-	import More from './icons/More.svelte';
+	import FolderTree, { isIn } from './FolderTree.svelte';
 	import Header from './Header.svelte';
 	import ImportArea from './ImportArea.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import NameDialog from './NameDialog.svelte';
+	import PickProjectDialog from './PickProjectDialog.svelte';
 	import ProjectCard from './ProjectCard.svelte';
+	import SolutionDialog from './SolutionDialog.svelte';
+	import TakeOver from './TakeOver.svelte';
+	import TaskFlow from './TaskFlow.svelte';
 
 	let folders = $state.raw<Folder[]>([]);
 	let projects = $state.raw<ServerEntry[] | null>(null);
-	let here = $state.raw<Entry[]>([]);
 	let problem = $state('');
-	let busy = $state(false);
 	/** The folder that is shown, or null for all projects. */
 	let chosen = $state<string | null>(null);
-	let closed = $state<string[]>([]);
 	let search = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
 		| { kind: 'new' }
-		| { kind: 'new-folder'; parent: string | null }
-		| { kind: 'rename' | 'move' | 'delete'; entry: ServerEntry }
-		| { kind: 'rename-folder' | 'move-folder' | 'delete-folder'; folder: Folder }
+		| { kind: 'rename' | 'move' | 'delete' | 'assign' | 'solution' | 'become-solution' | 'detach'; entry: ServerEntry }
 		| null
 	>(null);
 	const close = () => (dialog = null);
@@ -59,41 +55,11 @@
 		}
 	}
 	void refresh();
-	if (!sessionStorage.getItem('keep-here')) {
-		localProjects().then(
-			(list) => (here = list),
-			() => {}
-		);
-	}
-
-	interface Row {
-		folder: Folder;
-		depth: number;
-		hasChildren: boolean;
-	}
-	const rows = $derived.by(() => {
-		const result: Row[] = [];
-		const add = (parent: string | null, depth: number) => {
-			for (const folder of folders.filter((f) => f.parent === parent)) {
-				const hasChildren = folders.some((f) => f.parent === folder.id);
-				result.push({ folder, depth, hasChildren });
-				if (!closed.includes(folder.id)) add(folder.id, depth + 1);
-			}
-		};
-		add(null, 0);
-		return result;
-	});
 	const nameOf = (id: string | null) => folders.find((folder) => folder.id === id)?.name;
 	const parentOf = (id: string | null) => folders.find((folder) => folder.id === id)?.parent ?? null;
-	/** Whether a project in this folder belongs to the other one, with all within it. */
-	function isIn(folder: string | null, other: string | null): boolean {
-		for (let id = folder; id; id = parentOf(id)) if (id === other) return true;
-		return other === null;
-	}
-	const count = (folder: string | null) => (projects ?? []).filter((p) => isIn(p.folder, folder)).length;
 	const shown = $derived.by(() => {
 		const words = search.trim().toLowerCase();
-		return (projects ?? []).filter((p) => isIn(p.folder, chosen) && p.name.toLowerCase().includes(words));
+		return (projects ?? []).filter((p) => isIn(folders, p.folder, chosen) && p.name.toLowerCase().includes(words));
 	});
 
 	const open = (id: string) => goto(`#/s/${id}`);
@@ -108,39 +74,29 @@
 		}
 	}
 
-	async function takeAll() {
-		busy = true;
-		await run(async () => {
-			for (const entry of here) {
-				await takeOver(entry.id);
-				here = here.filter((other) => other !== entry);
-			}
-		});
-		busy = false;
-	}
+	/** Whether it can become the solution of another project. */
+	const mayBecome = (entry: ServerEntry) => !!entry.task && !entry.solution && !entry.courses.length;
+	/** Projects that have no solution yet. */
+	const targets = (entry: ServerEntry) => (projects ?? []).filter((other) => other.task && !other.solution && other !== entry);
 
 	const projectMenu = (entry: ServerEntry, anchor: HTMLElement) => {
 		menu = {
 			label: m.project_more({ name: entry.name }),
 			anchor,
 			main: [
+				...(entry.task
+					? [
+							{ text: m.task_make(), run: () => (dialog = { kind: 'assign', entry }) },
+							entry.solution ? { text: m.solution_open(), run: () => void open(entry.solution!) } : { text: m.solution_new_menu(), run: () => (dialog = { kind: 'solution', entry }) },
+							...(entry.solution ? [{ text: m.solution_detach(), run: () => (dialog = { kind: 'detach', entry }) }] : []),
+							...(mayBecome(entry) && targets(entry).length ? [{ text: m.solution_become(), run: () => (dialog = { kind: 'become-solution', entry }) }] : [])
+						]
+					: []),
 				...(entry.kind === 'private' ? [{ text: m.action_rename(), run: () => (dialog = { kind: 'rename', entry }) }] : []),
 				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move', entry }) }] : []),
 				...(entry.kind === 'private' ? [{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete', entry }) }] : [])
 			],
 			empty: m.folder_none()
-		};
-	};
-	const folderMenu = (folder: Folder, anchor: HTMLElement) => {
-		menu = {
-			label: m.folder_more({ name: folder.name }),
-			anchor,
-			main: [
-				{ text: m.folder_new_inside(), run: () => (dialog = { kind: 'new-folder', parent: folder.id }) },
-				{ text: m.action_rename(), run: () => (dialog = { kind: 'rename-folder', folder }) },
-				{ text: m.folder_move(), run: () => (dialog = { kind: 'move-folder', folder }) },
-				{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete-folder', folder }) }
-			]
 		};
 	};
 </script>
@@ -150,53 +106,18 @@
 <Header />
 
 <main>
-	<nav aria-label={m.folder_title()}>
-		<button type="button" class={['all', { chosen: chosen === null }]} aria-current={chosen === null ? 'true' : undefined} onclick={() => (chosen = null)}>
-			<span>{m.folder_all()}</span><span class="count">{count(null)}</span>
-		</button>
-		{#each rows as { folder, depth, hasChildren } (folder.id)}
-			{const isOpen = $derived(!closed.includes(folder.id))}
-			<div class={['row', { chosen: chosen === folder.id }]} style:padding-left="{depth * 18}px">
-				{#if hasChildren}
-					<button
-						type="button"
-						class="fold"
-						aria-expanded={isOpen}
-						aria-label={m.folder_fold({ name: folder.name })}
-						onclick={() => {
-							if (isOpen && chosen !== folder.id && isIn(chosen, folder.id) && chosen) chosen = folder.id;
-							closed = isOpen ? [...closed, folder.id] : closed.filter((id) => id !== folder.id);
-						}}
-					>
-						<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" class={{ open: isOpen }}><path d="M4 2 8 6 4 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
-					</button>
-				{:else}<span class="fold"></span>{/if}
-				<button type="button" class="folder" aria-current={chosen === folder.id ? 'true' : undefined} onclick={() => (chosen = folder.id)}>
-					<FolderIcon /><span>{folder.name}</span><span class="count">{count(folder.id)}</span>
-				</button>
-				<button type="button" class="fold" aria-label={m.folder_more({ name: folder.name })} aria-haspopup="menu" onclick={(e) => folderMenu(folder, e.currentTarget)}><More /></button>
-			</div>
-		{/each}
-		<button type="button" class="button plain new" onclick={() => (dialog = { kind: 'new-folder', parent: chosen })}>{m.folder_new()}</button>
-	</nav>
+	<FolderTree
+		{folders}
+		contents={(projects ?? []).map((p) => p.folder)}
+		bind:chosen
+		all={m.folder_all()}
+		deleteText={(name) => m.folder_delete_text({ name })}
+		change={(method, folder, body) => void run(() => api(method, `folders${folder}`, body))}
+		onmove={(id, folder) => void run(() => api('PUT', `projects/${id}/folder`, { folder }))}
+	/>
 
 	<div class="content">
-		{#if account.user?.role === 'student'}<Assignments />{/if}
-		{#if here.length}
-			<section class="note">
-				<p>{m.takeover_text({ count: here.length, names: here.map((entry) => entry.name).join(', ') })}</p>
-				<button type="button" class="button primary" disabled={busy} onclick={takeAll}>{m.takeover_action()}</button>
-				<button
-					type="button"
-					class="button plain"
-					disabled={busy}
-					onclick={() => {
-						sessionStorage.setItem('keep-here', 'yes');
-						here = [];
-					}}>{m.takeover_later()}</button
-				>
-			</section>
-		{/if}
+		<TakeOver ondone={refresh} />
 		<section>
 			<div class="page-head">
 				<div>
@@ -214,7 +135,7 @@
 			{#if projects}
 				<ul>
 					{#each shown as entry (entry.id)}
-						<ProjectCard href="#/s/{entry.id}" name={entry.name} changed={entry.changed} summary={entry.summary} folder={entry.folder !== chosen ? nameOf(entry.folder) : undefined} onmenu={(anchor) => projectMenu(entry, anchor)} />
+						<ProjectCard id={entry.id} href="#/s/{entry.id}" name={entry.name} changed={entry.changed} summary={entry.summary} folder={entry.folder !== chosen ? nameOf(entry.folder) : undefined} courses={entry.courses} solution={entry.solution} onmenu={(anchor) => projectMenu(entry, anchor)} />
 					{/each}
 				</ul>
 				{#if !shown.length}<p>{search ? m.home_nothing_found() : m.home_empty()}</p>{/if}
@@ -241,22 +162,28 @@
 	<NameDialog title={m.project_rename()} current={entry.name} action={m.action_rename()} ondone={(name) => run(() => api('PUT', `projects/${entry.id}/name`, { name }))} onclose={close} />
 {:else if dialog?.kind === 'delete'}
 	{const { entry } = $derived(dialog)}
-	<ConfirmDialog title={m.project_delete()} text={m.project_delete_account({ name: entry.name })} onconfirm={() => run(() => api('DELETE', `projects/${entry.id}`))} onclose={close} />
+	<ConfirmDialog title={m.project_delete()} text={entry.courses.length ? m.project_delete_task({ name: entry.name, courses: entry.courses.join(', ') }) : entry.solution ? m.project_delete_solution({ name: entry.name }) : m.project_delete_account({ name: entry.name })} onconfirm={() => run(() => api('DELETE', `projects/${entry.id}`))} onclose={close} />
 {:else if dialog?.kind === 'move'}
 	{const { entry } = $derived(dialog)}
 	<FolderDialog {folders} current={entry.folder} ondone={(folder) => run(() => api('PUT', `projects/${entry.id}/folder`, { folder }))} onclose={close} />
-{:else if dialog?.kind === 'new-folder'}
-	{const { parent } = $derived(dialog)}
-	<NameDialog title={m.folder_new()} label={m.folder_name()} current="" action={m.project_create()} ondone={(name) => run(() => api('POST', 'folders', { name, parent }))} onclose={close} />
-{:else if dialog?.kind === 'rename-folder'}
-	{const { folder } = $derived(dialog)}
-	<NameDialog title={m.folder_rename()} label={m.folder_name()} current={folder.name} action={m.action_rename()} ondone={(name) => run(() => api('PATCH', `folders/${folder.id}`, { name }))} onclose={close} />
-{:else if dialog?.kind === 'move-folder'}
-	{const { folder } = $derived(dialog)}
-	<FolderDialog folders={folders.filter((other) => !isIn(other.id, folder.id))} current={folder.parent} ondone={(parent) => run(() => api('PATCH', `folders/${folder.id}`, { move: true, parent }))} onclose={close} />
-{:else if dialog?.kind === 'delete-folder'}
-	{const { folder } = $derived(dialog)}
-	<ConfirmDialog title={m.folder_delete()} text={m.folder_delete_text({ name: folder.name })} onconfirm={() => run(() => api('DELETE', `folders/${folder.id}`))} onclose={close} />
+{:else if dialog?.kind === 'assign'}
+	<TaskFlow mode="assign" task={dialog.entry.task!} ondone={refresh} onclose={close} />
+{:else if dialog?.kind === 'solution'}
+	<SolutionDialog task={dialog.entry.task!} name={dialog.entry.name} candidates={(projects ?? []).filter((other) => other !== (dialog as { entry: ServerEntry }).entry && mayBecome(other))} ondone={open} onclose={close} />
+{:else if dialog?.kind === 'become-solution'}
+	{const { entry } = $derived(dialog)}
+	<PickProjectDialog
+		title={m.solution_become()}
+		text={m.solution_become_text({ name: entry.name })}
+		action={m.solution_become_action()}
+		projects={targets(entry)}
+		{folders}
+		ondone={(target) => run(() => api('POST', `tasks/${target.task}/solution`, { project: entry.id }))}
+		onclose={close}
+	/>
+{:else if dialog?.kind === 'detach'}
+	{const { entry } = $derived(dialog)}
+	<ConfirmDialog title={m.solution_detach()} text={m.solution_detach_text({ name: entry.name })} action={m.solution_detach_action()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/solution`))} onclose={close} />
 {/if}
 
 <style>
@@ -269,79 +196,6 @@
 		margin: 0 auto;
 		padding: 28px 32px 56px;
 	}
-	nav {
-		display: flex;
-		flex: 1 1 260px;
-		min-width: 0;
-		padding: 10px;
-		flex-direction: column;
-		gap: 2px;
-		border-radius: 20px;
-		background: var(--surface);
-	}
-	nav button {
-		border: 0;
-		background: transparent;
-		text-align: left;
-		cursor: pointer;
-	}
-	.all,
-	.folder {
-		display: flex;
-		min-width: 0;
-		min-height: 44px;
-		flex: 1;
-		align-items: center;
-		gap: 10px;
-		padding: 0 6px 0 2px;
-		font-weight: 500;
-	}
-	.all {
-		padding: 0 14px 0 12px;
-		border-radius: 12px;
-	}
-	.all > span:first-child,
-	.folder > span:not(.count) {
-		flex: 1;
-		overflow-wrap: anywhere;
-	}
-	.chosen {
-		background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-	}
-	.all.chosen,
-	.chosen .folder {
-		font-weight: 700;
-	}
-	.row {
-		display: flex;
-		align-items: center;
-		border-radius: 12px;
-	}
-	.row:not(.chosen):hover,
-	.all:not(.chosen):hover {
-		background: var(--hover);
-	}
-	.count {
-		color: var(--muted);
-		font-size: 15px;
-		font-weight: 400;
-	}
-	.fold {
-		display: inline-flex;
-		width: 34px;
-		height: 44px;
-		flex: none;
-		align-items: center;
-		justify-content: center;
-		padding: 0;
-	}
-	.fold svg.open {
-		transform: rotate(90deg);
-	}
-	nav .new {
-		align-self: flex-start;
-		color: var(--accent);
-	}
 	.content {
 		display: flex;
 		flex: 999 1 560px;
@@ -353,17 +207,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-	}
-	.note {
-		flex-flow: row wrap;
-		align-items: center;
-		gap: 10px 16px;
-		padding: 16px 20px;
-		border-radius: 16px;
-		background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-	}
-	.note p {
-		flex: 1 1 380px;
 	}
 	.actions {
 		display: flex;

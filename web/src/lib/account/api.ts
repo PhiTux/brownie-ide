@@ -42,7 +42,8 @@ export function explain(error: unknown): string {
 		'request-over': m.error_request_over,
 		'has-tasks': m.error_has_tasks,
 		'last-teacher': m.error_last_teacher,
-		'tests-in-template': m.error_tests_in_template
+		'has-solution': m.error_has_solution,
+		'is-task': m.error_is_task
 	};
 	if (!texts[code]) console.error(error);
 	return (texts[code] ?? m.error_internal)();

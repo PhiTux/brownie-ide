@@ -7,7 +7,7 @@
 	import { titleOf, type CourseDetails } from '#lib/account/teaching.js';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import CourseDialog from '#lib/ui/CourseDialog.svelte';
-	import { dayOf, momentOf } from '#lib/ui/dates.js';
+	import { dayOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
 	import NewUsersDialog from '#lib/ui/NewUsersDialog.svelte';
 	import Passwords, { type Credentials } from '#lib/ui/Passwords.svelte';
@@ -59,6 +59,7 @@
 			</div>
 			{#if course.mayEdit}
 				<div class="actions">
+					{#if course.mine}<a class="button primary" href="#/tasks?course={id}">{m.nav_tasks()}</a>{/if}
 					<button type="button" class="button" onclick={() => (dialog = { kind: 'edit' })}>{m.action_edit()}</button>
 					<button type="button" class="button" onclick={() => run(() => patch({ archived: !course!.archived }))}>{course.archived ? m.course_unarchive() : m.course_archive()}</button>
 					<button type="button" class="button" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
@@ -96,17 +97,6 @@
 					<p class="muted">{m.course_code_none()}</p>
 					<div class="actions"><button type="button" class="button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_make()}</button></div>
 				{/if}
-			</section>
-		{/if}
-
-		{#if course.tasks.length}
-			<section>
-				<h2>{m.nav_tasks()}</h2>
-				<ul class="people">
-					{#each course.tasks as task (task.id)}
-						<li>{#if course.mine}<a href="#/tasks/{task.id}?course={id}">{task.title}</a>{:else}{task.title}{/if}<span class="muted">{task.due ? m.task_until({ time: momentOf(task.due) }) : m.task_no_due()}</span></li>
-					{/each}
-				</ul>
 			</section>
 		{/if}
 

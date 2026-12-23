@@ -140,11 +140,23 @@ export function exportFiles(project: {
 			if (!/^(target|dependency)\d+\./.test(key)) properties[key] = value;
 		}
 		const oldTargets = targets(old);
+		const placeOf = (path: string) => project.positions.get(path) ?? { x: 20, y: 20 };
+		// BlueJ knows no places left of or above 0, so everything moves along.
+		const shift = {
+			x: Math.max(0, ...inside.map(([path]) => -Math.round(placeOf(path).x))),
+			y: Math.max(0, ...inside.map(([path]) => -Math.round(placeOf(path).y)))
+		};
 		let count = 0;
 		// What is not a class, such as a package or a CSS file, stays.
 		for (const target of oldTargets) {
 			const isClass = /Target$/.test(old[`${target.key}.type`] ?? '') && !/^(Package|Parent|Css|Readme)Target$/.test(old[`${target.key}.type`]);
-			if (!isClass) copyTarget(old, target.key, properties, `target${++count}`);
+			if (isClass) continue;
+			const key = `target${++count}`;
+			copyTarget(old, target.key, properties, key);
+			for (const axis of ['x', 'y'] as const) {
+				const place = Number(properties[`${key}.${axis}`]);
+				if (shift[axis] && Number.isFinite(place)) properties[`${key}.${axis}`] = String(place + shift[axis]);
+			}
 		}
 		for (const [path, info] of inside) {
 			const name = className(path);
@@ -152,10 +164,10 @@ export function exportFiles(project: {
 			const before = oldTargets.find((target) => target.name === name);
 			if (before) copyTarget(old, before.key, properties, key);
 			else Object.assign(properties, { [`${key}.height`]: '50', [`${key}.width`]: String(Math.max(80, 20 + name.length * 8)), [`${key}.showInterface`]: 'false' });
-			const position = project.positions.get(path) ?? { x: 20, y: 20 };
+			const position = placeOf(path);
 			properties[`${key}.name`] = name;
-			properties[`${key}.x`] = String(Math.max(0, Math.round(position.x)));
-			properties[`${key}.y`] = String(Math.max(0, Math.round(position.y)));
+			properties[`${key}.x`] = String(Math.round(position.x) + shift.x);
+			properties[`${key}.y`] = String(Math.round(position.y) + shift.y);
 			properties[`${key}.type`] = info.isTest ? (before && old[`${before.key}.type`]?.startsWith('UnitTest') ? old[`${before.key}.type`] : 'UnitTestTargetJunit5') : TYPES[info.kind];
 		}
 		const dependencies = uses.filter((arrow) => directoryOf(arrow.from) === directory && directoryOf(arrow.to) === directory);

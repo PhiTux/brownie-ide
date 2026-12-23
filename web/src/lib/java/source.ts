@@ -14,9 +14,12 @@ export interface SourceInfo {
 	/** Every identifier in the code, for "uses" arrows. */
 	words: Set<string>;
 	isTest: boolean;
+	/** Whether there is a main that Java can start. */
+	hasMain: boolean;
 }
 
-const TOKEN = /[\p{L}_$][\p{L}\p{N}_$]*|\.\.\.|[{}()<>;,.@]/gu;
+export const TOKEN = /[\p{L}_$][\p{L}\p{N}_$]*|\.\.\.|[{}()<>;,.@]/gu;
+const MAIN = /(?<!\bprivate\b[^;{}()]*)\bvoid\s+main\s*\(\s*(?:(?:final\s+)?(?:java\s*\.\s*lang\s*\.\s*)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\p{L}\p{N}_$]+|[\p{L}\p{N}_$]+\s*\[\s*\])\s*)?\)/u;
 const IDENTIFIER = /^[\p{L}_$][\p{L}\p{N}_$]*$/u;
 
 const KEYWORDS = new Set(
@@ -49,7 +52,8 @@ export function analyse(source: string): SourceInfo {
 		extends: [],
 		implements: [],
 		words: new Set(tokens.filter((t) => IDENTIFIER.test(t) && !KEYWORDS.has(t))),
-		isTest: /@(?:[\w.]*\.)?(?:Test|ParameterizedTest|RepeatedTest)\b/.test(code)
+		isTest: /@(?:[\w.]*\.)?(?:Test|ParameterizedTest|RepeatedTest)\b/.test(code),
+		hasMain: MAIN.test(code)
 	};
 	let depth = 0;
 	let modifiers: string[] = [];
@@ -75,7 +79,7 @@ export function analyse(source: string): SourceInfo {
 	return info;
 }
 
-function isTypeStart(tokens: string[], i: number): boolean {
+export function isTypeStart(tokens: string[], i: number): boolean {
 	const next = tokens[i + 1];
 	if (!next || !isClassName(next)) return false;
 	if (tokens[i] === 'record') return tokens[i + 2] === '(' || tokens[i + 2] === '<';

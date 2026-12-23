@@ -84,7 +84,7 @@ Needs Node.js 22 or newer and Go 1.27 or newer. Node.js is only used for buildin
 ```sh
 cd web
 npm install
-npm run dev         # http://localhost:5173, with the server next to it
+npm run dev         # https://localhost:5173, with the server next to it
 
 npm run check       # types
 npm test            # logic
@@ -94,7 +94,7 @@ cd ../server && go test ./...
 
 `npm run dev` shows changes to the web app at once; after changes to the server, start it again.
 The first time, it downloads the Java runtime (40 MB) and shows the code for the first account,
-to enter at <http://localhost:5173/#/setup>. Accounts and projects are in `data`; delete that
+to enter at <https://localhost:5173/#/setup>. Accounts and projects are in `data`; delete that
 directory to begin anew. `npm run dev:web` runs the web app alone, without Go and accounts.
 
 `web/runtime.lock.json` holds the checksums of the runtime. If `npm run runtime` reports

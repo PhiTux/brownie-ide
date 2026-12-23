@@ -49,6 +49,13 @@ export class School {
 		return answer;
 	}
 
+	/** Makes a project of the administrator, which can become a task. */
+	async project(name: string): Promise<{ project: string; task: string }> {
+		const { id: project } = await this.api<{ id: string }>('POST', 'projects', { name, state: '' });
+		const { task } = await this.api<{ task: string }>('GET', `projects/${project}`);
+		return { project, task };
+	}
+
 	/** Makes an account. The name is unique, so that tests don't meet. */
 	async person(name: string, role: 'student' | 'teacher' = 'student'): Promise<{ id: string; name: string; login: string }> {
 		const unique = `${name} ${Math.random().toString(36).slice(2, 7)}`;
@@ -80,6 +87,12 @@ export const test = base.extend<object, { school: School }>({
 });
 
 export { expect };
+
+/** Picks something in a field that searches while one types. */
+export async function choose(page: Page, label: string, text: string) {
+	await page.getByRole('combobox', { name: label }).fill(text);
+	await page.getByRole('option', { name: text }).first().click();
+}
 
 /** Playwright's global setup: builds the server once. */
 export default function setup() {

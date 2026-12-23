@@ -20,6 +20,12 @@ func TestCourses(t *testing.T) {
 	admin := s.admin()
 	tom, tomID := s.person(admin, "Tom Test", "teacher")
 	mira, miraID := s.person(admin, "Mira", "student")
+	mira.do("PUT", "/api/me/settings", fields{"theme": "dark"})
+	mira.do("PUT", "/api/me/settings", fields{"language": "en"})
+	mira.refused("invalid", "PUT", "/api/me/settings", fields{"theme": "rosa"})
+	if has := obj(obj(mira.do("GET", "/api/me", nil))["settings"]); has["theme"] != "dark" || has["language"] != "en" {
+		t.Fatal(has)
+	}
 	mira.refused("denied", "POST", "/api/courses", fields{"name": "Meiner", "year": "2026/27"})
 	id := admin.id("POST", "/api/courses", fields{"name": "Informatik 10b", "year": "2026/27"})
 	course := "/api/courses/" + id
@@ -56,7 +62,25 @@ func TestCourses(t *testing.T) {
 	if members := obj(admin.do("GET", course, nil))["members"].([]any); len(members) != 3 { // no teacher among them
 		t.Fatal(members)
 	}
+	// The list of accounts tells the courses of members and teachers.
+	coursesOf := func(user string) []any {
+		for _, u := range admin.do("GET", "/api/users", nil).([]any) {
+			if obj(u)["id"] == user {
+				return obj(u)["courses"].([]any)
+			}
+		}
+		t.Fatal("not listed")
+		return nil
+	}
+	for _, user := range []string{miraID, tomID} {
+		if in := coursesOf(user); len(in) != 1 || in[0] != id {
+			t.Fatal(in)
+		}
+	}
 	admin.do("DELETE", course+"/members/"+miraID, nil)
+	if in := coursesOf(miraID); len(in) != 0 {
+		t.Fatal(in)
+	}
 	admin.do("DELETE", course+"/code", nil)
 	mira.refused("code-wrong", "POST", "/api/join", fields{"code": code})
 	admin.do("DELETE", course+"/teachers/"+tomID, nil)
@@ -85,7 +109,18 @@ func (l *lesson) tests() fields {
 
 func (l *lesson) due(at time.Time) {
 	l.t.Helper()
-	l.teacher.do("PUT", "/api/tasks/"+l.task+"/courses/"+l.course, fields{"due": at.UnixMilli(), "showSolution": true})
+	l.teacher.do("PUT", "/api/tasks/"+l.task+"/courses/"+l.course, fields{"due": at.UnixMilli(), "published": true})
+}
+
+func (l *lesson) taskOf(project string) string {
+	l.t.Helper()
+	return obj(l.teacher.do("GET", "/api/projects/"+project, nil))["task"].(string)
+}
+
+// tasks is what somebody sees in the course.
+func (l *lesson) tasks(b *browser) []any {
+	l.t.Helper()
+	return obj(b.do("GET", "/api/courses/"+l.course+"/tasks", nil))["tasks"].([]any)
 }
 
 func newLesson(t *testing.T) *lesson {
@@ -97,11 +132,11 @@ func newLesson(t *testing.T) *lesson {
 	l.ben, benID = l.person(l.teacher, "Ben", "student")
 	l.course = l.teacher.id("POST", "/api/courses", fields{"name": "10b", "year": "2026/27"})
 	l.teacher.do("POST", "/api/courses/"+l.course+"/members", fields{"users": []string{l.miraID, benID}})
-	l.task = l.teacher.id("POST", "/api/tasks", fields{"title": "Konto", "text": "Schreibe ein Konto.",
-		"template": state("Konto", map[string]string{"Konto.java": "class Konto {}", "Bank.java": "class Bank {}"}),
-		"solution": state("Konto", map[string]string{"Konto.java": "class Konto { int stand; }", "Bank.java": "class Bank {}", "KontoTest.java": testSource})})
-	task := obj(l.teacher.do("GET", "/api/tasks/"+l.task, nil))
-	l.template, l.solution = task["template"].(string), task["solution"].(string)
+	l.template = l.teacher.id("POST", "/api/projects", fields{"name": "Konto", "state": state("Konto", map[string]string{"Konto.java": "class Konto {}", "Bank.java": "class Bank {}"})})
+	l.solution = l.teacher.id("POST", "/api/projects", fields{"name": "Konto fertig", "state": state("Konto fertig", map[string]string{"Konto.java": "class Konto { int stand; }", "Bank.java": "class Bank {}", "KontoTest.java": testSource})})
+	l.task = l.taskOf(l.template)
+	l.teacher.do("PATCH", "/api/tasks/"+l.task, fields{"text": "Schreibe ein Konto."})
+	l.teacher.do("POST", "/api/tasks/"+l.task+"/solution", fields{"project": l.solution})
 	l.due(time.Now().Add(time.Hour))
 	return l
 }
@@ -109,7 +144,7 @@ func newLesson(t *testing.T) *lesson {
 func TestTasks(t *testing.T) {
 	l := newLesson(t)
 	task := "/api/tasks/" + l.task
-	if list := l.mira.do("GET", "/api/assignments", nil).([]any); len(list) != 0 {
+	if list := l.tasks(l.mira); len(list) != 0 {
 		t.Fatal("not published yet", list)
 	}
 	l.mira.refused("not-found", "POST", task+"/open", nil)
@@ -118,7 +153,7 @@ func TestTasks(t *testing.T) {
 	l.mira.refused("denied", "GET", task, nil)
 	l.teacher.do("POST", task+"/publish", l.tests())
 
-	if list := l.mira.do("GET", "/api/assignments", nil).([]any); len(list) != 1 || obj(list[0])["tests"] != 1.0 || obj(list[0])["project"] != nil || obj(list[0])["course"] != "10b" {
+	if list := l.tasks(l.mira); len(list) != 1 || obj(list[0])["tests"] != 1.0 || obj(list[0])["project"] != nil || obj(list[0])["title"] != "Konto" {
 		t.Fatal(list)
 	}
 	id := obj(l.mira.do("POST", task+"/open", nil))["project"].(string)
@@ -167,15 +202,12 @@ func TestTasks(t *testing.T) {
 		now, _ := l.s.rooms.content(l.template)
 		return now.texts["KontoTest.java"] != ""
 	})
-	l.teacher.refused("tests-in-template", "POST", task+"/publish", l.tests())
-	write(template, "KontoTest.java", "class KontoTest {}")
-	until(t, "the change", func() bool {
-		now, _ := l.s.rooms.content(l.template)
-		return now.texts["KontoTest.java"] != testSource
-	})
 	l.teacher.do("POST", task+"/publish", l.tests())
 	l.mira.do("POST", task+"/open", nil)
 	until(t, "the new template", func() bool { return textOf(doc, "Kunde.java") != "" })
+	if textOf(doc, "KontoTest.java") != "" {
+		t.Fatal("students got the tests")
+	}
 	if textOf(doc, "Bank.java") != "class Bank { /* neu */ }" || textOf(doc, "Konto.java") != "class Konto { int meins; }" {
 		t.Fatal(readContent(doc).texts)
 	}
@@ -192,7 +224,9 @@ func TestTasks(t *testing.T) {
 
 	// Who deletes the task does not take the work away.
 	l.mira.refused("denied", "DELETE", project, nil)
-	l.teacher.do("DELETE", task, nil)
+	l.other.refused("not-found", "DELETE", "/api/projects/"+l.template, nil)
+	l.teacher.do("DELETE", "/api/projects/"+l.template, nil)
+	l.teacher.refused("not-found", "GET", "/api/projects/"+l.solution, nil)
 	l.mira.do("DELETE", project, nil)
 }
 
@@ -276,14 +310,24 @@ func TestWorkingTime(t *testing.T) {
 	if check := obj(row["check"])["results"].([]any); len(check) != 2 || obj(check[0])["status"] != "failed" || obj(check[1])["status"] != "passed" {
 		t.Fatal(check)
 	}
-	if info := obj(l.mira.do("GET", project+"/task", nil)); obj(obj(info["result"])["results"].([]any)[0])["status"] != "passed" || info["solution"] != true {
+	if info := obj(l.mira.do("GET", project+"/task", nil)); obj(obj(info["result"])["results"].([]any)[0])["status"] != "passed" || info["solution"] != false {
 		t.Fatal(info)
+	}
+	// The end of the working time alone does not show the solution.
+	l.mira.refused("not-found", "GET", task+"/solution", nil)
+	l.mira.refused("denied", "GET", project+"/solution", nil)
+	l.teacher.do("PUT", task+"/courses/"+l.course, fields{"showSolution": true})
+	if info := obj(l.mira.do("GET", project+"/task", nil)); info["solution"] != true || info["over"] != true {
+		t.Fatal(info)
+	}
+	if seen := obj(l.ben.do("GET", task+"/solution", nil)); len(seen) != 2 { // without a copy
+		t.Fatal(seen)
 	}
 	solution := obj(l.mira.do("GET", project+"/solution", nil))
 	if len(solution) != 2 || solution["KontoTest.java"] != nil {
 		t.Fatal(solution)
 	}
-	if list := l.mira.do("GET", "/api/assignments", nil).([]any); obj(list[0])["passed"] != 1.0 {
+	if list := l.tasks(l.mira); obj(list[0])["passed"] != 1.0 {
 		t.Fatal(list)
 	}
 
@@ -324,4 +368,123 @@ func TestTeacherLeaves(t *testing.T) {
 	admin.do("DELETE", "/api/users/"+lea+"?tasks="+tom, nil)
 	l.other.do("GET", "/api/tasks/"+l.task, nil)
 	l.other.do("GET", "/api/projects/"+l.solution+"/files", nil)
+	if list := obj(l.other.do("GET", "/api/projects", nil))["projects"].([]any); len(list) != 1 {
+		t.Fatal(list) // not the private one
+	}
+}
+
+func TestProjectsAndTasks(t *testing.T) {
+	l := newLesson(t)
+	projects := func(b *browser) []any { return obj(b.do("GET", "/api/projects", nil))["projects"].([]any) }
+	// The solution is only there with its project.
+	list := projects(l.teacher)
+	if len(list) != 1 || obj(list[0])["task"] != l.task || obj(list[0])["solution"] != l.solution || asJSON(obj(list[0])["courses"]) != `["10b"]` {
+		t.Fatal(list)
+	}
+	if info := obj(l.teacher.do("GET", "/api/projects/"+l.solution, nil)); info["kind"] != "solution" || info["name"] != "Konto" || info["project"] != l.template || info["task"] != l.task {
+		t.Fatal(info)
+	}
+	// Once as a solution, it can't be given to a course or used again.
+	task := "/api/tasks/" + l.task
+	second := l.teacher.id("POST", "/api/projects", fields{"name": "Zoo", "state": state("Zoo", map[string]string{"Zoo.java": "class Zoo {}"})})
+	secondTask := "/api/tasks/" + l.taskOf(second)
+	l.teacher.refused("not-found", "POST", secondTask+"/solution", fields{"project": l.solution})
+	l.teacher.refused("is-task", "POST", secondTask+"/solution", fields{"project": l.template})
+	l.teacher.refused("denied", "POST", secondTask+"/solution", fields{"project": second})
+	l.teacher.refused("has-solution", "POST", task+"/solution", fields{"project": second})
+
+	// Another teacher of the course works on both, but doesn't take them away.
+	other := obj(obj(l.other.do("GET", "/api/me", nil))["user"])["id"].(string)
+	l.other.refused("not-found", "GET", "/api/projects/"+l.template, nil)
+	l.teacher.do("PUT", "/api/courses/"+l.course+"/teachers/"+other, fields{"substitute": false})
+	if info := obj(l.other.do("GET", "/api/projects/"+l.template, nil)); info["task"] != l.task || info["mine"] != false {
+		t.Fatal(info)
+	}
+	l.other.do("GET", "/api/projects/"+l.solution, nil)
+	l.other.refused("not-found", "GET", "/api/projects/"+second, nil)
+	l.other.refused("denied", "DELETE", task+"/solution", nil)
+
+	// Apart again, and a new solution that begins like the project.
+	l.teacher.do("DELETE", task+"/solution", nil)
+	if list := projects(l.teacher); len(list) != 3 {
+		t.Fatal(list)
+	}
+	solution := obj(l.teacher.do("POST", secondTask+"/solution", fields{"name": "Zoo (Lösung)"}))["project"].(string)
+	if files := obj(l.teacher.do("GET", "/api/projects/"+solution+"/files", nil)); files["Zoo.java"] == nil {
+		t.Fatal(files)
+	}
+	l.teacher.do("DELETE", "/api/projects/"+second, nil)
+	l.teacher.refused("not-found", "GET", "/api/projects/"+solution, nil)
+
+	// Without a solution there is nothing to show.
+	l.teacher.do("POST", task+"/publish", l.tests())
+	l.teacher.do("PUT", task+"/courses/"+l.course, fields{"showSolution": true})
+	if list := l.tasks(l.mira); len(list) != 1 || obj(list[0])["showSolution"] != false {
+		t.Fatal(list)
+	}
+
+	// The folders of the course: students see them and can't change them.
+	folders := "/api/courses/" + l.course + "/folders"
+	l.mira.refused("denied", "POST", folders, fields{"name": "X"})
+	above := l.teacher.id("POST", folders, fields{"name": "Klassen"})
+	inside := l.other.id("POST", folders, fields{"name": "Konten", "parent": above})
+	l.teacher.refused("invalid", "PATCH", folders+"/"+above, fields{"move": true, "parent": inside})
+	l.teacher.do("PUT", task+"/courses/"+l.course, fields{"folder": inside})
+	foreign := l.teacher.id("POST", "/api/folders", fields{"name": "Meiner"})
+	l.teacher.refused("not-found", "PUT", task+"/courses/"+l.course, fields{"folder": foreign})
+	seen := obj(l.mira.do("GET", "/api/courses/"+l.course+"/tasks", nil))
+	if len(seen["folders"].([]any)) != 2 || obj(seen["tasks"].([]any)[0])["folder"] != inside {
+		t.Fatal(seen)
+	}
+	// The rest of what is set for the course stays.
+	if own := obj(l.tasks(l.teacher)[0]); own["due"] == nil || own["showSolution"] != true || own["published"] != true {
+		t.Fatal(own)
+	}
+	l.teacher.do("DELETE", folders+"/"+inside, nil)
+	if seen := obj(l.tasks(l.mira)[0]); seen["folder"] != above {
+		t.Fatal(seen)
+	}
+
+	// Another course gets it, too, but sees it only when it is published there.
+	parallel := l.teacher.id("POST", "/api/courses", fields{"name": "10c", "year": ""})
+	l.teacher.do("POST", "/api/courses/"+parallel+"/members", fields{"users": []string{l.miraID}})
+	dora, doraID := l.person(l.teacher, "Dora", "student")
+	l.teacher.do("POST", "/api/courses/"+parallel+"/members", fields{"users": []string{doraID}})
+	l.teacher.do("PUT", task+"/courses/"+parallel, fields{"showSolution": true})
+	drafts := func(b *browser) []any {
+		return obj(b.do("GET", "/api/courses/"+parallel+"/tasks", nil))["tasks"].([]any)
+	}
+	if len(drafts(dora)) != 0 || len(drafts(l.mira)) != 0 || obj(drafts(l.teacher)[0])["published"] != false {
+		t.Fatal("visible before it is published")
+	}
+	dora.refused("not-found", "POST", task+"/open", nil)
+	dora.refused("not-found", "GET", task+"/solution", nil)
+	if own := obj(l.tasks(l.mira)[0]); own["due"] == nil {
+		t.Fatal("the draft gives more time", own)
+	}
+	l.teacher.do("PUT", task+"/courses/"+parallel, fields{"published": true})
+	if len(drafts(dora)) != 1 {
+		t.Fatal("not published")
+	}
+	l.teacher.do("DELETE", task+"/courses/"+parallel, nil)
+
+	// The copy is with the course, and with the projects when that is over.
+	l.mira.do("PUT", "/api/me/course", fields{"course": l.course})
+	if me := obj(l.mira.do("GET", "/api/me", nil)); me["course"] != l.course {
+		t.Fatal(me)
+	}
+	l.mira.do("POST", task+"/open", nil)
+	if list := projects(l.mira); len(list) != 0 {
+		t.Fatal(list)
+	}
+	l.teacher.do("DELETE", task+"/courses/"+l.course, nil)
+	if list := projects(l.mira); len(list) != 1 {
+		t.Fatal(list)
+	}
+	stranger, _ := l.person(l.teacher, "Cem", "student")
+	stranger.refused("not-found", "GET", "/api/courses/"+l.course+"/tasks", nil)
+	stranger.do("PUT", "/api/me/course", fields{"course": l.course})
+	if me := obj(stranger.do("GET", "/api/me", nil)); me["course"] != nil {
+		t.Fatal(me)
+	}
 }

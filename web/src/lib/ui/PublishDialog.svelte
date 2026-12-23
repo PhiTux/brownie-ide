@@ -4,15 +4,19 @@
 	import { prepareTests, publish, type Prepared, type TaskDetails } from '../account/teaching';
 	import Dialog from './Dialog.svelte';
 
-	let { task, onpublished, onclose }: { task: TaskDetails; onpublished: () => void; onclose: () => void } = $props();
+	/** quick: publishes at once, if there are no tests to decide about. */
+	let { task, quick = false, onpublished, onclose }: { task: TaskDetails; quick?: boolean; onpublished: () => void; onclose: () => void } = $props();
 	let prepared = $state.raw<Prepared | null>(null);
 	let problem = $state('');
 	let busy = $state(false);
 	// svelte-ignore state_referenced_locally
 	let hidden = $state<string[]>(task.published?.hidden ?? []);
 	// svelte-ignore state_referenced_locally
-	prepareTests(task.solution).then(
-		(result) => (prepared = result),
+	prepareTests(task).then(
+		(result) => {
+			prepared = result;
+			if (quick && !result.tests.length && !result.errors.length && !result.left.length) void submit();
+		},
 		(error) => (problem = explain(error))
 	);
 	const classes = $derived([...new Set(prepared?.tests.map((test) => test.class.replace(/\$.*/, '')))]);
@@ -25,7 +29,6 @@
 		try {
 			await publish(task.id, prepared, hidden.filter((name) => classes.includes(name)));
 			onpublished();
-			onclose();
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -37,13 +40,13 @@
 	{#if !prepared && !problem}
 		<p role="status">{m.publish_preparing()}</p>
 	{:else if prepared?.errors.length}
-		<p class="error-text">{m.publish_errors()}</p>
+		<p class="error-text">{task.solution ? m.publish_errors() : m.publish_errors_project()}</p>
 		<ul>{#each prepared.errors.slice(0, 10) as error, i (i)}<li class="code">{error.file}:{error.line} {error.message}</li>{/each}</ul>
 	{:else if prepared}
 		{#if !prepared.tests.length}
 			<p>{m.publish_no_tests()}</p>
 		{:else}
-			<p class={{ 'error-text': failed.length }}>{failed.length ? m.publish_failing({ count: failed.length }) : m.publish_passing({ count: prepared.tests.length })}</p>
+			<p class={{ 'error-text': failed.length && task.solution }}>{!task.solution ? m.publish_no_solution() : failed.length ? m.publish_failing({ count: failed.length }) : m.publish_passing({ count: prepared.tests.length })}</p>
 			{#each classes as name (name)}
 				<fieldset>
 					<legend>{name}</legend>
@@ -60,11 +63,12 @@
 				</fieldset>
 			{/each}
 		{/if}
-		<p class="muted">{m.publish_text()}</p>
+		{#if prepared.left.length}<p class="error-text">{m.publish_left({ files: prepared.left.join(', ') })}</p>{/if}
+		{#if task.published}<p class="muted">{m.publish_text()}</p>{/if}
 	{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#snippet actions()}
-		<button class="button primary" disabled={!prepared || !!prepared.errors.length || busy}>{failed.length ? m.publish_anyway() : m.publish_action()}</button>
+		<button class="button primary" disabled={!prepared || !!prepared.errors.length || busy}>{failed.length && task.solution ? m.publish_anyway() : m.publish_action()}</button>
 		<button type="button" class="button" onclick={onclose}>{m.action_cancel()}</button>
 	{/snippet}
 </Dialog>

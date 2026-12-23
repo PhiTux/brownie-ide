@@ -1,4 +1,12 @@
+import type { Locale } from '../paraglide/runtime';
+import { setLanguage, theme, type Theme } from '../ui/theme.svelte';
 import { api, ApiError } from './api';
+
+/** null: never chosen, so it is as this browser has it. */
+interface Settings {
+	theme: Theme | null;
+	language: Locale | null;
+}
 
 export interface User {
 	id: string;
@@ -21,20 +29,37 @@ class Account {
 	setup = $state(false);
 	school = $state('');
 	user = $state.raw<User | null>(null);
+	/** Whose tasks the user has looked at last. */
+	course: string | null = null;
 	readonly isTeacher = $derived(this.user?.role === 'teacher');
 	readonly isStaff = $derived(this.isTeacher || !!this.user?.admin);
 
 	async refresh(): Promise<void> {
 		if (__ACCOUNTS__) {
 			try {
-				const { user, setup, school } = await api<{ user: User | null; setup: boolean; school: string }>('GET', 'me');
-				Object.assign(this, { server: true, user, setup, school });
+				const { user, setup, school, course, settings } = await api<{ user: User | null; setup: boolean; school: string; course: string | null; settings: Settings | null }>('GET', 'me');
+				Object.assign(this, { server: true, user, setup, school, course });
+				if (settings?.theme) theme.set(settings.theme);
+				if (settings?.language) setLanguage(settings.language);
 			} catch (error) {
 				// Only files, or a server without accounts.
 				if (!(error instanceof ApiError)) throw error;
 			}
 		}
 		this.ready = true;
+	}
+
+	chooseCourse(course: string): void {
+		if (course === this.course) return;
+		this.course = course;
+		// Not worth a message: it is only where to begin the next time.
+		api('PUT', 'me/course', { course }).catch(() => {});
+	}
+
+	/** Without an account, only this browser remembers them. */
+	async saveSettings(change: Partial<Settings>): Promise<void> {
+		// Without a connection they hold here, until the profile is loaded again.
+		if (this.user) await api('PUT', 'me/settings', change).catch(() => {});
 	}
 
 	async logIn(login: string, password: string, stay: boolean): Promise<void> {

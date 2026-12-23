@@ -1,7 +1,8 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { createReadStream, readFileSync, statSync } from 'node:fs';
+import basicSsl from '@vitejs/plugin-basic-ssl';
+import { createReadStream, statSync } from 'node:fs';
 import { defineConfig, type Connect } from 'vite';
 
 // What server/ does for the finished app. Java's threads need
@@ -21,16 +22,15 @@ export default defineConfig({
 	// GitHub Pages, which has the app in a directory, has only files.
 	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH) },
 	// While developing, run the server with `go run . -data ../data` in server/.
-	// `npm run dev` makes a certificate and passes it here: then over https and
-	// open to the network, since other devices get Java's threads only that way.
-	server: {
-		proxy: { '/api': { target: 'http://localhost:8080', ws: true } },
-		...(process.env.BROWNIE_CERT && {
-			host: true,
-			https: { key: readFileSync(process.env.BROWNIE_KEY!), cert: readFileSync(process.env.BROWNIE_CERT) }
-		})
-	},
+	// Open to the network, for trying it on other devices (iPads).
+	server: { host: true, proxy: { '/api': { target: 'http://localhost:8080', ws: true } } },
 	plugins: [
+		// Other devices get Java's threads only over https. The certificate is
+		// self-signed, so each browser asks once. Not for builds, previews and tests.
+		{
+			...basicSsl({ name: 'Brownie', ttlDays: 365 }),
+			apply: (_, { command, mode, isPreview }) => command === 'serve' && mode !== 'test' && !isPreview
+		},
 		{
 			name: 'java-runtime',
 			configureServer: (server) => void server.middlewares.use(serve),

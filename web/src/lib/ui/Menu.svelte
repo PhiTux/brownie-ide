@@ -11,26 +11,36 @@
 		title: string;
 		items: MenuItem[];
 	}
+	/** One of a few, which stays visible. */
+	export interface MenuChoice {
+		title: string;
+		options: { value: string; text: string }[];
+		current: string;
+		choose: (value: string) => void;
+	}
 	export interface MenuContent {
 		label: string;
 		/** What it opened from. */
 		anchor: HTMLElement;
+		/** Where on the screen, if not at the anchor. */
+		at?: { x: number; y: number };
 		main: MenuItem[];
 		/** Shown instead of main, if that is empty. */
 		empty?: string;
 		groups?: MenuGroup[];
+		choices?: MenuChoice[];
 		more?: MenuItem[];
 	}
 </script>
 
 <script lang="ts">
-	let { label, anchor, main, empty, groups = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
+	let { label, anchor, at, main, empty, groups = [], choices = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
 	let opened = $state<string | null>(null);
 
 	function place(menu: HTMLElement) {
 		menu.showPopover();
 		const update = () => {
-			const from = anchor.getBoundingClientRect();
+			const from = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect();
 			const { offsetWidth: width, scrollHeight } = menu;
 			const below = innerHeight - from.bottom - 16;
 			const above = from.top - 16;
@@ -43,7 +53,7 @@
 		update();
 		const observer = new ResizeObserver(update);
 		for (const child of menu.children) observer.observe(child);
-		menu.querySelector<HTMLElement>('[role=menuitem]')?.focus({ preventScroll: true });
+		menu.querySelector<HTMLElement>('[role^=menuitem]')?.focus({ preventScroll: true });
 		return () => observer.disconnect();
 	}
 
@@ -52,7 +62,7 @@
 		const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
 		if (!step) return;
 		e.preventDefault();
-		const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=menuitem]')];
+		const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role^=menuitem]')];
 		const index = items.indexOf(document.activeElement as HTMLElement);
 		items[(index + step + items.length) % items.length]?.focus();
 	}
@@ -91,6 +101,14 @@
 			</button>
 			{#if opened === group.title}{#each group.items as item, i (i)}{@render entry(item)}{/each}{/if}
 		{/each}
+		{#each choices as { title, options, current, choose } (title)}
+			<div class="choice" role="group" aria-label={title}>
+				<span>{title}</span>
+				<div>
+					{#each options as { value, text } (value)}<button type="button" role="menuitemradio" aria-checked={value === current} onclick={() => value !== current && choose(value)}>{text}</button>{/each}
+				</div>
+			</div>
+		{/each}
 		{#if more.length}
 			<hr />
 			{#each more as item, i (i)}{@render entry(item)}{/each}
@@ -128,6 +146,35 @@
 	button:focus-visible {
 		background: var(--hover);
 		outline-offset: -3px;
+	}
+	.choice {
+		padding: 8px 16px 10px;
+	}
+	.choice > span {
+		color: var(--muted);
+		font-size: 15px;
+	}
+	.choice > div {
+		display: flex;
+		margin-top: 6px;
+		overflow: hidden;
+		border: 1px solid var(--strong);
+		border-radius: 12px;
+	}
+	.choice button {
+		width: auto;
+		min-height: 42px;
+		padding: 6px 12px;
+		flex: 1 1 auto;
+		text-align: center;
+	}
+	.choice button + button {
+		border-left: 1px solid var(--strong);
+	}
+	.choice button[aria-checked='true'] {
+		background: var(--accent);
+		color: var(--on-accent);
+		font-weight: 600;
 	}
 	.code {
 		font: 15px/1.4 var(--mono);

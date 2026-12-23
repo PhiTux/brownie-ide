@@ -199,6 +199,15 @@ func TestAccounts(t *testing.T) {
 	teacher.do("POST", "/api/users/"+first["id"].(string)+"/password", nil)
 	student.refused("login", "GET", "/api/projects", nil)
 
+	// One that the teacher has typed is temporary as well.
+	reset := "/api/users/" + first["id"].(string) + "/password"
+	teacher.refused("password-short", "POST", reset, fields{"password": "kurz"})
+	if set := teacher.do("POST", reset, fields{"password": "vorgegeben"}).(map[string]any); set["password"] != "vorgegeben" {
+		t.Fatal(set)
+	}
+	student.do("POST", "/api/login", fields{"login": "joerg.weiss", "password": "vorgegeben"})
+	student.refused("change-password", "GET", "/api/projects", nil)
+
 	// Teachers manage students only.
 	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "teacher"}})
 	teacher.refused("denied", "PATCH", "/api/users/"+first["id"].(string), fields{"role": "teacher"})

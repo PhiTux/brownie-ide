@@ -4,16 +4,19 @@
 	import { dayOf } from './dates';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
+	import { movable } from './move';
 	import ProjectPicture from './ProjectPicture.svelte';
 
-	let { href, name, changed, summary, folder, onmenu }: { href: string; name: string; changed: number; summary: Partial<Summary>; folder?: string; onmenu: (anchor: HTMLElement) => void } = $props();
+	let { id, href, name, changed, summary, folder, courses = [], solution = null, onmenu }: { id?: string; href: string; name: string; changed: number; summary: Partial<Summary>; folder?: string; courses?: string[]; solution?: string | null; onmenu: (anchor: HTMLElement) => void } = $props();
 </script>
 
-<li>
+<li {@attach !!id && movable(id)}>
 	<ProjectPicture places={summary.places ?? []} lines={summary.lines ?? []} />
 	<div>
 		<h3><a {href}>{name}</a></h3>
 		<p>{m.home_classes({ count: summary.classes ?? 0 })}, {dayOf(changed)}</p>
+		{#if courses.length}<p class="task">{m.card_task({ courses: courses.join(', ') })}</p>{/if}
+		{#if solution}<a class="button small" href="#/s/{solution}">{m.task_solution()}</a>{/if}
 		{#if folder}<p class="folder"><FolderIcon />{folder}</p>{/if}
 	</div>
 	<button type="button" aria-label={m.project_more({ name })} aria-haspopup="menu" onclick={(e) => onmenu(e.currentTarget)}><More /></button>
@@ -43,28 +46,38 @@
 		gap: 8px;
 		margin-top: 2px;
 	}
+	.task {
+		color: var(--accent);
+		font-weight: 600;
+	}
 	h3 {
 		font-size: 19px;
 		overflow-wrap: anywhere;
 	}
-	a {
+	h3 a {
 		color: inherit;
 		font-weight: 700;
 		text-decoration: none;
 	}
 	/* The whole card opens the project. */
-	a::after {
+	h3 a::after {
 		position: absolute;
 		inset: 0;
 		border-radius: 20px;
 		content: '';
 	}
-	a:focus-visible {
+	h3 a:focus-visible {
 		outline: none;
 	}
-	a:focus-visible::after {
+	h3 a:focus-visible::after {
 		outline: 3px solid var(--accent);
 		outline-offset: -3px;
+	}
+	/* Above the link of the whole card. */
+	.button {
+		position: relative;
+		z-index: 1;
+		margin-top: 8px;
 	}
 	button {
 		position: absolute;

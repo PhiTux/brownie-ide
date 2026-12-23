@@ -2,24 +2,21 @@
 	import type { Node } from '@xyflow/svelte';
 	import type { Kind } from '../java/source';
 
-	export type ClassNode = Node<{ name: string; kind: Kind; state: 'compiled' | 'stale' | 'error'; active: boolean; test: boolean; select: () => void; open: (anchor: HTMLElement) => void }, 'class'>;
+	export type ClassNode = Node<{ name: string; kind: Kind; state: 'compiled' | 'stale' | 'error'; active: boolean; chosen: boolean; test: boolean; select: () => void; open: (anchor: HTMLElement) => void }, 'class'>;
 </script>
 
 <script lang="ts">
 	import { Handle, Position, type NodeProps } from '@xyflow/svelte';
 	import { m } from '../paraglide/messages';
+	import { onContextMenu } from './contextMenu';
 
 	let { data }: NodeProps<ClassNode> = $props();
 	const kinds: Partial<Record<Kind, string>> = { abstract: '«abstract»', interface: '«interface»', enum: '«enum»', record: '«record»', annotation: '«annotation»' };
 	let held: ReturnType<typeof setTimeout> | undefined;
 
-	/** Opens the menu once the button is up again, as that would close it. */
 	function oncontextmenu(e: MouseEvent & { currentTarget: HTMLElement }) {
-		e.preventDefault();
 		clearTimeout(held);
-		const anchor = e.currentTarget;
-		if (e.buttons === 0) data.open(anchor);
-		else addEventListener('pointerup', () => setTimeout(() => data.open(anchor)), { once: true });
+		onContextMenu(e, data.open);
 	}
 
 	/** Not every browser sends a context menu event for these keys. */
@@ -55,11 +52,12 @@
 
 <!-- Svelte Flow draws edges only between handles; these are not to be seen. -->
 <Handle type="target" position={Position.Top} isConnectable={false} />
-<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active', data.test && 'test']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onkeydown} {onpointerdown}>
+<button type="button" class={['class', data.state, data.kind === 'interface' && 'interface', data.active && 'active', data.chosen && 'chosen', data.test && 'test']} aria-haspopup="menu" onclick={data.select} {oncontextmenu} {onkeydown} {onpointerdown}>
 	{#if kinds[data.kind]}<span class="kind">{kinds[data.kind]}</span>{/if}
 	{#if data.test}<span class="kind">{m.class_test()}</span>{/if}
 	<span class="name">{data.name}</span>
-	<span class="state">{states[data.state]()}</span>
+	<!-- To be seen are only mistakes; that it is not compiled, the stripes show. -->
+	<span class={['state', { 'sr-only': data.state !== 'error' }]}>{states[data.state]()}</span>
 </button>
 <Handle type="source" position={Position.Bottom} isConnectable={false} />
 
@@ -87,25 +85,28 @@
 	.class.active {
 		border: 3px solid var(--accent);
 	}
+	.class.chosen {
+		outline: 4px solid var(--ok);
+		outline-offset: 2px;
+	}
 	.class:active {
 		cursor: grabbing;
 	}
 	.stale {
-		background: repeating-linear-gradient(135deg, var(--class) 0 7px, var(--class-stale) 7px 11px) padding-box;
+		background: repeating-linear-gradient(135deg, var(--class) 0 6px, var(--class-stale) 6px 12px) padding-box;
 	}
 	.error {
 		background: repeating-linear-gradient(135deg, #ffc9bf 0 7px, #f5a396 7px 11px) padding-box;
 	}
 	.test {
 		--class: #c4daff;
-		--class-stale: #9dbdf0;
+		--class-stale: #7fa6ea;
 	}
 	.name {
 		font-size: 16px;
 		font-weight: 700;
 	}
 	.stale .name,
-	.stale .state,
 	.stale .kind {
 		padding: 0 4px;
 		background: var(--class);

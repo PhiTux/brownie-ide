@@ -1,9 +1,7 @@
 // Courses and tasks, as teachers see them.
 
-import * as Y from 'yjs';
 import { analyse, binaryName } from '../java/source';
 import { readFiles, type Imported } from '../project/bluej';
-import { Project } from '../project/project';
 import { getRuntime, type ClassFiles, type Diagnostic, type Session } from '../runtime/runtime';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from '../tests';
 import { api, fromBase64, toBase64 } from './api';
@@ -24,7 +22,6 @@ export interface CourseDetails extends Omit<Course, 'members' | 'teachers'> {
 	mayEdit: boolean;
 	teachers: { id: string; name: string; substitute: boolean }[];
 	members: { id: string; name: string; login: string; seen: number }[];
-	tasks: { id: string; title: string; due: number | null }[];
 }
 
 export interface TaskCourse {
@@ -33,15 +30,34 @@ export interface TaskCourse {
 	year: string;
 	due: number | null;
 	showSolution: boolean;
+	/** In the folders of the course. */
+	folder: string | null;
+	/** Whether the course sees it. */
+	published: boolean;
 }
 
-export interface TaskEntry {
-	id: string;
+/** A task as it is listed in a course. */
+export interface CourseTask {
+	task: string;
 	title: string;
+	text: string;
 	/** A software project: students may invite each other. */
 	team: boolean;
+	folder: string | null;
+	due: number | null;
+	/** The copy of the student, or the project of the teacher. */
+	project: string | null;
+	showSolution: boolean;
+	/** For students. */
+	tests: number;
+	passed: number | null;
+	/** Copies of others that the student works on, in a software project. */
+	shared: { project: string; owner: string }[];
+	/** For teachers. */
+	solution: string | null;
+	/** Whether the course sees it. */
 	published: boolean;
-	courses: TaskCourse[];
+	started: number;
 }
 
 export interface TaskDetails {
@@ -50,11 +66,11 @@ export interface TaskDetails {
 	text: string;
 	team: boolean;
 	/** The projects. */
-	template: string;
-	solution: string;
+	project: string;
+	solution: string | null;
 	changed: number;
 	courses: TaskCourse[];
-	published: { time: number; tests: Test[]; hidden: string[] } | null;
+	published: { time: number; tests: Test[]; hidden: string[]; solution: boolean } | null;
 }
 
 export interface CopyRow {
@@ -74,32 +90,16 @@ export interface CopyRow {
 
 export const titleOf = (course: { name: string; year: string }) => (course.year ? `${course.name}, ${course.year}` : course.name);
 
+/** 2 comes before 10. */
+export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });
+
 async function filesOf(path: string): Promise<{ files: Map<string, Uint8Array>; content: Imported }> {
 	const answer = await api<Record<string, string>>('GET', path);
 	const files = new Map(Object.entries(answer).map(([name, data]) => [name, fromBase64(data)]));
 	return { files, content: readFiles(files) };
 }
 
-const stateOf = (fill: (project: Project) => void) => {
-	const project = new Project();
-	fill(project);
-	return toBase64(Y.encodeStateAsUpdate(project.doc));
-};
-
 const isTest = (path: string, text: string) => path.endsWith('.java') && analyse(text).isTest;
-
-/** Makes a task. from: a project of the teacher; its tests go to the solution only. */
-export async function createTask(title: string, text: string, team: boolean, from: string | null): Promise<string> {
-	let template = stateOf((project) => (project.name = title));
-	let solution = template;
-	if (from) {
-		const { content } = await filesOf(`projects/${from}/files`);
-		solution = stateOf((project) => project.fill(content, title));
-		const texts = new Map([...content.texts].filter(([path, text]) => !isTest(path, text)));
-		template = stateOf((project) => project.fill({ ...content, texts }, title));
-	}
-	return (await api<{ id: string }>('POST', 'tasks', { title, text, team, template, solution })).id;
-}
 
 export const copyFiles = async (project: string) => (await filesOf(`projects/${project}/files`)).files;
 
@@ -148,20 +148,24 @@ export interface Prepared {
 	/** The class files of the tests, and what they use besides the solution. */
 	classes: ClassFiles;
 	errors: Diagnostic[];
+	/** Tests that are in the project, but not in its solution, where they belong. */
+	left: string[];
 }
 
-/** Compiles the solution with its tests and tries them out. */
-export async function prepareTests(solution: string): Promise<Prepared> {
-	const { content } = await filesOf(`projects/${solution}/files`);
-	const testFiles = [...content.texts].filter(([path, text]) => isTest(path, text));
-	if (!testFiles.length) return { tests: [], results: [], classes: {}, errors: [] };
+/** Compiles the solution with its tests and tries them out. Without a solution, the tests are in the project. */
+export async function prepareTests({ project, solution }: { project: string; solution: string | null }): Promise<Prepared> {
+	const testsIn = (content: Imported) => [...content.texts].filter(([path, text]) => isTest(path, text));
+	const { content } = await filesOf(`projects/${solution ?? project}/files`);
+	const testFiles = testsIn(content);
+	const left = solution ? testsIn((await filesOf(`projects/${project}/files`)).content).flatMap(([path]) => (content.texts.has(path) ? [] : [path])) : [];
+	if (!testFiles.length) return { tests: [], results: [], classes: {}, errors: [], left };
 	const bench = await TestBench.start();
 	try {
 		const { success, diagnostics, classFiles } = await bench.compile(content, true);
-		if (!success) return { tests: [], results: [], classes: {}, errors: diagnostics.filter((d) => d.kind === 'error') };
+		if (!success) return { tests: [], results: [], classes: {}, errors: diagnostics.filter((d) => d.kind === 'error'), left };
 		const names = testFiles.map(([path, text]) => binaryName(path, analyse(text)));
 		const classes = Object.fromEntries(Object.entries(classFiles).filter(([name]) => names.includes(name.replace(/\$.*/, ''))));
-		return { ...testsOf(await bench.run(names)), classes, errors: [] };
+		return { ...testsOf(await bench.run(names)), classes, errors: [], left };
 	} finally {
 		bench.close();
 	}

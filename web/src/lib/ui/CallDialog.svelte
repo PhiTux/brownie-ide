@@ -10,6 +10,10 @@
 	// The dialog is for one call from beginning to end.
 	// svelte-ignore state_referenced_locally
 	const { parameters } = call.member;
+	/** Of the new object. */
+	// svelte-ignore state_referenced_locally
+	let name = $state(call.kind === 'new' ? workspace.freeName(shortType(call.className)) : '');
+	let nameProblem = $state('');
 	const texts = $state(parameters.map(() => ''));
 	let problems = $state<(string | null)[]>(parameters.map(() => null));
 	const objects = $derived(new Map(workspace.bench.map((object) => [object.name, object.id])));
@@ -29,6 +33,8 @@
 	};
 
 	function submit() {
+		const found = call.kind === 'new' ? workspace.objectNameProblem(name.trim()) : null;
+		nameProblem = found === 'taken' ? m.object_name_taken() : found ? m.object_name_invalid() : '';
 		const values = texts.map((text, i) => {
 			try {
 				problems[i] = null;
@@ -38,19 +44,40 @@
 				problems[i] = explain[error.problem](shortType(parameters[i].type));
 			}
 		});
+		if (nameProblem) return document.getElementById(`${id}-name`)?.focus();
 		const wrong = problems.findIndex((problem) => problem);
 		if (wrong >= 0) return document.getElementById(`${id}-${wrong}`)?.focus();
-		void workspace.call(call, [...texts], values);
+		void workspace.call(call, [...texts], values, name.trim());
 		onclose();
 	}
 </script>
 
 <Dialog {title} {onclose} onsubmit={submit}>
+	{#if call.kind === 'new'}
+		<div class="field">
+			<label for="{id}-name">{m.object_name()}</label>
+			<!-- svelte-ignore a11y_autofocus (a dialog the user opened to type here) -->
+			<input
+				id="{id}-name"
+				class="input code"
+				autofocus={!parameters.length}
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				bind:value={name}
+				onfocus={(e) => e.currentTarget.select()}
+				aria-invalid={!!nameProblem}
+				aria-describedby="{id}-name-problem"
+			/>
+			<span id="{id}-name-problem" class="error-text" role="status">{nameProblem}</span>
+		</div>
+	{/if}
 	{#each parameters as parameter, i (i)}
 		<div class="field">
 			<label for="{id}-{i}"><code>{shortType(parameter.genericType)} {parameter.name}</code></label>
 			{#if parameter.type === 'boolean'}
-				<select id="{id}-{i}" class="input" bind:value={texts[i]} aria-invalid={!!problems[i]} aria-describedby="{id}-{i}-problem">
+				<!-- svelte-ignore a11y_autofocus (a dialog the user opened to type here) -->
+				<select id="{id}-{i}" class="input" autofocus={i === 0} bind:value={texts[i]} aria-invalid={!!problems[i]} aria-describedby="{id}-{i}-problem">
 					<option value=""></option>
 					<option>true</option>
 					<option>false</option>

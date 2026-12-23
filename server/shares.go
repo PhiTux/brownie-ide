@@ -60,8 +60,8 @@ type person struct {
 	Teacher bool   `json:"teacher"`
 }
 
-// ownerOf returns whose project that is. Templates and solutions belong to a
-// task and are not shared.
+// ownerOf returns whose project that is. Solutions belong to another project
+// and are not shared.
 func (s *Server) ownerOf(project string) (owner, kind string, err error) {
 	err = s.db.QueryRow(`SELECT owner_id, kind FROM projects WHERE id = ? AND kind IN ('private', 'copy')`, project).Scan(&owner, &kind)
 	return

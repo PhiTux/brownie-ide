@@ -1,8 +1,9 @@
 import { ApiError, explain } from './account/api';
-import { analyse, arrows, binaryName, className, codeOnly, type SourceInfo } from './java/source';
-import { formatValue, isObject, shortType, type JavaValue } from './java/values';
+import { analyse, arrows, binaryName, className, codeOnly, isClassName, type SourceInfo } from './java/source';
+import { formatValue, isObject, shortType, type JavaValue, writeArgument } from './java/values';
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
+import type { Imported } from './project/bluej';
 import type { Project } from './project/project';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
 import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
@@ -48,7 +49,11 @@ export interface WorkspaceOptions {
 	/** Whether the project may have test classes. */
 	mayTest?: boolean;
 	assigned?: AssignedTests;
+	/** After each time the user has compiled, also with mistakes. */
+	oncompiled?: () => void;
 }
+
+const isLibrary = (path: string) => path.toLowerCase().endsWith('.jar');
 
 const MAX_ENTRIES = 1000;
 const MAX_TEXT = 200_000;
@@ -58,6 +63,8 @@ export class Workspace {
 	/** What the diagram and the tabs show. */
 	sources = $state.raw<Map<string, SourceInfo>>(new Map());
 	textFiles = $state.raw<string[]>([]);
+	/** Pictures, JARs and the like. */
+	binaryFiles = $state.raw<string[]>([]);
 	positions = $state.raw<Map<string, { x: number; y: number }>>(new Map());
 	arrows = $derived(arrows(this.sources));
 	active = $state<string | null>(null);
@@ -70,6 +77,8 @@ export class Workspace {
 	diagnostics = $state.raw<Diagnostic[]>([]);
 	compiling = $state(false);
 	running = $state(false);
+	/** How many have ended; objects may have changed since. */
+	calls = $state(0);
 	windows = $state.raw<WindowInfo[]>([]);
 	bench = $state.raw<BenchObject[]>([]);
 	output = $state.raw<OutputEntry[]>([]);
@@ -80,6 +89,8 @@ export class Workspace {
 	readonly tests = $derived.by(() => this.options.assigned?.tests ?? this.#own.tests);
 	readonly testResults = $derived.by(() => this.options.assigned?.results ?? this.#own.results);
 	readonly hasTests = $derived.by(() => !!this.options.assigned?.tests.length || (!!this.options.mayTest && [...this.sources.values()].some((info) => info.isTest)));
+
+	readonly hasMain = $derived([...this.sources.values()].some((info) => info.hasMain));
 
 	readonly ready = $derived(this.runtime.state === 'ready');
 	readonly canStop = $derived(this.running || this.windows.some((w) => w.visible));
@@ -122,6 +133,7 @@ export class Workspace {
 		for (const [path, text] of project.sources()) infos.set(path, analyse(text));
 		this.sources = infos;
 		this.textFiles = [...project.texts().keys()].filter((path) => !path.endsWith('.java'));
+		this.binaryFiles = [...project.binaries().keys()];
 		if (this.active && !project.files.has(this.active)) this.active = [...infos.keys()][0] ?? this.textFiles[0] ?? null;
 		this.#refreshPositions();
 		this.#refreshStale();
@@ -153,6 +165,53 @@ export class Workspace {
 	goTo(place: Place) {
 		this.active = place.path;
 		this.jump = { ...place };
+	}
+
+	/** Adds another project to this one, also for the running JVM. */
+	async add(imported: Imported, replace: boolean) {
+		const added = this.project.merge(imported, replace);
+		this.#print('info', m.import_added({ count: added.filter((path) => path.endsWith('.java')).length }));
+		const first = added.find((path) => path.endsWith('.java'));
+		if (first) this.active = first;
+		const session = this.#session;
+		// Without one, the JVM is yet to start and gets everything then.
+		if (!session) return;
+		try {
+			for (const path of added) if (!path.endsWith('.java') && !isLibrary(path)) await session.writeFile(path, imported.texts.get(path) ?? imported.binaries.get(path)!);
+			const libraries = added.filter(isLibrary);
+			if (!libraries.length) return;
+			if (this.running) await this.stop();
+			for (const path of libraries) this.#libraries[path.slice(path.lastIndexOf('/') + 1)] = imported.binaries.get(path)!;
+			await session.setLibraries({ ...this.#libraries, ...(this.#hasJUnit ? await loadJUnit() : {}) });
+			this.#classes.clear();
+		} catch (error) {
+			this.#report(error as SessionError);
+		}
+	}
+
+	/** Removes a file that is no class, also for the running JVM. */
+	async removeFile(path: string) {
+		this.project.remove(path);
+		const session = this.#session;
+		if (!session) return;
+		try {
+			if (!isLibrary(path)) return await session.deleteFile(path);
+			if (this.running) await this.stop();
+			this.#libraries = {};
+			for (const [other, data] of this.project.binaries()) if (isLibrary(other)) this.#libraries[other.slice(other.lastIndexOf('/') + 1)] = data;
+			await session.setLibraries({ ...this.#libraries, ...(this.#hasJUnit ? await loadJUnit() : {}) });
+			// The classes may have needed it.
+			this.#classes.clear();
+			this.#compiled = new Map();
+			this.#refreshStale();
+		} catch (error) {
+			this.#report(error as SessionError);
+		}
+	}
+
+	/** For what is not of the program itself. */
+	note(kind: 'info' | 'error', text: string) {
+		this.#print(kind, text);
 	}
 
 	// ---- the JVM ----
@@ -270,6 +329,7 @@ export class Workspace {
 			return false;
 		} finally {
 			this.compiling = false;
+			if (!quiet && !this.#closed) this.options.oncompiled?.();
 		}
 	}
 
@@ -388,13 +448,13 @@ export class Workspace {
 		});
 	}
 
-	/** args: as the user wrote them, for the output; values: for Java. */
-	async call(call: Call, args: string[], values: unknown[]) {
-		const written = args.map((arg, i) => (call.member.parameters[i].type === 'java.lang.String' && typeof values[i] === 'string' ? formatValue({ type: 'java.lang.String', value: values[i] as string }) : arg.trim())).join(', ');
+	/** args: as the user wrote them, for the output, which shows valid Java; values: for Java; name: for a new object. */
+	async call(call: Call, args: string[], values: unknown[], name = '') {
+		const written = args.map((arg, i) => writeArgument(arg, call.member.parameters[i].type, values[i])).join(', ');
 		if (call.kind === 'new') {
 			const type = shortType(call.className);
-			const name = this.freeName(type);
-			this.#print('call', `${name} = new ${type}(${written})`);
+			name ||= this.freeName(type);
+			this.#print('call', `${type} ${name} = new ${type}(${written});`);
 			await this.#guard(async (session) => {
 				const object = await session.construct(call.className, values, { signature: call.member.signature });
 				this.addToBench(object as { type: string; id: number }, name);
@@ -402,7 +462,7 @@ export class Workspace {
 		} else {
 			const { target, member } = call;
 			const on = typeof target === 'string' ? shortType(target) : target.name;
-			this.#print('call', `${on}.${member.name}(${written})`);
+			this.#print('call', `${on}.${member.name}(${written});`);
 			await this.#guard(async (session) => {
 				const value = await session.invoke(typeof target === 'string' ? target : { id: target.id }, member.signature, values);
 				if (value.type !== 'void') this.#printValue(value);
@@ -428,6 +488,7 @@ export class Workspace {
 			this.#report(error as SessionError);
 		} finally {
 			this.running = false;
+			this.calls++;
 			resolve();
 			this.#flush();
 		}
@@ -511,6 +572,12 @@ export class Workspace {
 
 	// ---- the object bench ----
 
+	/** Why an object can't have a name, or null. */
+	objectNameProblem(name: string): 'invalid' | 'taken' | null {
+		if (!isClassName(name)) return 'invalid';
+		return this.bench.some((object) => object.name === name) ? 'taken' : null;
+	}
+
 	freeName(type: string): string {
 		const simple = type.replace(/<.*/, '').replaceAll('[]', 'Array').split('.').at(-1)!;
 		const base = simple[0].toLowerCase() + simple.slice(1);
@@ -520,8 +587,11 @@ export class Workspace {
 	}
 
 	addToBench(object: { type: string; id: number }, name = this.freeName(shortType(object.type))) {
-		const base = name.replace(/\d+$/, '');
-		this.#counters.set(base, Number(name.slice(base.length)) || 0);
+		// Names the user has chosen don't count.
+		if (name === this.freeName(shortType(object.type))) {
+			const base = name.replace(/\d+$/, '');
+			this.#counters.set(base, Number(name.slice(base.length)) || 0);
+		}
 		this.bench = [...this.bench, { name, type: object.type, id: object.id }];
 	}
 

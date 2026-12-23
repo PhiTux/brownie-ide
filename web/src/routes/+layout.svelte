@@ -10,7 +10,7 @@
 	document.documentElement.lang = getLocale();
 	void account.refresh();
 	// Pages for people with an account, and what comes instead without one.
-	const needsLogin = $derived(!account.user && /^\/(s|users|password|courses|tasks)(\/|$)/.test(page.route.id ?? ''));
+	const needsLogin = $derived(!account.user && /^\/(s|users|password|courses|tasks|projects)(\/|$)/.test(page.route.id ?? ''));
 	// Not when the same user is only loaded again.
 	const who = $derived(account.user && !account.user.temporary ? account.user.id : null);
 	$effect(() => {

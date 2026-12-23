@@ -1,57 +1,117 @@
 <script lang="ts">
 	import { asset } from '$app/paths';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, type ComponentProps } from 'svelte';
 	import { className, template, type Kind } from '../java/source';
 	import { m } from '../paraglide/messages';
+	import type { Imported, Position } from '../project/bluej';
+	import { explainImportError, importNotes, readChosen, type Chosen } from '../project/import';
 	import { fileName, type Project } from '../project/project';
 	import { account } from '../account/user.svelte';
 	import type { CopyTask } from '../account/task.svelte';
+	import { listProjects, type ServerEntry } from '../account/projects';
 	import type { Connection } from '../account/connection.svelte';
+	import { goto } from '$app/navigation';
+	import { api, ApiError, explain } from '../account/api';
 	import { Workspace, type BenchObject, type Call } from '../workspace.svelte';
 	import Bench from './Bench.svelte';
 	import CallDialog from './CallDialog.svelte';
 	import ClassDialog from './ClassDialog.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import Diagram from './Diagram.svelte';
+	import DropArea from './DropArea.svelte';
 	import Editor from './Editor.svelte';
 	import History from './History.svelte';
 	import Inspector from './Inspector.svelte';
 	import InviteDialog from './InviteDialog.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
+	import ProjectFiles from './ProjectFiles.svelte';
 	import NameDialog from './NameDialog.svelte';
+	import SolutionDialog from './SolutionDialog.svelte';
+	import SolutionView from './SolutionView.svelte';
+	import ReplaceDialog from './ReplaceDialog.svelte';
 	import Output from './Output.svelte';
 	import SharingBar from './SharingBar.svelte';
+	import SettingsButton from './SettingsButton.svelte';
+	import Splitter, { storedShare } from './Splitter.svelte';
 	import TaskPanel from './TaskPanel.svelte';
-	import { theme } from './theme.svelte';
+	import TeachPanel from './TeachPanel.svelte';
 
 	/** connection: for a project on the server; task: if it is a copy of one. */
 	let { project, connection, task }: { project: Project; connection?: Connection; task?: CopyTask } = $props();
 	// svelte-ignore state_referenced_locally
 	const workspace = new Workspace(project, {
 		// Students see the tests of a task, but never write any.
-		mayTest: account.isTeacher && (!connection || connection.info.kind === 'solution' || (connection.info.kind === 'private' && connection.info.mine)),
-		assigned: task
+		mayTest: account.isTeacher && (!connection || (!!connection.info.task && connection.info.kind !== 'copy')),
+		assigned: task,
+		// Without a connection, the server makes a version later.
+		oncompiled: () => void saveVersion('compiled').catch(console.warn)
 	});
 	const canRename = $derived(!connection || (connection.info.kind === 'private' && connection.info.mine));
 	const mine = $derived(!connection || connection.info.mine);
 	/** In a software project, all who work on it test it. */
 	const team = $derived(!!task?.info.team);
 	const mayRunTests = $derived(mine || (team && !account.isTeacher));
-	const back = $derived(connection?.info.task && connection.info.kind !== 'copy' ? `#/tasks/${connection.info.task}` : '#/');
+	/** The task that a teacher prepares here: in the project itself or in its solution. */
+	const teaches = $derived(account.isTeacher && connection && connection.info.kind !== 'copy' ? connection.info.task : null);
+	const isSolution = $derived(connection?.info.kind === 'solution');
+	const back = $derived.by(() => {
+		if (!connection) return '#/';
+		const { kind, task, mine } = connection.info;
+		if (account.isTeacher) return task && (kind === 'copy' || !mine) ? `#/tasks/${task}` : '#/';
+		return kind === 'copy' ? '#/' : '#/projects';
+	});
 	// svelte-ignore state_referenced_locally
 	let left = $state<'task' | 'diagram'>(task ? 'task' : 'diagram');
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'new-class' } | { kind: 'rename-class' | 'delete-class'; path: string } | { kind: 'call'; call: Call } | { kind: 'inspect'; object: BenchObject } | { kind: 'rename-project' | 'history' | 'invite' } | null
+		{ kind: 'new-class'; near?: Position } | { kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-class' | 'delete-class' | 'delete-file'; path: string } | { kind: 'call'; call: Call } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null
 	>(null);
 	const close = () => (dialog = null);
 	let editor: Editor;
+	let diagram = $state<Diagram>();
+	/** Which class is to inherit, while an arrow for that is drawn. */
+	let linking = $state.raw<ComponentProps<typeof Diagram>['linking']>(null);
+
+	/** How much of the width the left part has, and of the height the code. */
+	let leftShare = $state(storedShare('left'));
+	let codeShare = $state(storedShare('code'));
+
+	/** The windows with the fields of objects. They close with their objects. */
+	let inspected = $state.raw<{ object: BenchObject; anchor: HTMLElement; level: number }[]>([]);
+	const inspectors = $derived(inspected.filter(({ object }) => workspace.bench.includes(object)));
+	let level = 0;
+	function inspect(object: BenchObject, anchor: HTMLElement) {
+		if (inspectors.some((i) => i.object === object)) toFront(object);
+		else inspected = [...inspectors, { object, anchor, level: ++level }];
+	}
+	function toFront(object: BenchObject) {
+		if (inspected.some((i) => i.object === object && i.level < level)) {
+			level++;
+			inspected = inspected.map((i) => (i.object === object ? { ...i, level } : i));
+		}
+	}
+
+	/** Not for calls that are over at once, or the button would flicker. */
+	let stoppable = $state(false);
+	$effect(() => {
+		if (!workspace.canStop) return void (stoppable = false);
+		const timer = setTimeout(() => (stoppable = true), 200);
+		return () => clearTimeout(timer);
+	});
 
 	function onkeydown(e: KeyboardEvent) {
-		if (!(e.ctrlKey || e.metaKey) || e.altKey || dialog) return;
+		if (e.key === 'Escape') linking = null;
+		if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
 		const key = e.key.toLowerCase();
+		if (key === 's' && !e.shiftKey) {
+			// Never the page itself, as the browser would.
+			e.preventDefault();
+			if (!dialog && !e.repeat) saveVersion('saved').catch((error) => workspace.note('error', explain(error)));
+			return;
+		}
+		if (dialog) return;
 		if (key === 'k' && !e.shiftKey) void workspace.compile();
 		else if (key === 'i' && e.shiftKey) editor.format();
 		else return;
@@ -60,14 +120,85 @@
 	}
 
 	function call(call: Call) {
-		if (call.member.parameters.length) dialog = { kind: 'call', call };
+		// For a new object, at least its name can be chosen.
+		if (call.kind === 'new' || call.member.parameters.length) dialog = { kind: 'call', call };
 		else void workspace.call(call, [], []);
 	}
 
-	function createClass(name: string, kind: Kind | 'test') {
+	function createClass(name: string, kind: Kind | 'test', near?: Position) {
 		const path = `${name}.java`;
-		project.addText(path, template(name, kind));
+		const place = diagram?.freePlace(name, near);
+		project.addText(path, template(name, kind), place);
 		workspace.active = path;
+		// Where it is full, the new class is further off.
+		if (!place) void diagram?.showAll();
+	}
+
+	async function add(imported: Imported, replace: boolean) {
+		const added = workspace.add(imported, replace);
+		void diagram?.showAll();
+		await added;
+	}
+	/** Another project, dropped here, comes into this one. */
+	async function dropped(chosen: Promise<Chosen[]>) {
+		if (dialog) return void chosen.catch(() => {});
+		let files: Chosen[] = [];
+		try {
+			files = await chosen;
+			if (!files.length) return;
+			const { imported, ...left } = await readChosen(files, !!workspace.options.mayTest);
+			if (connection) {
+				// The server takes 48 MB.
+				const size = [...project.texts(), ...project.binaries(), ...imported.texts, ...imported.binaries].reduce((sum, [, content]) => sum + content.length, 0);
+				if (size > 40 * 1024 * 1024) return workspace.note('error', m.error_too_large());
+			}
+			const notes = importNotes(left);
+			if (notes) workspace.note('error', notes);
+			const conflicts = project.conflicts(imported);
+			if (conflicts.length) dialog = { kind: 'replace', files: conflicts, imported };
+			else await add(imported, false);
+		} catch (error) {
+			workspace.note('error', explainImportError(error, files));
+		}
+	}
+
+	let picker: HTMLInputElement;
+
+	/** The server has to have the project before it makes something of it. */
+	async function flushed() {
+		if (!(await connection!.flush())) throw new ApiError('offline');
+	}
+
+	/** Shown for a moment after a version was saved. */
+	let versionSaved = $state(false);
+	let versionTimer: ReturnType<typeof setTimeout>;
+	onDestroy(() => clearTimeout(versionTimer));
+	/** Without an account there is no history, and everything is saved anyway. */
+	async function saveVersion(kind: 'saved' | 'compiled') {
+		if (!connection?.info.mayWrite) return;
+		await flushed();
+		await api('POST', `projects/${connection.id}/versions`, { kind, label: '' });
+		versionSaved = true;
+		clearTimeout(versionTimer);
+		versionTimer = setTimeout(() => (versionSaved = false), 3000);
+	}
+
+	async function viewSolution() {
+		try {
+			dialog = { kind: 'view-solution', texts: await api<Record<string, string>>('GET', `projects/${connection!.id}/solution`) };
+		} catch (error) {
+			workspace.note('error', explain(error));
+		}
+	}
+
+	async function newSolution() {
+		try {
+			// Only the owner has other projects to make it of.
+			const candidates = mine ? (await listProjects()).projects.filter((p) => p.task && p.id !== connection!.id && !p.solution && !p.courses.length) : [];
+			dialog = { kind: 'solution', candidates };
+		} catch (error) {
+			workspace.note('error', explain(error));
+		}
 	}
 
 	async function save() {
@@ -79,26 +210,21 @@
 		setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 	}
 
-	const openMore = (anchor: HTMLElement) => {
-		menu = {
-			label: account.user!.name,
-			anchor,
-			main: [
-				{ text: m.action_zip(), run: () => void save() },
-				{ text: theme.dark ? m.action_light() : m.action_dark(), run: theme.toggle }
-			]
-		};
-	};
-
+	/** Without the project, which can only be open with a login. */
+	async function leaving() {
+		await connection?.flush();
+		await goto('#/');
+	}
 	const status = $derived.by(() => {
 		const { runtime } = workspace;
+		if (versionSaved) return m.project_saved_version();
 		if (runtime.state === 'loading') return m.runtime_loading({ percent: Math.round(runtime.share * 100) });
 		if (runtime.state === 'starting') return m.runtime_starting();
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.runtime_failed() : m.runtime_unsupported();
 		if (workspace.compiling) return m.runtime_compiling();
 		if (workspace.running) return m.runtime_running();
 		if (!connection) return m.project_saved();
-		if (connection.state === 'connecting') return m.project_offline();
+		if (connection.state === 'connecting') return connection.blocked ? m.project_blocked_open() : m.project_offline();
 		return connection.pending ? m.project_saving() : m.project_saved_account();
 	});
 	const tabs = $derived([...workspace.sources.keys(), ...workspace.textFiles]);
@@ -116,14 +242,27 @@
 <svelte:head><title>{workspace.name} – BROWNIE</title></svelte:head>
 <svelte:window {onpagehide} {onpageshow} {onkeydown} {onbeforeunload} />
 
+<DropArea text={m.project_drop()} ondropped={(files) => void dropped(files)} />
+<input
+	type="file"
+	accept=".zip,.jar,.java,.bluej,.txt"
+	multiple
+	hidden
+	bind:this={picker}
+	onchange={() => {
+		void dropped(Promise.resolve([...(picker.files ?? [])].map((file) => ({ path: file.name, file }))));
+		picker.value = '';
+	}}
+/>
 <div class="workspace">
 	<header>
 		<div class="card project">
-			<a href={back} aria-label={back === '#/' ? m.app_overview() : m.task_back()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
+			<a href={back} aria-label={back.startsWith('#/tasks/') ? m.task_back() : m.app_overview()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
 			<div>
 				<h1>
 					{#if canRename}<button type="button" title={m.project_rename()} onclick={() => (dialog = { kind: 'rename-project' })}>{workspace.name}</button>
-					{:else if mine}{workspace.name}{connection?.info.kind === 'solution' ? ` (${m.task_solution()})` : connection?.info.kind === 'template' ? ` (${m.task_template()})` : ''}
+					{:else if isSolution}{connection!.info.name} ({m.task_solution()})
+					{:else if mine}{workspace.name}
 					{:else}{connection!.info.owner}: {workspace.name}{/if}
 				</h1>
 				<span role="status" class={{ failed: workspace.runtime.state === 'failed' }}>{status}</span>
@@ -133,82 +272,128 @@
 		</div>
 		<div class="card bar">
 			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
-			<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
+			{#if workspace.hasMain}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>{/if}
 			{#if workspace.hasTests && mayRunTests}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
-			<button type="button" class="button plain stop" disabled={!workspace.canStop} onclick={() => void workspace.stop()}>{m.action_stop()}</button>
+			{#if stoppable}<button type="button" class="button plain stop" onclick={() => void workspace.stop()}>{m.action_stop()}</button>{/if}
 		</div>
 		<span class="space"></span>
 		<div class="card bar">
+			{#if task?.info.solution}<button type="button" class="button plain" onclick={viewSolution}>{m.task_solution()}</button>{/if}
+			{#if teaches}
+				{#if isSolution}<a class="button plain" href="#/s/{connection!.info.project}">{m.task_template()}</a>
+				{:else if connection!.info.solution}<a class="button plain" href="#/s/{connection!.info.solution}">{m.task_solution()}</a>
+				{:else}<button type="button" class="button plain" onclick={newSolution}>{m.solution_new()}</button>{/if}
+			{/if}
+			{#if !connection || connection.info.mayWrite}<button type="button" class="button plain" title={m.project_import_title()} onclick={() => picker.click()}>{m.project_import()}</button>{/if}
 			{#if !account.user}
-				<button type="button" class="button plain" onclick={theme.toggle}>{theme.dark ? m.action_light() : m.action_dark()}</button>
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
-			{#if connection?.info.mine && ['private', 'copy'].includes(connection.info.kind)}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
+			{#if connection?.info.mine && !isSolution}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
-			{#if account.user}<button type="button" class="button plain person" aria-haspopup="menu" onclick={(e) => openMore(e.currentTarget)}>{account.user.name}</button>{:else if account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
+			{#if !account.user && account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
+			<SettingsButton main={account.user ? [{ text: m.action_zip(), run: () => void save() }] : []} {leaving} />
 		</div>
 	</header>
 	{#if connection}<SharingBar project={connection.id} />{/if}
 	<main>
 		<!-- Where the windows of Java programs go: over everything but the header. -->
 		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
-		<div class="left">
+		<div class={['left', { sized: leftShare !== null }]} style:--share={leftShare}>
 			<div class="card title">
-				{#if task}
+				{#if task || teaches}
 					<nav aria-label={m.task_title()}>
-						<button type="button" aria-current={left === 'task' ? 'true' : undefined} onclick={() => (left = 'task')}>{m.task_title()}</button>
+						<button type="button" aria-current={left === 'task' ? 'true' : undefined} onclick={() => ((left = 'task'), (linking = null))}>{m.task_title()}</button>
 						<button type="button" aria-current={left === 'diagram' ? 'true' : undefined} onclick={() => (left = 'diagram')}>{m.diagram_title()}</button>
 					</nav>
 				{:else}<h2>{m.diagram_title()}</h2>{/if}
-				<button type="button" class="button plain new" onclick={() => (dialog = { kind: 'new-class' })}>{m.class_new()}</button>
+				<span class="actions">
+					<button type="button" class="button plain small new" onclick={() => (dialog = { kind: 'new-class' })}>{m.class_new()}</button>
+					<button
+						type="button"
+						class="button plain small new inherit"
+						aria-label={m.inherit_title()}
+						title={m.inherit_title()}
+						aria-pressed={!!linking}
+						disabled={workspace.sources.size < 2}
+						onclick={(e) => {
+							left = 'diagram';
+							// With the keyboard, there is no place of the mouse.
+							linking = linking ? null : { from: null, mouse: e.detail ? { x: e.clientX, y: e.clientY } : undefined };
+						}}
+					>
+						<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><path d="M1 8H16M16 1.500 28 8 16 14.500Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
+					</button>
+				</span>
 			</div>
 			{#if task && left === 'task'}
 				<TaskPanel {task} />
+			{:else if teaches && left === 'task'}
+				<TeachPanel task={teaches} before={flushed} />
 			{:else}
 				<Diagram
+					bind:this={diagram}
+					bind:linking
+					create={(near) => (dialog = { kind: 'new-class', near })}
 					{workspace}
 					{call}
 					openMenu={(content) => (menu = content)}
 					rename={(path) => (dialog = { kind: 'rename-class', path })}
 					remove={(path) => (dialog = { kind: 'delete-class', path })}
 				/>
+				<ProjectFiles {workspace} remove={!connection || connection.info.mayWrite ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
 			{/if}
-			<Bench {workspace} {call} openMenu={(content) => (menu = content)} inspect={(object) => (dialog = { kind: 'inspect', object })} />
+			<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />
 		</div>
+		<Splitter name="left" label={m.split_left()} upright bind:share={leftShare} min={[280, 380]} />
 		<div class="right">
-			<div class="card code">
+			<div class={['card code', { sized: codeShare !== null }]} style:--share={codeShare}>
 				<div class="files">
 					<nav aria-label={m.editor_files()}>
 					{#each tabs as path (path)}
 						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)}>{path.endsWith('.java') ? className(path) : path}</button>
 					{/each}
 					</nav>
-					<button type="button" class="button plain" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
+					<button type="button" class="button plain small" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
 				</div>
 				<Editor {workspace} awareness={connection?.awareness} bind:this={editor} />
 			</div>
+			<Splitter name="code" label={m.split_code()} bind:share={codeShare} min={[130, 150]} />
 			<Output {workspace} hiddenTests={task?.info.hidden} />
 		</div>
 	</main>
 </div>
 
+<div class="inspectors">
+	{#each inspectors as { object, anchor, level } (object)}
+		<Inspector {workspace} {object} {anchor} {level} onfront={() => toFront(object)} onclose={() => (inspected = inspected.filter((i) => i.object !== object))} />
+	{/each}
+</div>
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new-class'}
-	<ClassDialog tests={workspace.options.mayTest} problemWith={(name) => workspace.nameProblem(name)} ondone={createClass} onclose={close} />
+	{const { near } = $derived(dialog)}
+	<ClassDialog tests={workspace.options.mayTest} problemWith={(name) => workspace.nameProblem(name)} ondone={(name, kind) => createClass(name, kind, near)} onclose={close} />
+{:else if dialog?.kind === 'replace'}
+	{const { files, imported } = $derived(dialog)}
+	<ReplaceDialog {files} ondone={(replace) => void add(imported, replace)} onclose={close} />
 {:else if dialog?.kind === 'rename-class'}
 	{const path = $derived(dialog.path)}
 	<ClassDialog current={className(path)} problemWith={(name) => workspace.nameProblem(name, path)} ondone={(name) => (workspace.active = project.renameClass(path, name))} onclose={close} />
 {:else if dialog?.kind === 'delete-class'}
 	{const path = $derived(dialog.path)}
 	<ConfirmDialog title={m.class_delete()} text={m.class_delete_text({ name: className(path) })} onconfirm={() => project.remove(path)} onclose={close} />
+{:else if dialog?.kind === 'delete-file'}
+	{const path = $derived(dialog.path)}
+	<ConfirmDialog title={m.file_delete()} text={m.file_delete_text({ name: path })} onconfirm={() => void workspace.removeFile(path)} onclose={close} />
 {:else if dialog?.kind === 'call'}
 	<CallDialog {workspace} call={dialog.call} onclose={close} />
-{:else if dialog?.kind === 'inspect'}
-	<Inspector {workspace} object={dialog.object} onclose={close} />
 {:else if dialog?.kind === 'history' && connection}
 	<History {connection} onclose={close} />
 {:else if dialog?.kind === 'invite' && connection}
 	<InviteDialog project={connection.id} {team} onclose={close} />
+{:else if dialog?.kind === 'solution' && teaches}
+	<SolutionDialog task={teaches} name={workspace.name} candidates={dialog.candidates} before={flushed} ondone={(solution) => goto(`#/s/${solution}`)} onclose={close} />
+{:else if dialog?.kind === 'view-solution'}
+	<SolutionView texts={dialog.texts} mine={(path) => project.text(path)?.toString() ?? ''} onclose={close} />
 {:else if dialog?.kind === 'rename-project'}
 	<NameDialog title={m.project_rename()} current={workspace.name} action={m.action_rename()} ondone={(name) => (project.name = name)} onclose={close} />
 {/if}
@@ -301,10 +486,7 @@
 		gap: 6px;
 		padding: 5px;
 	}
-	.person {
-		font-weight: 400;
-	}
-	.stop:not(:disabled) {
+	.stop {
 		color: var(--error);
 	}
 	.space {
@@ -315,7 +497,13 @@
 		display: flex;
 		min-height: 0;
 		flex: 1;
-		gap: 14px;
+	}
+	/* Behind the windows of Java programs. */
+	.inspectors {
+		position: fixed;
+		z-index: 9;
+		inset: 0;
+		pointer-events: none;
 	}
 	.windows {
 		position: absolute;
@@ -329,14 +517,23 @@
 		min-width: 0;
 		min-height: 0;
 		flex-direction: column;
-		gap: 14px;
 	}
 	.left {
 		flex: 1 1 440px;
 		max-width: 640px;
+		gap: 14px;
+	}
+	.left.sized {
+		min-width: 280px;
+		max-width: none;
+		flex: 0 1 calc(var(--share) * 100%);
 	}
 	.right {
 		flex: 2 1 560px;
+	}
+	.left.sized ~ .right {
+		min-width: 380px;
+		flex: 1 1 0;
 	}
 	h1 {
 		max-width: 420px;
@@ -352,11 +549,28 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 1px 6px 1px 24px;
+		min-height: 46px;
+		padding: 0 8px 0 24px;
 	}
 	h2 {
 		font-size: 16px;
 		font-weight: 600;
+	}
+	.actions {
+		display: flex;
+		flex: none;
+		gap: 6px;
+	}
+	.inherit {
+		padding: 0 12px;
+	}
+	.inherit[aria-pressed='true'] {
+		border-color: var(--accent);
+		background: var(--accent);
+		color: var(--on-accent);
+	}
+	.inherit:disabled {
+		color: var(--strong);
 	}
 	.new {
 		color: var(--accent);
@@ -368,11 +582,20 @@
 		flex-direction: column;
 		overflow: hidden;
 	}
+	.code.sized {
+		min-height: 130px;
+		flex: 0 1 calc(var(--share) * 100%);
+	}
+	.code.sized ~ :global(section) {
+		height: auto;
+		min-height: 150px;
+		flex: 1 1 0;
+	}
 	.files {
 		display: flex;
 		flex: none;
-		align-items: flex-start;
-		padding-right: 6px;
+		align-items: center;
+		padding-right: 8px;
 		border-bottom: 1px solid var(--line);
 	}
 	nav {
@@ -413,7 +636,10 @@
 			position: fixed;
 		}
 		.left,
-		.right {
+		.right,
+		.left.sized,
+		.left.sized ~ .right {
+			min-width: 0;
 			max-width: none;
 			flex: none;
 		}
@@ -421,9 +647,14 @@
 			height: 380px;
 			flex: none;
 		}
-		.code {
+		.code,
+		.code.sized {
 			height: 65dvh;
 			min-height: 380px;
+			flex: none;
+		}
+		.code.sized ~ :global(section) {
+			height: 250px;
 			flex: none;
 		}
 	}

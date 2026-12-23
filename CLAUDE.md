@@ -21,6 +21,20 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
+- Jedes Projekt einer Lehrkraft kann Aufgabe werden: Es hat eine Aufgabenstellung und auf Wunsch
+  eine Lösung. Die Lösung ist ein eigenes Projekt, das nirgends einzeln aufgeführt wird und nur
+  über das Projekt erreichbar ist. Auch ein vorhandenes Projekt kann zur Lösung werden.
+- Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
+  gewählte Kurs steht im Konto. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
+- Sprache und Darstellung (hell, dunkel, Gerät) stehen im Menü hinter dem Namen
+  (`ui/SettingsButton.svelte`) und im Konto. NULL heißt: nie gewählt, dann gilt der Browser.
+- Git-Stände entstehen automatisch nach einer Pause, beim Übersetzen, mit Strg+S und beim Benennen
+  (`git.go`, Art steht im Commit). Der aktuelle Stand liegt in der Datenbank.
+- Ohne WebSocket gibt es nur eine Meldung (`Connection.blocked`), noch keinen Ersatzweg.
+- Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
+- Die Ausgabe zeigt von Hand Aufgerufenes als gültiges Java (`writeArgument` in `java/values.ts`).
+- Eine Aufgabe ist in jedem Kurs zuerst ein Entwurf (`task_courses.published`).
+- Auswahl aus langen Listen (Projekte, Personen, Ordner, Kurse) in Dialogen über `ui/Combobox.svelte`.
 - Tests laufen nur im Browser, verschleiert. Testklassen erstellen und sehen nur Lehrkräfte.
   Schüler sehen Testname, bestanden oder nicht, und den Hinweis der Lehrkraft.
 - Ordner: links Baum, in der Mitte alle Projekte des Ordners samt Unterordnern.
@@ -46,7 +60,10 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 
 ## Zu beachten
 
-- Testklassen liegen im Projekt der Musterlösung, nie in der Vorlage. Schüler bekommen sie nur
+- Jedes private Projekt einer Lehrkraft hat eine Zeile in `tasks` (`missingTasks` in `db.go`),
+  `template_id` ist das Projekt selbst, sein Name der Titel. `inUse` sagt, ob es Aufgabe ist.
+- Testklassen gehören in die Lösung, ohne Lösung ins Projekt. Aus der Vorlage lässt der Server sie
+  beim Veröffentlichen weg. Schüler bekommen sie nur
   übersetzt und verschlüsselt (`tests.go`), Ergebnisse gelten für einen Stand des Quelltexts (Hash).
 
 - Auf GitHub Pages gibt es keinen Server: `__ACCOUNTS__` in `vite.config.ts` schaltet Konten dort ab.
@@ -75,11 +92,18 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [ ] Formatieren mit Strg+Umschalt+I (`java/format.ts`, arbeitet auf Tokens und ändert nur
   Leerraum), Übersetzen mit Strg+K, Klassenmenü per Rechtsklick (Tablet: lange drücken). Tests
   bestanden, vom Projektinhaber noch nicht geprüft.
+- [ ] Bedienung der IDE: Größen ziehen, „Inspizieren“ als offenes Fenster (`ui/Inspector.svelte`),
+  Projekte hineinziehen (`Project.merge`), Vererbungspfeil (`java/inherit.ts`), neue Klassen an
+  freier Stelle im Sichtbereich (`project/place.ts`). Tests bestanden, vom Projektinhaber noch
+  nicht geprüft.
 - [ ] Fehler schon beim Tippen anzeigen
 - [ ] Etappe 4: Anmeldung, Konten verwalten, Projekte auf dem Server, Ordner, Verlauf mit
   Vergleich und Wiederherstellen. Tests bestanden (Go und Browser), vom Projektinhaber noch
   nicht geprüft.
 - [ ] Etappe 5: Kurse, Aufgaben, Tests und Nachprüfen. Tests bestanden (Go und Browser), vom
+  Projektinhaber noch nicht geprüft.
+- [ ] Projekte und Aufgaben zusammengelegt (Lösung am Projekt, Aufgaben pro Kurs mit Ordnern,
+  `ui/CourseTasks.svelte`, `ui/TeachPanel.svelte`). Tests bestanden (Go und Browser), vom
   Projektinhaber noch nicht geprüft.
 - [ ] Etappe 6: Einladen, Anfragen, gemeinsames Bearbeiten mit fremden Schreibmarken. Tests
   bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur

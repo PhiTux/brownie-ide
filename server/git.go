@@ -29,7 +29,7 @@ const branch = plumbing.ReferenceName("refs/heads/main")
 type version struct {
 	ID      string   `json:"id"`
 	Time    int64    `json:"time"`
-	Kind    string   `json:"kind"` // auto, named, due, restored
+	Kind    string   `json:"kind"` // auto, saved, compiled, named, due, restored
 	Label   string   `json:"label"`
 	Authors []string `json:"authors"`
 }
@@ -179,14 +179,14 @@ func (s *Server) commit(project, kind, label string) error {
 	} else if !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return err
 	}
-	if !same || kind != "auto" {
+	if !same || (kind != "auto" && kind != "saved" && kind != "compiled") {
 		if len(authors) == 0 {
 			authors = []string{owner}
 		}
 		label = strings.Join(strings.Fields(label), " ")
 		subject := label
 		if subject == "" {
-			subject = map[string]string{"auto": "Automatisch gesichert", "due": "Ende der Bearbeitungszeit", "restored": "Früherer Stand"}[kind]
+			subject = map[string]string{"auto": "Automatisch gesichert", "saved": "Gespeichert", "compiled": "Übersetzt", "due": "Ende der Bearbeitungszeit", "restored": "Früherer Stand"}[kind]
 		}
 		message := subject + "\n\n" + kindTrailer + kind + "\n"
 		for _, author := range authors {
@@ -351,7 +351,7 @@ func (s *Server) historyRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		if len(in.Label) > 400 || (in.Kind != "auto" && in.Kind != "named" && in.Kind != "restored") || (in.Kind == "named" && strings.TrimSpace(in.Label) == "") {
+		if len(in.Label) > 400 || !slices.Contains([]string{"auto", "saved", "compiled", "named", "restored"}, in.Kind) || (in.Kind == "named" && strings.TrimSpace(in.Label) == "") {
 			return nil, refuse(http.StatusBadRequest, "name-invalid")
 		}
 		return ok, s.commit(c.PathValue("id"), in.Kind, in.Label)

@@ -209,7 +209,70 @@ CREATE VIEW copy_mates AS
 	JOIN course_members own ON own.course_id = tc.course_id AND own.user_id = c.user_id
 	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id <> c.user_id
 	JOIN users u ON u.id = cm.user_id AND u.role = 'student' AND NOT u.disabled;
+`, `
+-- Every project of a teacher can become a task, so each has a row in tasks.
+-- template_id is that project, whose name is the title. The solution is a
+-- project of its own, which is only listed with the one it belongs to.
+ALTER TABLE tasks DROP COLUMN title;
+ALTER TABLE tasks RENAME COLUMN solution_id TO old_solution;
+ALTER TABLE tasks ADD COLUMN solution_id TEXT REFERENCES projects(id);
+UPDATE tasks SET solution_id = old_solution;
+ALTER TABLE tasks DROP COLUMN old_solution;
+CREATE UNIQUE INDEX tasks_template ON tasks(template_id);
+CREATE UNIQUE INDEX tasks_solution ON tasks(solution_id);
+UPDATE projects SET kind = 'private' WHERE kind = 'template';
+` + missingTasks + `;
+-- Folders for the tasks of a course, the same for all who are in it.
+CREATE TABLE course_folders (
+	id TEXT PRIMARY KEY,
+	course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+	parent_id TEXT REFERENCES course_folders(id),
+	name TEXT NOT NULL
+);
+CREATE INDEX course_folders_course ON course_folders(course_id);
+ALTER TABLE task_courses ADD COLUMN folder_id TEXT REFERENCES course_folders(id) ON DELETE SET NULL;
+-- show_solution used to wait for the due time. Now it counts at once.
+UPDATE task_courses SET show_solution = 0 WHERE due IS NULL OR due > unixepoch() * 1000;
+-- Which course the user has looked at last.
+ALTER TABLE users ADD COLUMN course_id TEXT REFERENCES courses(id) ON DELETE SET NULL;
+`, `
+-- Each course gets to see a task only when it is published there.
+ALTER TABLE task_courses ADD COLUMN published INTEGER NOT NULL DEFAULT 0;
+UPDATE task_courses SET published = 1 WHERE EXISTS (SELECT 1 FROM task_versions v WHERE v.task_id = task_courses.task_id);
+-- Until then, it doesn't count for the copies that students have from another course.
+DROP VIEW copy_due;
+CREATE VIEW copy_due AS
+	SELECT c.project_id, c.task_id, c.user_id, max(coalesce(tc.due, 9000000000000000)) AS due
+	FROM copies c
+	JOIN task_courses tc ON tc.task_id = c.task_id AND tc.published
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id
+	GROUP BY c.project_id;
+DROP VIEW copy_teachers;
+CREATE VIEW copy_teachers AS
+	SELECT DISTINCT c.project_id, ct.user_id
+	FROM copies c
+	JOIN task_courses tc ON tc.task_id = c.task_id AND tc.published
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id
+	JOIN course_teachers ct ON ct.course_id = tc.course_id;
+DROP VIEW copy_mates;
+CREATE VIEW copy_mates AS
+	SELECT DISTINCT c.project_id, u.id AS user_id, u.name
+	FROM copies c
+	JOIN tasks t ON t.id = c.task_id AND t.team
+	JOIN task_courses tc ON tc.task_id = t.id AND tc.published
+	JOIN course_members own ON own.course_id = tc.course_id AND own.user_id = c.user_id
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id <> c.user_id
+	JOIN users u ON u.id = cm.user_id AND u.role = 'student' AND NOT u.disabled;
+`, `
+-- What the user has chosen, NULL: nothing yet.
+ALTER TABLE users ADD COLUMN theme TEXT CHECK (theme IN ('light', 'dark', 'system'));
+ALTER TABLE users ADD COLUMN language TEXT CHECK (language IN ('de', 'en'));
 `}
+
+// missingTasks makes the rows in tasks for projects of teachers without one.
+const missingTasks = `INSERT INTO tasks (id, owner_id, text, template_id, created)
+	SELECT lower(hex(randomblob(13))), p.owner_id, '', p.id, p.created FROM projects p JOIN users u ON u.id = p.owner_id
+	WHERE u.role = 'teacher' AND p.kind = 'private' AND NOT EXISTS (SELECT 1 FROM tasks WHERE template_id = p.id)`
 
 func openDB(dir string) (*sql.DB, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {

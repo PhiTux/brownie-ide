@@ -9,10 +9,13 @@ import { account } from './user.svelte';
 
 export interface ProjectInfo {
 	id: string;
-	kind: 'private' | 'template' | 'solution' | 'copy';
+	kind: 'private' | 'solution' | 'copy';
 	name: string;
-	/** Of a template, a solution or a copy. */
+	/** Of a copy, or of what the user teaches with. */
 	task: string | null;
+	/** The project that this is the solution of. */
+	project: string | null;
+	solution: string | null;
 	/** The name of the owner. */
 	owner: string;
 	mine: boolean;
@@ -39,12 +42,14 @@ export class Connection {
 	info = $state.raw<ProjectInfo>()!;
 	/** closed: the server does not let us in any more. */
 	state = $state<'connecting' | 'connected' | 'closed'>('connecting');
+	/** The server answers, but the network lets no WebSocket through. */
+	blocked = $state(false);
 	/** Whether there are changes that the server may not have. */
 	pending = $state(false);
 
 	#provider: WebsocketProvider;
 	#waiting: ((answered: boolean) => void)[] = [];
-	#timers: { save?: ReturnType<typeof setTimeout>; summary?: ReturnType<typeof setTimeout> } = {};
+	#timers: { save?: ReturnType<typeof setTimeout>; summary?: ReturnType<typeof setTimeout>; watch?: ReturnType<typeof setTimeout> } = {};
 	#synced = Promise.withResolvers<void>();
 
 	private constructor(readonly id: string) {
@@ -61,6 +66,9 @@ export class Connection {
 		provider.on('sync', (synced) => {
 			if (!synced) return;
 			this.state = 'connected';
+			this.blocked = false;
+			clearTimeout(this.#timers.watch);
+			this.#timers.watch = undefined;
 			this.#synced.resolve();
 			// What was written meanwhile has been sent along.
 			if (this.pending) void this.flush();
@@ -70,22 +78,46 @@ export class Connection {
 			if (this.state === 'closed') return;
 			this.state = 'connecting';
 			void this.#ask();
+			this.#watch();
 		});
 		provider.on('closed', () => this.#end());
 		this.project.doc.on('update', this.#onUpdate);
 	}
 
-	static async open(id: string): Promise<Connection> {
+	/** early: gets the connection before it is there. */
+	static async open(id: string, early: (connection: Connection) => void): Promise<Connection> {
 		const connection = new Connection(id);
+		early(connection);
 		connection.info = await api<ProjectInfo>('GET', `projects/${id}`);
+		if (connection.state === 'closed') throw new ApiError('not-found');
 		connection.awareness.setLocalStateField('user', introduce(account.user?.name ?? ''));
 		connection.#provider.connect();
+		connection.#watch();
 		await connection.#synced.promise;
 		return connection;
 	}
 
 	get awareness(): Awareness {
 		return this.#provider.awareness;
+	}
+
+	/** Finds out why there is no connection. While the server only starts again, it takes less than two rounds. */
+	#watch(answers = 0) {
+		if (answers === 0 && this.#timers.watch) return;
+		this.#timers.watch = setTimeout(async () => {
+			if (this.#provider.wsconnected) answers = 0;
+			else {
+				const reached = await api('GET', `projects/${this.id}`).then(
+					() => true,
+					() => false
+				);
+				answers = reached ? answers + 1 : 0;
+			}
+			if (this.state === 'closed' || this.#provider.synced) return;
+			this.blocked = answers >= 2;
+			this.#timers.watch = undefined;
+			this.#watch(answers);
+		}, 6000);
 	}
 
 	/** Whether we may still open it. A refused connection does not say why. */
@@ -100,6 +132,7 @@ export class Connection {
 	#end(reason: unknown = new ApiError('not-found')) {
 		this.state = 'closed';
 		this.pending = false;
+		clearTimeout(this.#timers.watch);
 		this.#provider.disconnect();
 		this.#synced.promise.catch(() => {});
 		this.#synced.reject(reason);
@@ -146,6 +179,7 @@ export class Connection {
 		this.#saveSummary();
 		if (this.pending) await Promise.race([this.flush(), new Promise((resolve) => setTimeout(resolve, 2000))]);
 		clearTimeout(this.#timers.save);
+		clearTimeout(this.#timers.watch);
 		this.project.doc.off('update', this.#onUpdate);
 		this.state = 'closed';
 		this.#provider.destroy();

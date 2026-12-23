@@ -38,7 +38,8 @@ func (s *Server) accessTo(project string, user *User) (access, error) {
 		return mayNothing, err
 	}
 	switch kind {
-	case "template", "solution":
+	case "private", "solution":
+		// Tasks belong to all teachers of their courses.
 		may, err = has(s.db, `SELECT 1 FROM tasks t JOIN task_teachers tt ON tt.task_id = t.id WHERE ? IN (t.template_id, t.solution_id) AND tt.user_id = ?`, project, user.ID)
 	case "copy":
 		// Once the time to work on it is over.
@@ -76,6 +77,10 @@ type projectEntry struct {
 	Changed int64           `json:"changed"`
 	Folder  *string         `json:"folder"`
 	Summary json.RawMessage `json:"summary"`
+	// For teachers: whose task it is, and what there is of it.
+	Task     *string  `json:"task"`
+	Solution *string  `json:"solution"`
+	Courses  []string `json:"courses"`
 }
 
 type folder struct {
@@ -146,12 +151,18 @@ func (s *Server) projectRoutes() {
 			return nil, err
 		}
 		projects, err := list(s.db, func(row *sql.Rows, p *projectEntry) error {
-			var summary string
-			err := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Changed, &p.Folder, &summary)
+			var summary, courses string
+			err := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Changed, &p.Folder, &summary, &p.Task, &p.Solution, &courses)
 			p.Summary = json.RawMessage(summary)
-			return err
-		}, `SELECT p.id, p.kind, p.name, p.changed, l.folder_id, p.summary FROM projects p LEFT JOIN placements l ON l.project_id = p.id AND l.user_id = p.owner_id
-			WHERE p.owner_id = ? AND p.kind IN ('private', 'copy') ORDER BY p.changed DESC`, c.user.ID)
+			return errors.Join(err, json.Unmarshal([]byte(courses), &p.Courses))
+		}, `SELECT p.id, p.kind, p.name, p.changed, l.folder_id, p.summary, t.id, t.solution_id,
+				(SELECT json_group_array(name) FROM (SELECT c.name FROM task_courses tc JOIN courses c ON c.id = tc.course_id WHERE tc.task_id = t.id AND NOT c.archived ORDER BY c.name COLLATE NOCASE))
+			FROM projects p LEFT JOIN placements l ON l.project_id = p.id AND l.user_id = p.owner_id LEFT JOIN tasks t ON t.template_id = p.id
+			WHERE p.owner_id = ?1 AND (p.kind = 'private' OR p.kind = 'copy' AND NOT EXISTS (
+				-- Copies are with the tasks of a course, as long as there is one.
+				SELECT 1 FROM copies cp JOIN task_courses tc ON tc.task_id = cp.task_id AND tc.published JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
+				JOIN courses c ON c.id = tc.course_id AND NOT c.archived WHERE cp.project_id = p.id))
+			ORDER BY p.changed DESC`, c.user.ID)
 		return fields{"folders": folders, "projects": projects}, err
 	})
 
@@ -187,6 +198,9 @@ func (s *Server) projectRoutes() {
 		id := newID()
 		err = s.inTx(func(tx *sql.Tx) error {
 			if err := s.insertProject(tx, id, c.user.ID, "private", name, doc.EncodeStateAsUpdate(), in.Summary); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(missingTasks+` AND p.id = ?`, id); err != nil {
 				return err
 			}
 			return place(tx, c.user.ID, id, in.Folder)
@@ -273,8 +287,40 @@ func (s *Server) projectRoutes() {
 		if kind != "private" {
 			return nil, errDenied
 		}
-		return ok, s.removeProject(id)
+		return ok, s.removeTask(id)
 	})
+}
+
+// removeTask deletes a project with its solution. What students have made of
+// it stays theirs, as a project of their own.
+func (s *Server) removeTask(project string) error {
+	var solution *string
+	err := s.inTx(func(tx *sql.Tx) error {
+		if err := tx.QueryRow(`SELECT solution_id FROM tasks WHERE template_id = ?`, project).Scan(&solution); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		const copies = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.template_id = ?1)`
+		for _, query := range []string{
+			`UPDATE projects SET kind = 'private' WHERE id IN ` + copies,
+			`DELETE FROM results WHERE project_id IN ` + copies,
+			`DELETE FROM copies WHERE project_id IN ` + copies,
+			`DELETE FROM tasks WHERE template_id = ?1`,
+			// A former project of its own has a row as well.
+			`DELETE FROM tasks WHERE template_id = ?2`,
+		} {
+			if _, err := tx.Exec(query, project, solution); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if solution != nil {
+		err = s.removeProject(*solution)
+	}
+	return errors.Join(err, s.removeProject(project))
 }
 
 func (s *Server) renameProject(id, name string) error {
@@ -301,26 +347,48 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		Mine     bool    `json:"mine"`
 		MayWrite bool    `json:"mayWrite"`
 		Task     *string `json:"task"`
+		// Of a solution: the project it belongs to.
+		Project *string `json:"project"`
+		// Of a project, if the user may open it.
+		Solution *string `json:"solution"`
 	}
 	info.ID, info.MayWrite = id, level == mayWrite
 	var ownerID string
-	err = s.db.QueryRow(`SELECT p.kind, p.name, u.name, u.id,
-		CASE p.kind WHEN 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) WHEN 'private' THEN NULL ELSE (SELECT id FROM tasks WHERE p.id IN (template_id, solution_id)) END FROM projects p JOIN users u ON u.id = p.owner_id WHERE p.id = ?`, id).Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Task)
+	// A solution has the name of its project.
+	err = s.db.QueryRow(`SELECT p.kind, coalesce(main.name, p.name), u.name, u.id, main.id,
+			CASE WHEN p.kind = 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) ELSE (SELECT task_id FROM task_teachers WHERE task_id = t.id AND user_id = ?2 AND ?3) END, t.solution_id
+		FROM projects p JOIN users u ON u.id = p.owner_id
+		LEFT JOIN tasks t ON p.kind = 'private' AND t.template_id = p.id OR p.kind = 'solution' AND t.solution_id = p.id
+		LEFT JOIN projects main ON p.kind = 'solution' AND main.id = t.template_id WHERE p.id = ?1`, id, user.ID, user.Role == "teacher").Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Project, &info.Task, &info.Solution)
+	if info.Task == nil || info.Kind != "private" {
+		info.Solution = nil
+	}
 	info.Mine = ownerID == user.ID
 	return info, err
 }
 
 func (s *Server) folderRoutes() {
-	// ownFolder fails unless the user has that folder. "" is none.
-	ownFolder := func(q querier, user string, id *string) error {
+	s.foldersAt("/api/folders", loggedIn, "folders", "user_id", "placements", func(c *call) (string, error) { return c.user.ID, nil }, func(string) error { return nil })
+	s.foldersAt("/api/courses/{id}/folders", teachers, "course_folders", "course_id", "task_courses", s.ownCourse, s.courseChanged)
+}
+
+// foldersAt has the folders in one of the two tables. contents is the table
+// that tells what is in them. owner is whose folders the request is about.
+func (s *Server) foldersAt(path string, allowed who, table, column, contents string, owner func(c *call) (string, error), changed func(owner string) error) {
+	// own fails unless that folder is one of them. nil is none.
+	own := func(q querier, whose string, id *string) error {
 		if id == nil {
 			return nil
 		}
 		var found string
-		return q.QueryRow(`SELECT id FROM folders WHERE id = ? AND user_id = ?`, *id, user).Scan(&found)
+		return q.QueryRow(`SELECT id FROM `+table+` WHERE id = ? AND `+column+` = ?`, *id, whose).Scan(&found)
 	}
 
-	s.handle("POST /api/folders", loggedIn, func(c *call) (any, error) {
+	s.handle("POST "+path, allowed, func(c *call) (any, error) {
+		whose, err := owner(c)
+		if err != nil {
+			return nil, err
+		}
 		var in struct {
 			Name   string
 			Parent *string
@@ -332,17 +400,23 @@ func (s *Server) folderRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		if err := ownFolder(s.db, c.user.ID, in.Parent); err != nil {
+		if err := own(s.db, whose, in.Parent); err != nil {
 			return nil, err
 		}
 		id := newID()
-		_, err = s.db.Exec(`INSERT INTO folders (id, user_id, parent_id, name) VALUES (?, ?, ?, ?)`, id, c.user.ID, in.Parent, name)
-		return fields{"id": id}, err
+		if _, err = s.db.Exec(`INSERT INTO `+table+` (id, `+column+`, parent_id, name) VALUES (?, ?, ?, ?)`, id, whose, in.Parent, name); err != nil {
+			return nil, err
+		}
+		return fields{"id": id}, changed(whose)
 	})
 
 	// Renames a folder and moves it, both or one of them.
-	s.handle("PATCH /api/folders/{id}", loggedIn, func(c *call) (any, error) {
-		id := c.PathValue("id")
+	s.handle("PATCH "+path+"/{folder}", allowed, func(c *call) (any, error) {
+		whose, err := owner(c)
+		if err != nil {
+			return nil, err
+		}
+		id := c.PathValue("folder")
 		var in struct {
 			Name   *string
 			Move   bool
@@ -351,8 +425,8 @@ func (s *Server) folderRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		return ok, s.inTx(func(tx *sql.Tx) error {
-			if err := ownFolder(tx, c.user.ID, &id); err != nil {
+		err = s.inTx(func(tx *sql.Tx) error {
+			if err := own(tx, whose, &id); err != nil {
 				return err
 			}
 			if in.Name != nil {
@@ -360,48 +434,60 @@ func (s *Server) folderRoutes() {
 				if err != nil {
 					return err
 				}
-				if _, err := tx.Exec(`UPDATE folders SET name = ? WHERE id = ?`, name, id); err != nil {
+				if _, err := tx.Exec(`UPDATE `+table+` SET name = ? WHERE id = ?`, name, id); err != nil {
 					return err
 				}
 			}
 			if !in.Move {
 				return nil
 			}
-			if err := ownFolder(tx, c.user.ID, in.Parent); err != nil {
+			if err := own(tx, whose, in.Parent); err != nil {
 				return err
 			}
 			// Not into itself, nor into a folder within it.
 			var inside int
-			if err := tx.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT f.parent_id FROM folders f JOIN up ON f.id = up.id)
+			if err := tx.QueryRow(`WITH RECURSIVE up(id) AS (SELECT ?1 UNION SELECT f.parent_id FROM `+table+` f JOIN up ON f.id = up.id)
 				SELECT count(*) FROM up WHERE id = ?2`, in.Parent, id).Scan(&inside); err != nil {
 				return err
 			}
 			if inside > 0 {
 				return errInvalid
 			}
-			_, err := tx.Exec(`UPDATE folders SET parent_id = ? WHERE id = ?`, in.Parent, id)
+			_, err := tx.Exec(`UPDATE `+table+` SET parent_id = ? WHERE id = ?`, in.Parent, id)
 			return err
 		})
+		if err != nil {
+			return nil, err
+		}
+		return ok, changed(whose)
 	})
 
 	// What is in a deleted folder moves to the one above.
-	s.handle("DELETE /api/folders/{id}", loggedIn, func(c *call) (any, error) {
-		id := c.PathValue("id")
-		return ok, s.inTx(func(tx *sql.Tx) error {
+	s.handle("DELETE "+path+"/{folder}", allowed, func(c *call) (any, error) {
+		whose, err := owner(c)
+		if err != nil {
+			return nil, err
+		}
+		id := c.PathValue("folder")
+		err = s.inTx(func(tx *sql.Tx) error {
 			var parent *string
-			if err := tx.QueryRow(`SELECT parent_id FROM folders WHERE id = ? AND user_id = ?`, id, c.user.ID).Scan(&parent); err != nil {
+			if err := tx.QueryRow(`SELECT parent_id FROM `+table+` WHERE id = ? AND `+column+` = ?`, id, whose).Scan(&parent); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(`UPDATE folders SET parent_id = ? WHERE parent_id = ?`, parent, id); err != nil {
+			if _, err := tx.Exec(`UPDATE `+table+` SET parent_id = ? WHERE parent_id = ?`, parent, id); err != nil {
 				return err
 			}
 			if parent != nil {
-				if _, err := tx.Exec(`UPDATE placements SET folder_id = ? WHERE folder_id = ?`, parent, id); err != nil {
+				if _, err := tx.Exec(`UPDATE `+contents+` SET folder_id = ? WHERE folder_id = ?`, parent, id); err != nil {
 					return err
 				}
 			}
-			_, err := tx.Exec(`DELETE FROM folders WHERE id = ?`, id)
+			_, err := tx.Exec(`DELETE FROM `+table+` WHERE id = ?`, id)
 			return err
 		})
+		if err != nil {
+			return nil, err
+		}
+		return ok, changed(whose)
 	})
 }

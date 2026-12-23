@@ -15,6 +15,9 @@
 	--accent: #1f47d6;
 	--on-accent: #ffffff;
 	--hover: #eef2f0;
+	--button: #eff3f1;
+	--button-hover: #e1e8e4;
+	--button-line: #c3cec8;
 	--selection: #cfdcff;
 	--error: #b3261e;
 	--error-bg: #fde9e6;
@@ -29,7 +32,7 @@
 	--shadow-high: 0 10px 30px rgb(20 14 45 / 0.28);
 	/* The same in both themes. */
 	--class: #ffd166;
-	--class-stale: #f0b93a;
+	--class-stale: #dd9a14;
 	--object: #0e6b5c;
 }
 
@@ -45,6 +48,9 @@
 	--accent: #9db5ff;
 	--on-accent: #0f1513;
 	--hover: #26312d;
+	--button: #25302c;
+	--button-hover: #324039;
+	--button-line: #4a5a53;
 	--selection: #33477e;
 	--error: #ffb1a6;
 	--error-bg: #4a211e;
@@ -106,11 +112,17 @@ select {
 	color: var(--ink);
 	font-weight: 600;
 	text-decoration: none;
+	box-shadow: 0 1px 2px rgb(16 32 28 / 0.1);
 	cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
-	background: var(--hover);
+	background: var(--button-hover);
+}
+
+.button:active:not(:disabled) {
+	box-shadow: none;
+	translate: 0 1px;
 }
 
 .button.primary {
@@ -128,11 +140,34 @@ select {
 	color: var(--error);
 }
 
+/* For what is needed less often: a soft area instead of a strong border. */
+.button.plain:not(:hover, :disabled) {
+	background: var(--button);
+}
+
 .button.plain {
-	border-color: transparent;
+	border-color: var(--button-line);
+}
+
+/* In the title bar of a card. For fingers it is as large as the others. */
+.button.small {
+	position: relative;
+	min-height: 34px;
+	padding: 0 12px;
+	border-radius: 10px;
+	font-size: 15px;
+}
+
+.button.small::after {
+	position: absolute;
+	inset: -6px -3px;
+	content: '';
 }
 
 .button:disabled {
+	border-color: var(--line);
+	background: transparent;
+	box-shadow: none;
 	color: var(--muted);
 	cursor: default;
 }

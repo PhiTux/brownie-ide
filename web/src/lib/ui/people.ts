@@ -24,9 +24,10 @@ const HEADERS: Record<string, 'first' | 'last' | 'name' | 'login'> = {
 };
 
 /**
- * One person per line: "Mira Beispiel", "Beispiel, Mira", or cells with
- * semicolons or tabs in between, "Mira;Beispiel;mira.b". A first line with
- * the names of the columns says what is where.
+ * One person per line, the whole name in one cell: "Mira Beispiel" or
+ * "Beispiel, Mira". A second cell, after a semicolon or tab, is the login:
+ * "Mira Beispiel;mira.b". A file may instead name its columns in the first
+ * line; only then first and last names in two columns are joined.
  */
 export function parsePeople(text: string): Person[] {
 	const lines = text
@@ -45,8 +46,6 @@ export function parsePeople(text: string): Person[] {
 			return { name: turn(get('name')) || `${get('first')} ${get('last')}`, login: get('login') };
 		}
 		const row = cells(line);
-		// Two cells are a first and a last name, unless the first has both.
-		if (row.length >= 2 && !/[\s,]/.test(row[0])) return { name: `${row[0]} ${row[1]}`, login: row[2] ?? '' };
 		return { name: turn(row[0]), login: row[1] ?? '' };
 	});
 	return people.map(({ name, login }) => ({ name: name.replace(/\s+/g, ' ').trim(), login: login.trim() })).filter((person) => person.name);

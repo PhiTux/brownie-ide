@@ -12,6 +12,11 @@ export interface ServerEntry {
 	changed: number;
 	folder: string | null;
 	summary: Partial<Summary>;
+	/** For teachers, whose projects can all become tasks. */
+	task: string | null;
+	solution: string | null;
+	/** The names of those that have it as a task. */
+	courses: string[];
 }
 
 export interface Folder {

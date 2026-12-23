@@ -1,0 +1,438 @@
+<script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { m } from '../paraglide/messages';
+	import { api, explain } from '../account/api';
+	import { listProjects, type Folder, type ServerEntry } from '../account/projects';
+	import { sharing } from '../account/sharing.svelte';
+	import { byName, titleOf, type Course, type CourseTask } from '../account/teaching';
+	import { account } from '../account/user.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
+	import { momentOf } from './dates';
+	import FolderDialog from './FolderDialog.svelte';
+	import FolderTree, { isIn } from './FolderTree.svelte';
+	import Header from './Header.svelte';
+	import FolderIcon from './icons/Folder.svelte';
+	import More from './icons/More.svelte';
+	import Menu, { type MenuContent } from './Menu.svelte';
+	import { movable } from './move';
+	import NameDialog from './NameDialog.svelte';
+	import PickProjectDialog from './PickProjectDialog.svelte';
+	import SolutionView from './SolutionView.svelte';
+	import TakeOver from './TakeOver.svelte';
+	import TaskFlow from './TaskFlow.svelte';
+
+	/** The tasks of one course, for its teachers and its students. */
+	const teaching = account.isTeacher;
+	let courses = $state.raw<Course[] | null>(null);
+	let id = $state('');
+	const course = $derived(courses?.find((c) => c.id === id));
+	let folders = $state.raw<Folder[]>([]);
+	let tasks = $state.raw<CourseTask[] | null>(null);
+	let chosen = $state<string | null>(null);
+	let search = $state('');
+	let problem = $state('');
+	let menu = $state.raw<MenuContent | null>(null);
+	let dialog = $state.raw<
+		{ kind: 'join' } | { kind: 'solution'; texts: Record<string, string> } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'remove'; entry: CourseTask } | null
+	>(null);
+	const close = () => (dialog = null);
+	const now = Date.now();
+
+	async function loadCourses() {
+		try {
+			courses = (await api<Course[]>('GET', 'courses')).filter((c) => !teaching || c.mine);
+			const wanted = new URLSearchParams(page.url.hash.split('?')[1]).get('course');
+			const known = (id: string | null) => !!id && courses!.some((c) => c.id === id);
+			if (!known(id)) show([wanted, account.course].find(known) ?? courses[0]?.id ?? '');
+		} catch (error) {
+			problem = explain(error);
+			await account.refresh(); // logged out meanwhile?
+		}
+	}
+	void loadCourses();
+
+	function show(course: string) {
+		id = course;
+		chosen = null;
+		tasks = null;
+		folders = [];
+		if (!course) return;
+		account.chooseCourse(course);
+		void refresh();
+	}
+
+	async function refresh() {
+		const of = id;
+		if (!of) return;
+		try {
+			const answer = await api<{ folders: Folder[]; tasks: CourseTask[] }>('GET', `courses/${of}/tasks`);
+			if (of !== id) return;
+			folders = answer.folders;
+			tasks = answer.tasks.sort((a, b) => byName(a.title, b.title));
+			if (chosen && !folders.some((folder) => folder.id === chosen)) chosen = null;
+		} catch (error) {
+			if (of === id) problem = explain(error);
+		}
+	}
+	// Something new in the course, or an invitation of somebody else.
+	$effect(() => sharing.listen(refresh));
+
+	const nameOf = (folder: string | null) => folders.find((f) => f.id === folder)?.name;
+	const shown = $derived((tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && t.title.toLowerCase().includes(search.trim().toLowerCase())));
+
+	async function run(what: () => Promise<unknown>) {
+		problem = '';
+		try {
+			await what();
+		} catch (error) {
+			problem = explain(error);
+		}
+		await refresh();
+	}
+	const set = (entry: CourseTask, change: object) => run(() => api('PUT', `tasks/${entry.task}/courses/${id}`, change));
+
+	const join = (code: string) =>
+		run(async () => {
+			const before = courses ?? [];
+			await api('POST', 'join', { code });
+			await loadCourses();
+			const joined = courses?.find((c) => !before.some((had) => had.id === c.id));
+			if (joined) show(joined.id);
+		});
+
+	/** For students: opens their copy, or that of somebody they work with. */
+	async function open(task: string, shared?: string) {
+		problem = '';
+		try {
+			const { project } = await api<{ project: string }>('POST', `tasks/${task}/open${shared ? `?project=${shared}` : ''}`);
+			await goto(`#/s/${project}`);
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
+
+	async function showSolution(task: string) {
+		problem = '';
+		try {
+			dialog = { kind: 'solution', texts: await api<Record<string, string>>('GET', `tasks/${task}/solution`) };
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
+
+	async function pick() {
+		problem = '';
+		try {
+			const { folders, projects } = await listProjects();
+			dialog = { kind: 'pick', folders, projects: projects.filter((p) => p.task && !tasks?.some((t) => t.task === p.task)) };
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
+
+	const openMenu = (entry: CourseTask, anchor: HTMLElement) => {
+		menu = {
+			label: m.task_more({ name: entry.title }),
+			anchor,
+			main: [
+				{ text: m.task_results(), run: () => void goto(`#/tasks/${entry.task}?course=${id}`) },
+				{ text: m.task_open_project(), run: () => void goto(`#/s/${entry.project}`) },
+				...(entry.showSolution
+					? [{ text: m.solution_hide(), run: () => void set(entry, { showSolution: false }) }]
+					: entry.solution
+						? [{ text: m.solution_release(), run: () => (dialog = { kind: 'release', entry }) }]
+						: []),
+				{ text: m.task_edit_time(), run: () => (dialog = { kind: 'time', entry }) },
+				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move', entry }) }] : []),
+				{ text: m.task_unassign(), danger: true, run: () => (dialog = { kind: 'remove', entry }) }
+			]
+		};
+	};
+	const dueText = (due: number | null) => (!due ? m.task_no_due() : due > now ? m.task_until({ time: momentOf(due) }) : m.task_over({ time: momentOf(due) }));
+</script>
+
+<svelte:head><title>{m.nav_tasks()} – BROWNIE</title></svelte:head>
+<Header />
+
+{#snippet card(t: CourseTask)}
+	<li class={{ draft: !t.published }} {@attach teaching && movable(t.task)}>
+		<h3>{#if teaching}<a href="#/tasks/{t.task}?course={id}">{t.title}</a>{:else}{t.title}{/if}</h3>
+		{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
+		{#if t.text}<p class="text">{t.text}</p>{/if}
+		<p class="muted">{dueText(t.due)}</p>
+		{#if teaching}
+			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
+			{#if t.solution || !t.published}
+				<div class="buttons">
+					{#if !t.published}<button type="button" class="button primary" onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
+					{#if t.solution}
+						<div class="solution">
+							<a class="button" href="#/s/{t.solution}">{m.task_solution()}</a>
+							{#if t.showSolution}<span class="released">✓ {m.solution_is_released()}</span>
+							{:else}
+								<span class="muted">
+									{m.solution_is_locked()}
+									{#if t.published}<button type="button" class="link-button" onclick={() => (dialog = { kind: 'release', entry: t })}>{m.solution_release_now()}</button>{/if}
+								</span>
+							{/if}
+						</div>
+					{/if}
+				</div>
+			{/if}
+			<button type="button" class="more" aria-label={m.task_more({ name: t.title })} aria-haspopup="menu" onclick={(e) => openMenu(t, e.currentTarget)}><More /></button>
+		{:else}
+			{#if t.passed !== null && t.tests}
+				<progress max={t.tests} value={t.passed} aria-hidden="true"></progress>
+				<p>{m.tests_passed({ passed: t.passed, all: t.tests })}</p>
+			{:else if t.project || !t.shared.length}<p>{t.project ? (t.tests ? m.tests_none_short() : m.task_started()) : m.task_not_started()}</p>{/if}
+			{#each t.shared as other (other.project)}
+				<button type="button" class={['button', !t.project && 'primary']} onclick={() => open(t.task, other.project)}>{m.task_join_in({ name: other.owner })}</button>
+			{/each}
+			<div class="buttons">
+				<button type="button" class={['button', (!t.due || t.due > now) && (t.project || !t.shared.length) && 'primary']} onclick={() => open(t.task)}>{t.project ? m.task_continue() : t.shared.length ? m.task_begin_own() : m.task_begin()}</button>
+				{#if t.showSolution}<button type="button" class="button" onclick={() => showSolution(t.task)}>{m.task_solution()}</button>{/if}
+			</div>
+		{/if}
+	</li>
+{/snippet}
+
+<main>
+	<div class="side">
+		{#if courses?.length}
+			<label class="field">{m.course_name()}<select class="input" value={id} onchange={(e) => show(e.currentTarget.value)}>{#each courses as c (c.id)}<option value={c.id}>{titleOf(c)}{c.archived ? ` (${m.course_archived()})` : ''}</option>{/each}</select></label>
+		{/if}
+		{#if !teaching}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'join' })}>{m.course_join()}</button>{/if}
+		{#if course && (teaching || folders.length)}
+			<FolderTree
+				{folders}
+				contents={(tasks ?? []).map((t) => t.folder)}
+				bind:chosen
+				all={m.tasks_all()}
+				deleteText={(name) => m.folder_delete_tasks({ name })}
+				onmove={teaching ? (task, folder) => void run(() => api('PUT', `tasks/${task}/courses/${id}`, { folder })) : undefined}
+				change={teaching ? (method, folder, body) => void run(() => api(method, `courses/${id}/folders${folder}`, body)) : undefined}
+			/>
+		{/if}
+	</div>
+	<div class="content">
+		{#if !teaching}<TakeOver ondone={() => void goto('#/projects')} />{/if}
+		<section>
+			<div class="page-head">
+				<h1>{chosen ? nameOf(chosen) : course ? m.tasks_of({ course: course.name }) : m.nav_tasks()}</h1>
+				{#if course}
+					<div class="actions">
+						<input class="input" type="search" placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
+						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>{/if}
+					</div>
+				{/if}
+			</div>
+			{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
+			{#if courses && !courses.length}
+				<p>{teaching ? m.tasks_no_course_teacher() : m.tasks_no_course()}</p>
+			{:else if tasks}
+				{#if shown.length}<ul>{#each shown as t (t.task)}{@render card(t)}{/each}</ul>
+				{:else}<p>{search ? m.home_nothing_found() : tasks.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
+			{/if}
+		</section>
+	</div>
+</main>
+
+{#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
+{#if dialog?.kind === 'join'}
+	<NameDialog title={m.course_join()} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
+{:else if dialog?.kind === 'solution'}
+	<SolutionView texts={dialog.texts} onclose={close} />
+{:else if dialog?.kind === 'pick'}
+	<PickProjectDialog title={m.task_add()} text={m.task_add_text()} action={m.task_add_next()} projects={dialog.projects} folders={dialog.folders} ondone={(project) => (dialog = { kind: 'assign', task: project.task! })} onclose={() => dialog?.kind === 'pick' && close()} />
+{:else if dialog?.kind === 'assign'}
+	<TaskFlow mode="assign" task={dialog.task} course={id} folder={chosen} ondone={refresh} onclose={close} />
+{:else if dialog?.kind === 'time'}
+	<TaskFlow mode="assign" task={dialog.entry.task} course={id} ondone={refresh} onclose={close} />
+{:else if dialog?.kind === 'release' || dialog?.kind === 'publish'}
+	<TaskFlow mode={dialog.kind} task={dialog.entry.task} course={id} ondone={refresh} onclose={close} />
+{:else if dialog?.kind === 'move'}
+	{const { entry } = $derived(dialog)}
+	<FolderDialog {folders} current={entry.folder} ondone={(folder) => void set(entry, { folder })} onclose={close} />
+{:else if dialog?.kind === 'remove'}
+	{const { entry } = $derived(dialog)}
+	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
+{/if}
+
+<style>
+	main {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 32px;
+		max-width: 1400px;
+		margin: 0 auto;
+		padding: 28px 32px 56px;
+	}
+	.side {
+		display: flex;
+		flex: 1 1 260px;
+		min-width: 0;
+		flex-direction: column;
+		gap: 14px;
+	}
+	.side > .button {
+		align-self: flex-start;
+	}
+	/* Not as wide or high as a tree next to the content. */
+	.side > :global(nav) {
+		flex: none;
+	}
+	.content {
+		display: flex;
+		flex: 999 1 560px;
+		min-width: 0;
+		flex-direction: column;
+		gap: 32px;
+	}
+	section {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
+	}
+	.actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+	}
+	h1 {
+		font-size: 28px;
+		letter-spacing: -0.01em;
+	}
+	ul {
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+		gap: 20px;
+		margin: 0;
+		padding: 0;
+	}
+	li {
+		position: relative;
+		display: flex;
+		padding: 18px 20px;
+		flex-direction: column;
+		gap: 6px;
+		border-radius: 20px;
+		background: var(--surface);
+		list-style: none;
+	}
+	li:has(a):hover {
+		box-shadow: var(--shadow);
+	}
+	h3 {
+		padding-right: 36px;
+		font-size: 20px;
+		overflow-wrap: anywhere;
+	}
+	h3 a {
+		color: inherit;
+		text-decoration: none;
+	}
+	/* The whole card opens the task. */
+	h3 a::after {
+		position: absolute;
+		inset: 0;
+		border-radius: 20px;
+		content: '';
+	}
+	h3 a:focus-visible {
+		outline: none;
+	}
+	h3 a:focus-visible::after {
+		outline: 3px solid var(--accent);
+		outline-offset: -3px;
+	}
+	li > .button {
+		align-self: flex-start;
+		margin-top: 8px;
+	}
+	/* Above the link of the whole card. */
+	.buttons {
+		position: relative;
+		z-index: 1;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px 12px;
+		margin-top: 8px;
+		align-self: flex-start;
+	}
+	.draft {
+		outline: 2px dashed var(--strong);
+		outline-offset: -2px;
+	}
+	.more {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		display: inline-flex;
+		width: 44px;
+		height: 44px;
+		align-items: center;
+		justify-content: center;
+		border: 0;
+		border-radius: 12px;
+		background: transparent;
+		cursor: pointer;
+	}
+	.more:hover {
+		background: var(--hover);
+	}
+	.folder {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		color: var(--muted);
+		font-size: 15px;
+	}
+	.solution {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+	}
+	.solution .link-button {
+		display: block;
+		min-height: 28px;
+	}
+	.released {
+		color: var(--ok);
+		font-weight: 600;
+	}
+	.text {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		white-space: pre-line;
+	}
+	progress {
+		width: 100%;
+		height: 8px;
+		margin-top: 6px;
+		overflow: hidden;
+		border: 0;
+		border-radius: 4px;
+		background: var(--line);
+		appearance: none;
+	}
+	progress::-webkit-progress-bar {
+		background: var(--line);
+	}
+	progress::-webkit-progress-value {
+		background: var(--ok);
+	}
+	progress::-moz-progress-bar {
+		background: var(--ok);
+	}
+	@media (max-width: 600px) {
+		main {
+			padding: 18px 18px 40px;
+		}
+	}
+</style>

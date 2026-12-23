@@ -115,6 +115,9 @@ export interface Session {
 	loadClasses(classFiles: ClassFiles): Promise<unknown>;
 	/** Starts another JVM with these JARs. The classes stay, the objects do not. */
 	setLibraries(libraries: Record<string, Uint8Array>): Promise<void>;
+	/** In the directory where the project's code runs. */
+	writeFile(path: string, data: Uint8Array | string): Promise<void>;
+	deleteFile(path: string): Promise<void>;
 	describeClass(name: string): Promise<ClassInfo>;
 	construct(name: string, args: unknown[], options: { signature: string }): Promise<JavaValue>;
 	invoke(target: string | { id: number }, method: string, args: unknown[]): Promise<JavaValue>;

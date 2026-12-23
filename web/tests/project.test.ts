@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { analyse, arrows, codeOnly, template } from '../src/lib/java/source';
-import { ArgumentError, formatValue, parseArgument, shortType } from '../src/lib/java/values';
+import { ArgumentError, formatValue, parseArgument, shortType, writeArgument } from '../src/lib/java/values';
 import { importFiles } from '../src/lib/project/bluej';
 import { Project, fileName } from '../src/lib/project/project';
 import { formatProperties, parseProperties } from '../src/lib/project/properties';
@@ -121,7 +121,10 @@ describe('BlueJ project', () => {
 		expect(properties[`${target('Körper')}.showInterface`]).toBe('true');
 		expect(properties[`${target('Körper')}.type`]).toBe('AbstractTarget');
 		expect(properties[`${target('Kugel')}.x`]).toBe('12');
+		// BlueJ has no places above 0, so all have moved down by 5.
+		expect(project.diagram.get('Kugel.java')).toEqual({ x: 12, y: -5 });
 		expect(properties[`${target('Kugel')}.y`]).toBe('0');
+		expect(properties[`${target('Körper')}.y`]).toBe('85');
 		expect(properties[`${target('util')}.type`]).toBe('PackageTarget');
 		expect(properties['dependency1.from']).toBe('Haus');
 		expect(properties['dependency1.to']).toBe('Kugel');
@@ -212,6 +215,11 @@ describe('Java source', () => {
 		expect(analyse('import org.junit.jupiter.api.Test; class T { @Test void t() {} }').isTest).toBe(true);
 		expect(analyse('class T { // @Test\n }').isTest).toBe(false);
 	});
+	it('finds a main that Java can start', () => {
+		const starts = (method: string) => analyse(`class A { int x; ${method} { } }`).hasMain;
+		for (const method of ['public static void main(String[] args)', 'static void main(final String... a)', 'void main()', 'public static void main(String args[])', 'private int y; void main()']) expect(starts(method), method).toBe(true);
+		for (const method of ['private static void main(String[] args)', 'void main(int x)', 'int main()', 'void mainly()', '// void main()\n void a()']) expect(starts(method), method).toBe(false);
+	});
 	it('copes with unfinished code', () => {
 		for (const source of ['', 'class', 'public class A {', 'class A extends', '}}} class B {', '"', '/*', 'package']) expect(() => analyse(source)).not.toThrow();
 		expect(analyse('}}} class B {').name).toBe('B');
@@ -283,4 +291,26 @@ describe('arguments', () => {
 		expect(formatValue({ type: 'int[]', id: 1, length: 3 })).toBe('int[3]');
 		expect(formatValue({ type: 'Kugel', value: null })).toBe('null');
 	});
+});
+
+it('arguments are shown as valid Java', () => {
+	const objects = new Map([['k', 7]]);
+	const write = (text: string, type: string) => writeArgument(text, type, parseArgument(text, type, objects));
+	for (const [text, type, java] of [
+		['rot', 'java.lang.String', '"rot"'],
+		['k', 'java.lang.String', 'k'],
+		['a', 'char', "'a'"],
+		['2', 'double', '2'],
+		['1,5', 'double', '1.5'],
+		['2', 'java.lang.Double', '2.0'],
+		['1.5', 'float', '1.5f'],
+		['5', 'long', '5'],
+		['5', 'java.lang.Long', '5L'],
+		['3000000000', 'long', '3000000000L'],
+		['5', 'byte', '(byte) 5'],
+		['k', 'Konto', 'k'],
+		['null', 'Konto', 'null'],
+		['{1, 2}', 'int[]', 'new int[] {1, 2}'],
+		['{{a}, {b, "c"}}', 'java.lang.String[][]', 'new String[][] {{"a"}, {"b", "c"}}']
+	]) expect(write(text, type)).toBe(java);
 });

@@ -8,8 +8,8 @@ export class ZipError extends Error {
 	}
 }
 
-const MAX_BYTES = 100 * 1024 * 1024;
-const MAX_FILES = 5000;
+export const MAX_BYTES = 100 * 1024 * 1024;
+export const MAX_FILES = 5000;
 
 /** Reads the files of a ZIP. Paths that lead out of it are left out. */
 export async function readZip(data: Uint8Array): Promise<Files> {
