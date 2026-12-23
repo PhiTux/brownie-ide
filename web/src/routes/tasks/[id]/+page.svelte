@@ -52,6 +52,7 @@
 			<div>
 				<p><a href="#/tasks">{m.nav_tasks()}</a></p>
 				<h1>{task.title}</h1>
+				{#if task.team}<p class="muted">{m.task_kind_team()}</p>{/if}
 			</div>
 			<div class="actions">
 				<button type="button" class="button" onclick={() => (dialog = 'edit')}>{m.task_edit()}</button>
@@ -95,7 +96,7 @@
 </main>
 
 {#if task && dialog === 'edit'}
-	<TaskDialog title={m.task_edit()} current={task} action={m.action_save()} ondone={async (title, text) => void (await api('PATCH', `tasks/${id}`, { title, text }), await refresh())} onclose={close} />
+	<TaskDialog title={m.task_edit()} current={task} action={m.action_save()} ondone={async (title, text, team) => void (await api('PATCH', `tasks/${id}`, { title, text, team }), await refresh())} onclose={close} />
 {:else if task && dialog === 'delete'}
 	<ConfirmDialog
 		title={m.task_delete()}

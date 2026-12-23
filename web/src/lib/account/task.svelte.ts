@@ -14,6 +14,8 @@ export interface CopyInfo {
 	task: string;
 	title: string;
 	text: string;
+	/** A software project: students may invite each other. */
+	team: boolean;
 	course: string;
 	due: number | null;
 	over: boolean;

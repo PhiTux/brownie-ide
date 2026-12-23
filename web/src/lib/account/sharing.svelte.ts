@@ -3,7 +3,7 @@ import { api } from './api';
 export interface Share {
 	project: string;
 	name: string;
-	/** The teacher, for the owner; the owner, for the teacher. */
+	/** The guest, for the owner; the owner, for the guest. */
 	user: string;
 	person: string;
 	/** open: the teacher is there without a share, as after the working time. */
@@ -76,8 +76,8 @@ class Sharing {
 		await api('PUT', `projects/${project}/shares/${user}`, { minutes });
 		await this.refresh();
 	}
-	async end(project: string, teacher: string) {
-		await api('DELETE', `projects/${project}/shares/${teacher}`);
+	async end(project: string, guest: string) {
+		await api('DELETE', `projects/${project}/shares/${guest}`);
 		await this.refresh();
 	}
 }

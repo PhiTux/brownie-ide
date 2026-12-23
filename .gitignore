@@ -9,5 +9,5 @@ node_modules/
 # The built web app, copied there to be embedded
 /server/www/*
 !/server/www/.gitkeep
-/server/brownie
+/server/brownie*
 /data/

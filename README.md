@@ -29,6 +29,7 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 
 - Teachers see code during the working time only after the student has allowed it or invited
   them. Then both write in the same project, with each other's cursors, until it ends
+- In software projects, a kind of assignment, students invite each other and write together
 
 ## Run it
 
@@ -49,6 +50,33 @@ Everything is in the volume `/data`: `brownie.db` (SQLite) with accounts and pro
 `repos` with a Git repository per project. To back it up, stop the container and copy the
 directory. With `-e BROWNIE_DATA=` there are no accounts at all.
 
+### Without Docker
+
+Node.js 22 or newer and Go 1.27 or newer build one file that has everything in it:
+
+```sh
+cd web
+npm ci
+npm run program                          # makes server/brownie
+../server/brownie -data /srv/brownie     # port 8080, or -addr :9000
+```
+
+Only that file is needed to run it, neither Node.js nor Go. The code for the first account is
+in its output. For another system, set `GOOS` and `GOARCH` (`GOOS=linux GOARCH=arm64 npm run program`).
+To keep it running on a Linux server, put this in `/etc/systemd/system/brownie.service`, then
+`systemctl enable --now brownie`; `journalctl -u brownie` shows the code:
+
+```ini
+[Service]
+ExecStart=/usr/local/bin/brownie -addr localhost:8080 -data /var/lib/brownie
+DynamicUser=yes
+StateDirectory=brownie
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
 ## Develop
 
 Needs Node.js 22 or newer and Go 1.27 or newer. Node.js is only used for building.
@@ -56,15 +84,18 @@ Needs Node.js 22 or newer and Go 1.27 or newer. Node.js is only used for buildin
 ```sh
 cd web
 npm install
-npm run runtime     # downloads the Java runtime (40 MB)
-npm run dev         # http://localhost:5173
-(cd ../server && go run . -data ../data)    # for accounts, next to it
+npm run dev         # http://localhost:5173, with the server next to it
 
 npm run check       # types
 npm test            # logic
 npm run build && npm run e2e    # the finished app in Chromium and Firefox
 cd ../server && go test ./...
 ```
+
+`npm run dev` shows changes to the web app at once; after changes to the server, start it again.
+The first time, it downloads the Java runtime (40 MB) and shows the code for the first account,
+to enter at <http://localhost:5173/#/setup>. Accounts and projects are in `data`; delete that
+directory to begin anew. `npm run dev:web` runs the web app alone, without Go and accounts.
 
 `web/runtime.lock.json` holds the checksums of the runtime. If `npm run runtime` reports
 other ones, a new runtime was published: `node scripts/runtime.mjs --update` takes it over.

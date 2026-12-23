@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
+	import { sharing } from '../account/sharing.svelte';
 	import { momentOf } from './dates';
 	import NameDialog from './NameDialog.svelte';
 
@@ -14,6 +15,8 @@
 		project: string | null;
 		tests: number;
 		passed: number | null;
+		/** Copies of others that the student works on, in a software project. */
+		shared: { project: string; owner: string }[];
 	}
 	let assignments = $state.raw<Assignment[] | null>(null);
 	let problem = $state('');
@@ -31,11 +34,12 @@
 		}
 	}
 	void refresh();
+	$effect(() => sharing.listen(refresh));
 
-	async function open(task: string) {
+	async function open(task: string, shared?: string) {
 		problem = '';
 		try {
-			const { project } = await api<{ project: string }>('POST', `tasks/${task}/open`);
+			const { project } = await api<{ project: string }>('POST', `tasks/${task}/open${shared ? `?project=${shared}` : ''}`);
 			await goto(`#/s/${project}`);
 		} catch (error) {
 			problem = explain(error);
@@ -62,8 +66,13 @@
 		{#if a.passed !== null && a.tests}
 			<progress max={a.tests} value={a.passed} aria-hidden="true"></progress>
 			<p>{m.tests_passed({ passed: a.passed, all: a.tests })}</p>
-		{:else}<p>{a.project ? (a.tests ? m.tests_none_short() : m.task_started()) : m.task_not_started()}</p>{/if}
-		<button type="button" class={['button', a.due && a.due > now && 'primary']} onclick={() => open(a.task)}>{a.project ? m.task_continue() : m.task_begin()}</button>
+		{:else if a.project || !a.shared.length}<p>{a.project ? (a.tests ? m.tests_none_short() : m.task_started()) : m.task_not_started()}</p>{/if}
+		{#each a.shared as other (other.project)}
+			<button type="button" class={['button', !a.project && 'primary']} onclick={() => open(a.task, other.project)}>{m.task_join_in({ name: other.owner })}</button>
+		{/each}
+		<button type="button" class={['button', a.due && a.due > now && (a.project || !a.shared.length) && 'primary']} onclick={() => open(a.task)}
+			>{a.project ? m.task_continue() : a.shared.length ? m.task_begin_own() : m.task_begin()}</button
+		>
 	</li>
 {/snippet}
 

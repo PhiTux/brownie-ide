@@ -16,6 +16,7 @@
 	let show = $state(true);
 	let progress = $state('');
 	const started = $derived((rows ?? []).filter((row) => row.project));
+	const begun = $derived((rows ?? []).filter((row) => row.project || row.with.length).length);
 	const over = $derived(started.filter((row) => row.over));
 	const hasTests = $derived(!!task.published?.tests.length);
 
@@ -78,7 +79,7 @@
 {#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 {#if rows}
 	<div class="page-head">
-		<p>{m.copies_started({ count: started.length, all: rows.length })}</p>
+		<p>{m.copies_started({ count: begun, all: rows.length })}</p>
 		<div class="actions">
 			{#if hasTests}<label class="check"><input type="checkbox" bind:checked={show} />{m.results_show()}</label>{/if}
 			{#if started.some((row) => row.open)}<button type="button" class="button" disabled={!!progress} onclick={download}>{m.copies_zip()}</button>{/if}
@@ -100,7 +101,7 @@
 				{#each rows as row (row.user)}
 					{const checked = $derived(verdict(row))}
 					<tr>
-						<th scope="row">{row.name}</th>
+						<th scope="row">{row.name}{#if row.with.length}<br /><span class="muted">{m.copies_with({ names: row.with.join(', ') })}</span>{/if}</th>
 						{#if hasTests}
 							<td>{#if !show}<span class="muted">{m.results_hidden()}</span>{:else if row.own}<TestSquares results={row.own.results} />{:else if row.project}<span class="muted">{m.tests_none_short()}</span>{/if}</td>
 							{#if over.length}
@@ -114,7 +115,7 @@
 								</td>
 							{/if}
 						{/if}
-						<td class="muted">{row.project ? momentOf(row.changed) : m.task_not_started()}</td>
+						<td class="muted">{row.project ? momentOf(row.changed) : row.with.length ? '' : m.task_not_started()}</td>
 						<td>
 							{#if row.open}
 								<a href="#/s/{row.project}">{m.action_open()}</a>{#if row.share?.until}<span class="muted">, {m.share_until({ time: timeOf(row.share.until) })}</span>{/if}
@@ -140,6 +141,9 @@
 {/if}
 
 <style>
+	th .muted {
+		font-weight: 400;
+	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;

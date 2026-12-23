@@ -27,11 +27,16 @@ func (s *Server) accessTo(project string, user *User) (access, error) {
 	if owner == user.ID {
 		return mayWrite, nil
 	}
-	if user.Role != "teacher" {
-		return mayNothing, nil
-	}
 	var may bool
 	var err error
+	if user.Role != "teacher" {
+		// Students can let each other into software projects only.
+		may, err = has(s.db, `SELECT 1 FROM shares JOIN copy_mates USING (project_id, user_id) WHERE project_id = ? AND user_id = ? AND active AND (until IS NULL OR until > ?)`, project, user.ID, now())
+		if may && err == nil {
+			return mayWrite, nil
+		}
+		return mayNothing, err
+	}
 	switch kind {
 	case "template", "solution":
 		may, err = has(s.db, `SELECT 1 FROM tasks t JOIN task_teachers tt ON tt.task_id = t.id WHERE ? IN (t.template_id, t.solution_id) AND tt.user_id = ?`, project, user.ID)

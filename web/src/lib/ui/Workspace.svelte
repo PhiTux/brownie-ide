@@ -34,6 +34,9 @@
 	});
 	const canRename = $derived(!connection || (connection.info.kind === 'private' && connection.info.mine));
 	const mine = $derived(!connection || connection.info.mine);
+	/** In a software project, all who work on it test it. */
+	const team = $derived(!!task?.info.team);
+	const mayRunTests = $derived(mine || (team && !account.isTeacher));
 	const back = $derived(connection?.info.task && connection.info.kind !== 'copy' ? `#/tasks/${connection.info.task}` : '#/');
 	// svelte-ignore state_referenced_locally
 	let left = $state<'task' | 'diagram'>(task ? 'task' : 'diagram');
@@ -131,7 +134,7 @@
 		<div class="card bar">
 			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
 			<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
-			{#if workspace.hasTests && mine}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
+			{#if workspace.hasTests && mayRunTests}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
 			<button type="button" class="button plain stop" disabled={!workspace.canStop} onclick={() => void workspace.stop()}>{m.action_stop()}</button>
 		</div>
 		<span class="space"></span>
@@ -140,7 +143,7 @@
 				<button type="button" class="button plain" onclick={theme.toggle}>{theme.dark ? m.action_light() : m.action_dark()}</button>
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
-			{#if connection?.info.mine && ['private', 'copy'].includes(connection.info.kind)}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{m.share_invite()}</button>{/if}
+			{#if connection?.info.mine && ['private', 'copy'].includes(connection.info.kind)}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
 			{#if account.user}<button type="button" class="button plain person" aria-haspopup="menu" onclick={(e) => openMore(e.currentTarget)}>{account.user.name}</button>{:else if account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
 		</div>
@@ -205,7 +208,7 @@
 {:else if dialog?.kind === 'history' && connection}
 	<History {connection} onclose={close} />
 {:else if dialog?.kind === 'invite' && connection}
-	<InviteDialog project={connection.id} onclose={close} />
+	<InviteDialog project={connection.id} {team} onclose={close} />
 {:else if dialog?.kind === 'rename-project'}
 	<NameDialog title={m.project_rename()} current={workspace.name} action={m.action_rename()} ondone={(name) => (project.name = name)} onclose={close} />
 {/if}

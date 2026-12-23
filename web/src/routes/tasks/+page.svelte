@@ -37,7 +37,7 @@
 				<tbody>
 					{#each shown as task (task.id)}
 						<tr>
-							<th scope="row"><a href="#/tasks/{task.id}">{task.title}</a>{#if !task.published}<br /><span class="muted">{m.task_unpublished()}</span>{/if}</th>
+							<th scope="row"><a href="#/tasks/{task.id}">{task.title}</a>{#if task.team}<br /><span class="muted">{m.task_kind_team()}</span>{/if}{#if !task.published}<br /><span class="muted">{m.task_unpublished()}</span>{/if}</th>
 							<td>
 								{#each task.courses as course (course.id)}
 									<div><a href="#/tasks/{task.id}?course={course.id}">{course.name}</a> <span class="muted">{course.due ? m.task_until({ time: momentOf(course.due) }) : m.task_no_due()}</span></div>
@@ -50,7 +50,7 @@
 		</div>
 	{/if}
 </main>
-{#if creating}<TaskDialog title={m.task_new()} current={{ title: '', text: '' }} action={m.project_create()} withSource ondone={async (title, text, from) => void (await goto(`#/tasks/${await createTask(title, text, from)}`))} onclose={() => (creating = false)} />{/if}
+{#if creating}<TaskDialog title={m.task_new()} current={{ title: '', text: '', team: false }} action={m.project_create()} withSource ondone={async (title, text, team, from) => void (await goto(`#/tasks/${await createTask(title, text, team, from)}`))} onclose={() => (creating = false)} />{/if}
 
 <style>
 	.actions {

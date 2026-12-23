@@ -421,5 +421,19 @@
 	"request_waiting": "Angefragt, wartet auf Antwort",
 	"request_minutes": "Anfragen gelten für",
 	"request_text": "Den Quelltext siehst du während der Bearbeitungszeit nur mit Erlaubnis. Die Anfrage erscheint im Browser der Schülerin oder des Schülers.",
-	"error_request_over": "Die Anfrage gibt es nicht mehr."
+	"error_request_over": "Die Anfrage gibt es nicht mehr.",
+	"task_kind": "Art",
+	"task_kind_single": "Aufgabe",
+	"task_kind_team": "Softwareprojekt",
+	"task_kind_single_text": "Alle arbeiten für sich. Einladen können sie nur Lehrkräfte.",
+	"task_kind_team_text": "Die Schülerinnen und Schüler eines Kurses können sich gegenseitig in ihr Projekt einladen und zusammen daran schreiben.",
+	"task_team_text": "Das ist ein Softwareprojekt: Ihr könnt es gemeinsam schreiben. Dafür legt eine Person es an und lädt die anderen aus dem Kurs ein.",
+	"task_join_in": "Bei {name} mitarbeiten",
+	"task_begin_own": "Eigenes Projekt beginnen",
+	"copies_with": "arbeitet mit bei {names}",
+	"share_invite_team": "Einladen",
+	"share_whom_team": "Wen",
+	"share_mates": "Aus deinem Kurs",
+	"share_invite_text_team": "Wer eingeladen ist, kann das Projekt öffnen und mitschreiben. Du siehst, wer gerade da ist, und kannst es jederzeit beenden.",
+	"share_nobody_team": "Es gibt niemanden, den du noch einladen kannst."
 }

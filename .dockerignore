@@ -7,3 +7,5 @@ web/src/lib/paraglide
 web/test-results
 web/playwright-report
 server/www/*
+server/brownie*
+data

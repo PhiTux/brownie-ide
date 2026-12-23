@@ -118,8 +118,8 @@ func TestInvitations(t *testing.T) {
 	lea := obj(obj(l.teacher.do("GET", "/api/me", nil))["user"])["id"].(string)
 	tom := obj(obj(l.other.do("GET", "/api/me", nil))["user"])["id"].(string)
 	l.teacher.refused("not-found", "POST", project+"/request", fields{"minutes": 45})
-	l.teacher.refused("not-found", "GET", project+"/teachers", nil)
-	if people := l.mira.do("GET", project+"/teachers", nil).([]any); len(people) != 1 || obj(people[0])["id"] != lea {
+	l.teacher.refused("not-found", "GET", project+"/people", nil)
+	if people := l.mira.do("GET", project+"/people", nil).([]any); len(people) != 1 || obj(people[0])["id"] != lea {
 		t.Fatal(people)
 	}
 	l.mira.refused("not-found", "PUT", project+"/shares/"+tom, fields{"minutes": 45})
@@ -133,4 +133,65 @@ func TestInvitations(t *testing.T) {
 	l.teacher.refused("not-found", "PUT", project+"/shares/"+tom, fields{"minutes": 45})
 	l.teacher.do("DELETE", project+"/shares/"+lea, nil)
 	l.teacher.refused("not-found", "GET", project, nil)
+}
+
+func TestSoftwareProject(t *testing.T) {
+	l := newLesson(t)
+	l.teacher.do("POST", "/api/tasks/"+l.task+"/publish", l.tests())
+	id := obj(l.mira.do("POST", "/api/tasks/"+l.task+"/open", nil))["project"].(string)
+	project := "/api/projects/" + id
+	ben := obj(obj(l.ben.do("GET", "/api/me", nil))["user"])["id"].(string)
+	cem, cemID := l.person(l.teacher, "Cem", "student") // not in the course
+	team := func(on bool) { l.teacher.do("PATCH", "/api/tasks/"+l.task, fields{"team": on}) }
+
+	// Not in an ordinary task, and never in a private project.
+	l.mira.refused("not-found", "PUT", project+"/shares/"+ben, fields{"minutes": nil})
+	team(true)
+	private := "/api/projects/" + l.mira.project("Privat", nil)
+	l.mira.refused("not-found", "PUT", private+"/shares/"+ben, fields{"minutes": nil})
+	l.mira.refused("not-found", "PUT", project+"/shares/"+cemID, fields{"minutes": nil})
+	if people := l.mira.do("GET", project+"/people", nil).([]any); len(people) != 2 || obj(people[1])["id"] != ben || obj(people[1])["teacher"] != false {
+		t.Fatal(people)
+	}
+	l.ben.refused("not-found", "GET", project, nil)
+	l.mira.do("PUT", project+"/shares/"+ben, fields{"minutes": nil})
+	doc, c := l.ben.open(id)
+	if !synced(c) {
+		t.Fatal("invited, but not let in")
+	}
+	write(doc, "Konto.java", "class Konto { /* Ben */ }")
+	until(t, "Ben's change", func() bool {
+		now, _ := l.s.rooms.content(id)
+		return now.texts["Konto.java"] == "class Konto { /* Ben */ }"
+	})
+	// Ben sees the task there, may run its tests, but not pass the project on.
+	if info := obj(l.ben.do("GET", project+"/task", nil)); info["team"] != true {
+		t.Fatal(info)
+	}
+	content, _ := l.s.rooms.content(id)
+	l.ben.do("POST", project+"/tests", fields{"hash": hashSources(content.texts)})
+	l.ben.do("POST", "/api/tasks/"+l.task+"/open?project="+id, nil)
+	cem.refused("not-found", "POST", "/api/tasks/"+l.task+"/open?project="+id, nil)
+	l.ben.refused("not-found", "PUT", project+"/shares/"+cemID, fields{"minutes": nil})
+	if a := obj(l.ben.do("GET", "/api/assignments", nil).([]any)[0]); a["project"] != nil || obj(a["shared"].([]any)[0])["owner"] != "Mira" {
+		t.Fatal(a)
+	}
+	for _, r := range l.teacher.do("GET", "/api/tasks/"+l.task+"/courses/"+l.course, nil).([]any) {
+		if row := obj(r); row["user"] == ben && (len(row["with"].([]any)) != 1 || row["project"] != nil) {
+			t.Fatal(row)
+		}
+	}
+
+	// No software project any more: Ben is out.
+	team(false)
+	until(t, "Ben to be out", func() bool { return len(l.s.rooms.present()) == 0 })
+	l.ben.refused("not-found", "GET", project, nil)
+	if given := l.shares(l.ben, "given"); len(given) != 0 {
+		t.Fatal(given)
+	}
+	// And whoever leaves the course is, too.
+	team(true)
+	l.ben.do("GET", project, nil)
+	l.teacher.do("DELETE", "/api/courses/"+l.course+"/members/"+ben, nil)
+	l.ben.refused("not-found", "GET", project, nil)
 }

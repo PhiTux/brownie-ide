@@ -204,7 +204,12 @@ func (s *Server) copyVersion(project string) (*taskVersion, error) {
 func (s *Server) testRoutes() {
 	ownCopy := func(c *call) error {
 		is, err := has(s.db, `SELECT 1 FROM copies WHERE project_id = ? AND user_id = ?`, c.PathValue("id"), c.user.ID)
-		if err == nil && !is {
+		if err != nil || is {
+			return err
+		}
+		// Also those who write a software project together.
+		level, err := s.accessTo(c.PathValue("id"), c.user)
+		if err == nil && (level < mayWrite || c.user.Role != "student") {
 			err = errNotFound
 		}
 		return err
@@ -363,6 +368,8 @@ type copyRow struct {
 	Check *result `json:"check"`
 	// What the teacher has asked for or got, during the working time.
 	Share *copyShare `json:"share"`
+	// Whose copies this student works on as well, in a software project.
+	With []string `json:"with"`
 }
 
 type copyShare struct {
@@ -390,6 +397,10 @@ func (s *Server) courseResults(c *call) (any, error) {
 	}
 	for i := range rows {
 		r := &rows[i]
+		if r.With, err = strings1(s.db, `SELECT u.name FROM shares s JOIN copy_mates m USING (project_id, user_id) JOIN copies c USING (project_id) JOIN users u ON u.id = c.user_id
+			WHERE s.user_id = ? AND c.task_id = ? AND s.active AND (s.until IS NULL OR s.until > ?) ORDER BY u.name COLLATE NOCASE`, r.User, task, now()); err != nil {
+			return nil, err
+		}
 		if r.Project == nil {
 			continue
 		}

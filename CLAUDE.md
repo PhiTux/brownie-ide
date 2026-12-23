@@ -16,6 +16,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Später: SQLite (`modernc.org/sqlite`), Git-Repos (`go-git`), Yjs-Server (`reearth/ygo`),
   Argon2 mit höchstens zwei Berechnungen gleichzeitig (sonst über 600 MB Speicher),
   IServ über OpenID Connect.
+- Muss ohne Docker laufen: `npm run dev` zum Entwickeln, `npm run program` baut eine einzelne Datei.
 - Eine Installation gehört zu einer Schule.
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
@@ -82,5 +83,6 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Projektinhaber noch nicht geprüft.
 - [ ] Etappe 6: Einladen, Anfragen, gemeinsames Bearbeiten mit fremden Schreibmarken. Tests
   bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur
-  Lehrkräfte; ob Schüler einander einladen dürfen, ist nicht entschieden.
+  Lehrkräfte, außer in Softwareprojekten (Art einer Aufgabe, `tasks.team`): Dort laden sich auch
+  Schüler desselben Kurses gegenseitig ein (vom Projektinhaber so entschieden).
 - [ ] IServ

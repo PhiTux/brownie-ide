@@ -7,7 +7,9 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vite dev",
+		"dev": "node scripts/server.mjs dev",
+		"dev:web": "vite dev",
+		"program": "node scripts/server.mjs program",
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync",

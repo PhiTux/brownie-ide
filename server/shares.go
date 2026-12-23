@@ -9,7 +9,8 @@ import (
 )
 
 // A share lets a teacher into a project of somebody else: because the owner
-// has invited them, or has allowed what they asked for. It gives the right to
+// has invited them, or has allowed what they asked for. In software projects,
+// students can invite each other as well. It gives the right to
 // read and write until its time is over or one of the two ends it.
 
 const (
@@ -22,7 +23,7 @@ const (
 type sharing struct {
 	Project string `json:"project"`
 	Name    string `json:"name"`
-	// The teacher, for the owner; the owner, for the teacher.
+	// The guest, for the owner; the owner, for the guest.
 	User   string `json:"user"`
 	Person string `json:"person"`
 	// asked, active, or open: the teacher is there without a share, as after
@@ -33,20 +34,30 @@ type sharing struct {
 	Present bool   `json:"present"`
 }
 
-// candidates are the teachers that the owner of a project may invite.
-func (s *Server) candidates(owner *User) ([]person, error) {
+// candidates are those that the owner of a project may invite.
+func (s *Server) candidates(project string, owner *User) ([]person, error) {
 	query := `SELECT DISTINCT u.id, u.name FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived
 		JOIN course_teachers ct ON ct.course_id = c.id JOIN users u ON u.id = ct.user_id
 		WHERE cm.user_id = ? AND u.role = 'teacher' AND NOT u.disabled ORDER BY u.name COLLATE NOCASE`
 	if owner.Role == "teacher" {
 		query = `SELECT id, name FROM users WHERE id <> ? AND role = 'teacher' AND NOT disabled ORDER BY name COLLATE NOCASE`
 	}
-	return list(s.db, func(row *sql.Rows, p *person) error { return row.Scan(&p.ID, &p.Name) }, query, owner.ID)
+	read := func(row *sql.Rows, p *person) error { return row.Scan(&p.ID, &p.Name) }
+	people, err := list(s.db, read, query, owner.ID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range people {
+		people[i].Teacher = true
+	}
+	mates, err := list(s.db, read, `SELECT user_id, name FROM copy_mates WHERE project_id = ? ORDER BY name COLLATE NOCASE`, project)
+	return append(people, mates...), err
 }
 
 type person struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Teacher bool   `json:"teacher"`
 }
 
 // ownerOf returns whose project that is. Templates and solutions belong to a
@@ -63,7 +74,8 @@ func (s *Server) shareRoutes() {
 		read := func(row *sql.Rows, r *sharing) error {
 			return row.Scan(&r.Project, &r.Name, &r.User, &r.Person, &r.State, &r.Until, &r.Minutes)
 		}
-		const what = `SELECT p.id, p.name, u.id, u.name, CASE WHEN s.active THEN 'active' ELSE 'asked' END, s.until, s.minutes FROM shares s JOIN projects p ON p.id = s.project_id `
+		const what = `SELECT p.id, p.name, u.id, u.name, CASE WHEN s.active THEN 'active' ELSE 'asked' END, s.until, s.minutes FROM shares s JOIN projects p ON p.id = s.project_id JOIN users guest ON guest.id = s.user_id
+			AND (guest.role = 'teacher' OR EXISTS (SELECT 1 FROM copy_mates m WHERE m.project_id = s.project_id AND m.user_id = s.user_id)) `
 		const valid = ` AND (NOT s.active OR s.until IS NULL OR s.until > ?) ORDER BY s.created`
 		owned, err := list(s.db, read, what+`JOIN users u ON u.id = s.user_id WHERE p.owner_id = ?`+valid, c.user.ID, now())
 		if err != nil {
@@ -91,11 +103,11 @@ func (s *Server) shareRoutes() {
 		return fields{"owned": owned, "given": given}, nil
 	})
 
-	s.handle("GET /api/projects/{id}/teachers", loggedIn, func(c *call) (any, error) {
+	s.handle("GET /api/projects/{id}/people", loggedIn, func(c *call) (any, error) {
 		if owner, _, err := s.ownerOf(c.PathValue("id")); err != nil || owner != c.user.ID {
 			return nil, firstOf(err, errNotFound)
 		}
-		return s.candidates(c.user)
+		return s.candidates(c.PathValue("id"), c.user)
 	})
 
 	// A teacher asks to be let in. Only for tasks: whoever does not know of a
@@ -155,7 +167,7 @@ func (s *Server) shareRoutes() {
 			end := now() + *in.Minutes*60_000
 			until = &end
 		}
-		people, err := s.candidates(c.user)
+		people, err := s.candidates(id, c.user)
 		if err != nil {
 			return nil, err
 		}

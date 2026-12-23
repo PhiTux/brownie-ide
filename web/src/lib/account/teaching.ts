@@ -38,6 +38,8 @@ export interface TaskCourse {
 export interface TaskEntry {
 	id: string;
 	title: string;
+	/** A software project: students may invite each other. */
+	team: boolean;
 	published: boolean;
 	courses: TaskCourse[];
 }
@@ -46,6 +48,7 @@ export interface TaskDetails {
 	id: string;
 	title: string;
 	text: string;
+	team: boolean;
 	/** The projects. */
 	template: string;
 	solution: string;
@@ -63,6 +66,8 @@ export interface CopyRow {
 	open: boolean;
 	/** What the teacher has asked for or got, during the working time. */
 	share: { asked: boolean; until: number | null } | null;
+	/** Whose copies this student works on as well. */
+	with: string[];
 	own: Result | null;
 	check: Result | null;
 }
@@ -84,7 +89,7 @@ const stateOf = (fill: (project: Project) => void) => {
 const isTest = (path: string, text: string) => path.endsWith('.java') && analyse(text).isTest;
 
 /** Makes a task. from: a project of the teacher; its tests go to the solution only. */
-export async function createTask(title: string, text: string, from: string | null): Promise<string> {
+export async function createTask(title: string, text: string, team: boolean, from: string | null): Promise<string> {
 	let template = stateOf((project) => (project.name = title));
 	let solution = template;
 	if (from) {
@@ -93,7 +98,7 @@ export async function createTask(title: string, text: string, from: string | nul
 		const texts = new Map([...content.texts].filter(([path, text]) => !isTest(path, text)));
 		template = stateOf((project) => project.fill({ ...content, texts }, title));
 	}
-	return (await api<{ id: string }>('POST', 'tasks', { title, text, template, solution })).id;
+	return (await api<{ id: string }>('POST', 'tasks', { title, text, team, template, solution })).id;
 }
 
 export const copyFiles = async (project: string) => (await filesOf(`projects/${project}/files`)).files;

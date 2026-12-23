@@ -29,6 +29,7 @@ type taskCourse struct {
 type taskEntry struct {
 	ID        string       `json:"id"`
 	Title     string       `json:"title"`
+	Team      bool         `json:"team"`
 	Published bool         `json:"published"`
 	Courses   []taskCourse `json:"courses"`
 }
@@ -89,8 +90,8 @@ func (s *Server) taskRoutes() {
 	s.assignmentRoutes()
 
 	s.handle("GET /api/tasks", teachers, func(c *call) (any, error) {
-		tasks, err := list(s.db, func(row *sql.Rows, t *taskEntry) error { return row.Scan(&t.ID, &t.Title, &t.Published) },
-			`SELECT t.id, t.title, EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id) FROM tasks t
+		tasks, err := list(s.db, func(row *sql.Rows, t *taskEntry) error { return row.Scan(&t.ID, &t.Title, &t.Team, &t.Published) },
+			`SELECT t.id, t.title, t.team, EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id) FROM tasks t
 			WHERE t.id IN (SELECT task_id FROM task_teachers WHERE user_id = ?) ORDER BY t.created DESC`, c.user.ID)
 		if err != nil {
 			return nil, err
@@ -106,6 +107,7 @@ func (s *Server) taskRoutes() {
 	s.handle("POST /api/tasks", teachers, func(c *call) (any, error) {
 		var in struct {
 			Title, Text        string
+			Team               bool
 			Template, Solution []byte
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(c.w, c.Body, maxProjectSize*3)).Decode(&in); err != nil {
@@ -133,7 +135,7 @@ func (s *Server) taskRoutes() {
 			if err := s.insertProject(tx, solution, c.user.ID, "solution", title, in.Solution, nil); err != nil {
 				return err
 			}
-			_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, title, text, template_id, solution_id, created) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, c.user.ID, title, in.Text, template, solution, now())
+			_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, title, text, team, template_id, solution_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, c.user.ID, title, in.Text, in.Team, template, solution, now())
 			return err
 		})
 	})
@@ -145,15 +147,16 @@ func (s *Server) taskRoutes() {
 		}
 		var title, text, template, solution string
 		var changed int64
-		if err := s.db.QueryRow(`SELECT t.title, t.text, t.template_id, t.solution_id, max(a.changed, b.changed) FROM tasks t
-			JOIN projects a ON a.id = t.template_id JOIN projects b ON b.id = t.solution_id WHERE t.id = ?`, id).Scan(&title, &text, &template, &solution, &changed); err != nil {
+		var team bool
+		if err := s.db.QueryRow(`SELECT t.title, t.text, t.team, t.template_id, t.solution_id, max(a.changed, b.changed) FROM tasks t
+			JOIN projects a ON a.id = t.template_id JOIN projects b ON b.id = t.solution_id WHERE t.id = ?`, id).Scan(&title, &text, &team, &template, &solution, &changed); err != nil {
 			return nil, err
 		}
 		courses, err := s.taskCourses(id)
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"id": id, "title": title, "text": text, "template": template, "solution": solution, "changed": changed, "courses": courses, "published": nil}
+		result := fields{"id": id, "title": title, "text": text, "team": team, "template": template, "solution": solution, "changed": changed, "courses": courses, "published": nil}
 		version, err := s.latestVersion(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -169,8 +172,11 @@ func (s *Server) taskRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		var in struct{ Title, Text string }
-		if err := s.db.QueryRow(`SELECT title, text FROM tasks WHERE id = ?`, id).Scan(&in.Title, &in.Text); err != nil {
+		var in struct {
+			Title, Text string
+			Team        bool
+		}
+		if err := s.db.QueryRow(`SELECT title, text, team FROM tasks WHERE id = ?`, id).Scan(&in.Title, &in.Text, &in.Team); err != nil {
 			return nil, err
 		}
 		if err := c.read(&in); err != nil {
@@ -182,7 +188,12 @@ func (s *Server) taskRoutes() {
 		if in.Text, err = cleanText(in.Text); err != nil {
 			return nil, err
 		}
-		_, err = s.db.Exec(`UPDATE tasks SET title = ?, text = ? WHERE id = ?`, in.Title, in.Text, id)
+		if _, err = s.db.Exec(`UPDATE tasks SET title = ?, text = ?, team = ? WHERE id = ?`, in.Title, in.Text, in.Team, id); err != nil {
+			return nil, err
+		}
+		s.rooms.recheck()
+		affected, err := strings1(s.db, `SELECT s.user_id FROM shares s JOIN copies c USING (project_id) WHERE c.task_id = ?1 UNION SELECT c.user_id FROM shares s JOIN copies c USING (project_id) WHERE c.task_id = ?1`, id)
+		s.live.notify(affected...)
 		return ok, err
 	})
 
@@ -374,6 +385,13 @@ type assignment struct {
 	Project *string `json:"project"`
 	Tests   int     `json:"tests"`
 	Passed  *int    `json:"passed"`
+	// Copies of others that the student works on, in a software project.
+	Shared []sharedCopy `json:"shared"`
+}
+
+type sharedCopy struct {
+	Project string `json:"project"`
+	Owner   string `json:"owner"`
 }
 
 // The task of a copy, for the workspace.
@@ -381,6 +399,7 @@ type copyInfo struct {
 	Task     string `json:"task"`
 	Title    string `json:"title"`
 	Text     string `json:"text"`
+	Team     bool   `json:"team"`
 	Course   string `json:"course"`
 	Due      *int64 `json:"due"`
 	Over     bool   `json:"over"`
@@ -396,7 +415,7 @@ const never = 9_000_000_000_000_000
 
 func (s *Server) assignmentRoutes() {
 	s.handle("GET /api/assignments", loggedIn, func(c *call) (any, error) {
-		return list(s.db, func(row *sql.Rows, a *assignment) error {
+		all, err := list(s.db, func(row *sql.Rows, a *assignment) error {
 			var tests string
 			var results *string
 			if err := row.Scan(&a.Task, &a.Title, &a.Text, &a.Course, &a.Due, &a.Project, &tests, &results); err != nil {
@@ -427,15 +446,38 @@ func (s *Server) assignmentRoutes() {
 			LEFT JOIN copies cp ON cp.task_id = t.id AND cp.user_id = cm.user_id
 			WHERE cm.user_id = ? AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id)
 			GROUP BY t.id ORDER BY due, t.created`, c.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range all {
+			if all[i].Shared, err = list(s.db, func(row *sql.Rows, k *sharedCopy) error { return row.Scan(&k.Project, &k.Owner) },
+				`SELECT c.project_id, u.name FROM shares s JOIN copy_mates m USING (project_id, user_id) JOIN copies c USING (project_id) JOIN users u ON u.id = c.user_id
+				WHERE s.user_id = ? AND c.task_id = ? AND s.active AND (s.until IS NULL OR s.until > ?) ORDER BY u.name COLLATE NOCASE`, c.user.ID, all[i].Task, now()); err != nil {
+				return nil, err
+			}
+		}
+		return all, nil
 	})
 
-	// Opens the copy of the student, makes it or brings it up to date.
+	// Opens the copy of the student, makes it or brings it up to date. With
+	// ?project=, the copy of somebody who has invited them.
 	s.handle("POST /api/tasks/{id}/open", loggedIn, func(c *call) (any, error) {
 		task := c.PathValue("id")
 		if in, err := has(s.db, `SELECT 1 FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id WHERE tc.task_id = ? AND cm.user_id = ?`, task, c.user.ID); err != nil {
 			return nil, err
 		} else if !in {
 			return nil, errNotFound
+		}
+		if shared := c.URL.Query().Get("project"); shared != "" {
+			level, err := s.accessTo(shared, c.user)
+			if err != nil {
+				return nil, err
+			}
+			copied, err := has(s.db, `SELECT 1 FROM copies WHERE project_id = ? AND task_id = ?`, shared, task)
+			if err != nil || !copied || level < mayWrite {
+				return nil, firstOf(err, errNotFound)
+			}
+			return fields{"project": shared}, s.updateCopy(shared)
 		}
 		latest, err := s.latestVersion(task)
 		if err != nil {
@@ -472,11 +514,11 @@ func (s *Server) assignmentRoutes() {
 		var version int64
 		var conflicts string
 		var show bool
-		if err := s.db.QueryRow(`SELECT t.id, t.title, t.text, c.version_id, c.conflicts,
+		if err := s.db.QueryRow(`SELECT t.id, t.title, t.text, t.team, c.version_id, c.conflicts,
 				coalesce((SELECT group_concat(k.name, ', ') FROM task_courses tc JOIN courses k ON k.id = tc.course_id JOIN course_members cm ON cm.course_id = k.id WHERE tc.task_id = t.id AND cm.user_id = c.user_id), ''),
 				(SELECT due FROM copy_due WHERE project_id = c.project_id),
 				EXISTS (SELECT 1 FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id WHERE tc.task_id = t.id AND cm.user_id = c.user_id AND tc.show_solution = 1)
-			FROM copies c JOIN tasks t ON t.id = c.task_id WHERE c.project_id = ?`, id).Scan(&info.Task, &info.Title, &info.Text, &version, &conflicts, &info.Course, &info.Due, &show); err != nil {
+			FROM copies c JOIN tasks t ON t.id = c.task_id WHERE c.project_id = ?`, id).Scan(&info.Task, &info.Title, &info.Text, &info.Team, &version, &conflicts, &info.Course, &info.Due, &show); err != nil {
 			return nil, err
 		}
 		info.Over = info.Due != nil && *info.Due <= now()

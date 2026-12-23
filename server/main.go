@@ -25,6 +25,7 @@ func main() {
 	addr := flag.String("addr", ":8080", "address to listen on")
 	www := flag.String("www", "", "directory with the web app, instead of the built-in one")
 	data := flag.String("data", os.Getenv("BROWNIE_DATA"), "directory for accounts and projects; without it, projects stay in the browser")
+	api := flag.Bool("api", false, "without the web app, for development: Vite delivers it")
 	flag.Parse()
 
 	files, err := fs.Sub(embedded, "www")
@@ -34,12 +35,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	site, err := newSite(files)
-	if err != nil {
-		log.Fatal(err)
+	site := http.NotFoundHandler()
+	if !*api {
+		if site, err = newSite(files); err != nil {
+			log.Fatal(err)
+		}
 	}
 
-	var handler http.Handler = site
+	handler := site
 	var brownie *Server
 	if *data != "" {
 		if brownie, err = newServer(*data); err != nil {

@@ -53,6 +53,7 @@
 		</div>
 	{/if}
 	<p class="text">{info.text}</p>
+	{#if info.team}<p>{m.task_team_text()}</p>{/if}
 	{#if info.solution}<button type="button" class="button" onclick={() => show('solution')}>{m.task_solution_show()}</button>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	<p class="muted">{info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>

@@ -123,3 +123,44 @@ test('one user in two tabs', async ({ browser, school }) => {
 	await expect(one.getByText('sieht deinen Code')).toHaveCount(0);
 	await one.context().close();
 });
+
+test('a software project that two students write', async ({ browser, school }) => {
+	test.setTimeout(90_000);
+	const [mira, ben] = [await school.person('Mira'), await school.person('Ben')];
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id, ben.id] });
+	const teacher = await school.open(browser, 'lea');
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await teacher.getByRole('button', { name: 'Neue Aufgabe' }).click();
+	const title = `Spiel ${mira.login}`;
+	await teacher.getByLabel('Titel').fill(title);
+	await teacher.getByRole('radio', { name: 'Softwareprojekt' }).check();
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(teacher.getByRole('heading', { name: title })).toBeVisible();
+	const task = teacher.url().split('/').pop()!;
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, showSolution: false });
+	await school.api('POST', `tasks/${task}/publish`, { list: [{ id: '1', class: 'T', name: 'Ein Test' }], hidden: [], classes: { T: 'AAAA' } });
+
+	const one = await school.open(browser, mira.login);
+	await one.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await saved(one);
+	await newClass(one, 'Figur');
+	const two = await school.open(browser, ben.login);
+	await expect(two.getByRole('button', { name: 'Aufgabe beginnen' })).toBeVisible();
+	await one.getByRole('button', { name: 'Einladen' }).click();
+	await expect(one.getByRole('combobox', { name: 'Wen' }).locator('option:checked')).toHaveText(ben.name);
+	await one.getByRole('dialog').getByRole('button', { name: 'Einladen' }).click();
+	// It appears there without reloading.
+	await two.getByRole('button', { name: `Bei ${mira.name} mitarbeiten` }).click();
+	await expect(two.getByRole('heading', { name: `${mira.name}: ${title}` })).toBeVisible();
+	await expect(two.getByRole('button', { name: 'Testen' })).toBeVisible();
+	await expect(two.getByRole('button', { name: 'Einladen' })).toHaveCount(0);
+	await two.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Figur', exact: true }).click();
+	await write(two, '// Ben\n');
+	await expect(editor(one)).toContainText('// Ben');
+	await expect(one.getByText(`${ben.name} sieht deinen Code`)).toBeVisible();
+	await teacher.reload();
+	await expect(teacher.getByRole('row', { name: ben.name })).toContainText(`arbeitet mit bei ${mira.name}`);
+	await expect(teacher.getByText('2 von 2 haben begonnen.')).toBeVisible();
+	for (const page of [teacher, one, two]) await page.context().close();
+});

@@ -197,6 +197,18 @@ CREATE TABLE shares (
 	PRIMARY KEY (project_id, user_id)
 );
 CREATE INDEX shares_user ON shares(user_id);
+`, `
+-- A software project: the students may invite each other to their copies.
+ALTER TABLE tasks ADD COLUMN team INTEGER NOT NULL DEFAULT 0;
+-- Whom the owner of a copy may invite: those who have the task in the same course.
+CREATE VIEW copy_mates AS
+	SELECT DISTINCT c.project_id, u.id AS user_id, u.name
+	FROM copies c
+	JOIN tasks t ON t.id = c.task_id AND t.team
+	JOIN task_courses tc ON tc.task_id = t.id
+	JOIN course_members own ON own.course_id = tc.course_id AND own.user_id = c.user_id
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id <> c.user_id
+	JOIN users u ON u.id = cm.user_id AND u.role = 'student' AND NOT u.disabled;
 `}
 
 func openDB(dir string) (*sql.DB, error) {

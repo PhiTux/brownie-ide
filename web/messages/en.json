@@ -421,5 +421,19 @@
 	"request_waiting": "Asked, waiting for an answer",
 	"request_minutes": "Requests are for",
 	"request_text": "During the working time you see the code only with permission. The request appears in the student's browser.",
-	"error_request_over": "The request no longer exists."
+	"error_request_over": "The request no longer exists.",
+	"task_kind": "Kind",
+	"task_kind_single": "Assignment",
+	"task_kind_team": "Software project",
+	"task_kind_single_text": "Everybody works alone. They can only invite teachers.",
+	"task_kind_team_text": "The students of a course can invite each other to their project and write in it together.",
+	"task_team_text": "This is a software project: you can write it together. One of you starts it and invites the others from the course.",
+	"task_join_in": "Work with {name}",
+	"task_begin_own": "Start one of your own",
+	"copies_with": "works with {names}",
+	"share_invite_team": "Invite",
+	"share_whom_team": "Whom",
+	"share_mates": "From your course",
+	"share_invite_text_team": "Whoever is invited can open the project and write in it. You see who is there, and can end it at any time.",
+	"share_nobody_team": "There is nobody left to invite."
 }
