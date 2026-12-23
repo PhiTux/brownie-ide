@@ -23,7 +23,7 @@ test('a request during the working time, and writing together', async ({ browser
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
 	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
 	const { task } = await school.project('Zusammen');
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: Date.now() + 3_600_000, published: true });
+	await school.assign(task, course, Date.now() + 3_600_000);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 
 	const student = await school.open(browser, mira.login);
@@ -35,13 +35,14 @@ test('a request during the working time, and writing together', async ({ browser
 	await teacher.getByRole('link', { name: 'Zusammen' }).click();
 	const ask = teacher.getByRole('button', { name: `Zugriff bei ${mira.name} anfragen` });
 
+	await expect(ask).toHaveText('Zugriff anfragen (90 min)');
 	// Declined, then allowed.
 	await ask.click();
 	await expect(teacher.getByText('Angefragt, wartet auf Antwort')).toBeVisible();
 	await expect(student.getByText(`${lena.name} möchte deinen Code öffnen und mitschreiben.`)).toBeVisible();
 	await student.getByRole('button', { name: 'Ablehnen' }).click();
 	await ask.click();
-	await student.getByRole('button', { name: 'Erlauben' }).click();
+	await student.getByRole('button', { name: 'Erlauben (90 min)' }).click();
 	await expect(student.getByText(`${lena.name} kann deinen Code öffnen`)).toBeVisible();
 	await teacher.getByRole('row', { name: mira.name }).getByRole('link', { name: 'Öffnen' }).click();
 	await expect(teacher.getByText(`${mira.name} hat den Code bis`)).toBeVisible();
@@ -138,7 +139,7 @@ test('a software project that two students write', async ({ browser, school }) =
 	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
 	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByRole('checkbox', { name: 'Softwareprojekt' }).check()]);
 	await teacher.goto(`/#/tasks/${task}`);
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, published: true });
+	await school.assign(task, course, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [{ id: '1', class: 'T', name: 'Ein Test' }], hidden: [], classes: { T: 'AAAA' } });
 
 	const one = await school.open(browser, mira.login);

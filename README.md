@@ -33,22 +33,30 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 
 ## Run it
 
+With [docker-compose.yml](docker-compose.yml) in a directory of its own:
+
 ```sh
-docker build -t brownie .
-docker run -d --name brownie -p 8080:8080 -v brownie:/data brownie
-docker logs brownie      # shows the code for the first account
+docker compose up -d
+docker compose logs      # shows the code for the first account
 ```
 
 Then open <http://localhost:8080/#/setup> and create the first account with that code. The
 app works without an account too, projects then stay in the browser.
 
 For any other address than localhost, browsers require HTTPS, so put a reverse proxy in front.
-It has to pass on the `Host` header and WebSocket connections (`/api/`). A finished image is
-at `ghcr.io/phitux/brownie-ide`.
+It has to pass on the `Host` header and WebSocket connections (`/api/`). Finished images
+are at `ghcr.io/phitux/brownie-ide`, `latest` is the latest version. To build one yourself:
+`docker build -t brownie .`
 
 Everything is in the volume `/data`: `brownie.db` (SQLite) with accounts and projects, and
 `repos` with a Git repository per project. To back it up, stop the container and copy the
-directory. With `-e BROWNIE_DATA=` there are no accounts at all.
+directory. With `BROWNIE_DATA` set to nothing there are no accounts at all.
+
+To update: `docker compose pull && docker compose up -d`. Versions can be left out.
+If the database has to be changed for that, a copy of it goes into `backups` first, of which the
+last five are kept. An older image does not start with a newer database. To go back, stop the
+container, delete `brownie.db-wal` and `brownie.db-shm`, put the copy in the place of
+`brownie.db`, and start the older image. What was done since the update is lost then.
 
 ### Without Docker
 

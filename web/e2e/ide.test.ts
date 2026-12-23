@@ -34,10 +34,16 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 	const name = page.getByRole('textbox', { name: 'Name des Objekts' });
 	await expect(page.getByRole('textbox', { name: 'String farbe' })).toBeFocused();
 	await expect(name).toHaveValue('kreis1');
-	await page.getByRole('textbox', { name: 'String farbe' }).fill('rot');
+	await page.getByRole('textbox', { name: 'String farbe' }).fill('"rot"');
 	await page.getByRole('textbox', { name: 'double radius' }).fill('viel');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('dialog')).toContainText('Hier gehört eine Zahl hin');
+	await page.getByRole('textbox', { name: 'String farbe' }).fill('rot');
+	await page.getByRole('textbox', { name: 'double radius' }).fill('2,5');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('Text steht in Java in Anführungszeichen');
+	await expect(page.getByRole('dialog')).toContainText('Punkt statt des Kommas');
+	await page.getByRole('textbox', { name: 'String farbe' }).fill('„rot“'); // as an iPad types it
 	await page.getByRole('textbox', { name: 'double radius' }).fill('2');
 	await page.keyboard.press('Enter');
 	await expect(log(page)).toContainText('Kreis kreis1 = new Kreis("rot", 2);');
@@ -57,6 +63,9 @@ test('objects: create, call, look into, use as an argument', async ({ page }) =>
 	await expect(log(page)).toContainText('Zeichnung bild = new Zeichnung();');
 	await objectButton(page, 'bild').click();
 	await menu(page, /fuegeHinzu/);
+	await page.getByRole('textbox', { name: 'Form form' }).fill('bild');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('bild ist kein Objekt vom Typ Form');
 	await page.getByRole('textbox', { name: 'Form form' }).fill('kreis1');
 	await page.keyboard.press('Enter');
 	await objectButton(page, 'bild').click();
@@ -588,4 +597,107 @@ test('a click on a class shows its code, a right click its menu', async ({ page 
 	await classBox(page, 'A').focus();
 	await page.keyboard.press('Shift+F10');
 	await expect(page.getByRole('menuitem', { name: 'new A()' })).toBeVisible();
+});
+
+test('files that are no classes are renamed and deleted at their tabs', async ({ page }) => {
+	const read = 'public class Leser { public static void main(String[] a) throws Exception { System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of("neu.csv")) + "!"); } }';
+	await open(page, { 'Leser.java': read, 'alt.txt': 'eins', 'README.TXT': 'Hallo' });
+	const tabs = page.getByRole('navigation', { name: 'Dateien' });
+	await tabs.getByRole('button', { name: 'alt.txt' }).click();
+	await tabs.getByRole('button', { name: 'alt.txt' }).click({ button: 'right' });
+	await menu(page, 'Umbenennen');
+	const name = page.getByRole('textbox', { name: 'Name der Datei' });
+	for (const [text, problem] of [
+		['Neu.java', 'Endung passt nicht'],
+		['readme.txt', 'gibt es schon'],
+		['a/b.txt', 'geht nicht']
+	]) {
+		await name.fill(text);
+		await page.keyboard.press('Enter');
+		await expect(page.getByRole('dialog')).toContainText(problem);
+	}
+	await name.fill('neu.csv');
+	await page.keyboard.press('Enter');
+	await expect(tabs.getByRole('button', { name: 'neu.csv' })).toHaveAttribute('aria-current', 'true');
+	await expect(page.locator('.cm-content')).toHaveText('eins');
+	await page.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(log(page)).toContainText('eins!');
+
+	await tabs.getByRole('button', { name: 'README.TXT' }).click({ button: 'right' });
+	await menu(page, 'Löschen');
+	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+	await expect(tabs).not.toContainText('README');
+});
+
+test('blocks in the code have colours, unless they are switched off', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A {\n    void f(int x) {\n        if (x > 0) {\n            x--;\n        }\n    }\n}\n' });
+	const boxes = page.locator('.cm-scope');
+	await expect(boxes).toHaveCount(3);
+	// Only what is between the braces, not the head of the method.
+	const filled = (line: number, column: number) =>
+		page.locator('.cm-scope-method path').evaluate(
+			(path: SVGPathElement, { line, column }) => {
+				const text = document.createTreeWalker(document.querySelectorAll('.cm-line')[line], NodeFilter.SHOW_TEXT);
+				const range = document.createRange();
+				// The middle of a letter, across the pieces that the colours make of a line.
+				for (let left = column; text.nextNode(); left -= text.currentNode.textContent!.length) {
+					if (left >= text.currentNode.textContent!.length) continue;
+					range.setStart(text.currentNode, left);
+					range.setEnd(text.currentNode, left + 1);
+					break;
+				}
+				const letter = range.getBoundingClientRect();
+				const box = path.ownerSVGElement!.getBoundingClientRect();
+				return path.isPointInFill(new DOMPoint(letter.x + letter.width / 2 - box.x, letter.y + letter.height / 2 - box.y));
+			},
+			{ line, column }
+		);
+	// "    void f(int x) {" up to the brace, the lines inside, and "    }".
+	for (const [line, column, inside] of [[1, 4, false], [1, 18, false], [2, 8, true], [3, 12, true], [4, 8, true], [5, 3, true], [5, 4, false], [6, 0, false]] as const) expect(await filled(line, column), `${line}:${column}`).toBe(inside);
+	// It begins right after the brace, on the same line.
+	const [method, head, end] = await Promise.all([page.locator('.cm-scope-method').boundingBox(), page.locator('.cm-line').nth(1).boundingBox(), page.locator('.cm-line').nth(5).boundingBox()]);
+	expect(Math.abs(method!.y - head!.y)).toBeLessThan(2);
+	expect(Math.abs(method!.y + method!.height - end!.y - end!.height)).toBeLessThan(2);
+	await page.getByRole('button', { name: 'Einstellungen' }).click();
+	await page.getByRole('menuitemradio', { name: 'Aus', exact: true }).click();
+	await expect(boxes).toHaveCount(0);
+	await page.reload();
+	await ready(page);
+	await expect(page.locator('.cm-line').first()).toBeVisible();
+	await expect(boxes).toHaveCount(0);
+});
+
+test('the code can be made larger and smaller', async ({ page }) => {
+	await open(page, { 'A.java': `public class A {\n    void f() {\n        int x;\n    }\n}\n${'// Zeile\n'.repeat(80)}` });
+	const line = page.locator('.cm-line').nth(2);
+	const height = async () => (await line.boundingBox())!.height;
+	const percent = page.getByRole('button', { name: /zurück auf 100 %/ });
+	const before = await height();
+	await page.getByRole('button', { name: /^Größer/ }).click();
+	await expect(percent).toHaveText('110 %');
+	await expect.poll(height).toBeCloseTo(before * 1.1, 0);
+	await line.click();
+	await page.keyboard.press('Control++');
+	await expect(percent).toHaveText('125 %');
+	await page.keyboard.press('Control+-');
+	await page.keyboard.press('Control+-');
+	await page.keyboard.press('Control+-');
+	await expect(percent).toHaveText('90 %');
+	await line.hover();
+	await page.keyboard.down('Control');
+	for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -100);
+	await page.keyboard.up('Control');
+	await expect(percent).toHaveText('150 %');
+	// The coloured blocks and the numbers go along.
+	await expect(async () => {
+		const [box, number, code] = await Promise.all([page.locator('.cm-scope-method').boundingBox(), page.locator('.cm-lineNumbers .cm-gutterElement', { hasText: /^3$/ }).boundingBox(), line.boundingBox()]);
+		expect(Math.abs(number!.y - code!.y)).toBeLessThan(2);
+		expect(Math.abs(box!.y - (code!.y - code!.height))).toBeLessThan(2);
+		expect(Math.abs(box!.height - 3 * code!.height)).toBeLessThan(2);
+	}).toPass();
+	await page.reload();
+	await expect(percent).toHaveText('150 %');
+	await percent.click();
+	await expect(percent).toHaveText('100 %');
+	await expect.poll(height).toBeCloseTo(before, 0);
 });

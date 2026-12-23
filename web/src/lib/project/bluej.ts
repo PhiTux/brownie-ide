@@ -34,6 +34,13 @@ const TEXT = /\.(java|txt|md|csv|json|xml|html?|properties|ini|yml|yaml)$/i;
 const NATIVE = /\.(dll|so|dylib|jnilib)$/i;
 const PACKAGE_FILE = /(^|\/)(package\.bluej|bluej\.pkg)$/;
 
+/** What a file is by its name; the content of a renamed one has to stay of the same sort. */
+export function sortOf(path: string): 'source' | 'text' | 'library' | 'binary' | 'none' {
+	if (JUNK.test(path) || NATIVE.test(path) || PACKAGE_FILE.test(path)) return 'none';
+	if (/\.java$/i.test(path)) return 'source';
+	return TEXT.test(path) ? 'text' : /\.jar$/i.test(path) ? 'library' : 'binary';
+}
+
 export function importFiles(files: Files): Imported {
 	const root = findRoot([...files.keys()].filter((path) => !JUNK.test(path)));
 	const result = readFiles(files, root);

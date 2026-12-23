@@ -8,12 +8,13 @@
 
 	interface Props {
 		task: string;
-		/** assign: gives it to a course, or changes how; release: shows the solution to a course; publish: shows the task to a course, or without one what has changed. */
+		/** assign: gives it to a course, or changes until when; release: shows the solution to a course; publish: shows the task to a course, or without one what has changed. */
 		mode: 'assign' | 'release' | 'publish';
 		course?: string;
 		/** Of the course, for a new task. */
 		folder?: string | null;
-		ondone: (course?: string) => void;
+		/** task: another one, if the course has got a copy. */
+		ondone: (task: string) => void;
 		onclose: () => void;
 	}
 	let { task, mode, course, folder, ondone, onclose }: Props = $props();
@@ -23,7 +24,7 @@
 	async function change(what: object) {
 		try {
 			await api('PUT', `tasks/${task}/courses/${course}`, what);
-			ondone(course);
+			ondone(task);
 			onclose();
 		} catch (error) {
 			problem = explain(error);
@@ -33,7 +34,7 @@
 	function published() {
 		if (mode === 'release') return void change({ showSolution: true });
 		if (course) return void change({ published: true });
-		ondone();
+		ondone(task);
 		onclose();
 	}
 	// svelte-ignore state_referenced_locally
@@ -43,7 +44,7 @@
 			if (mode === 'assign') return;
 			const { published: last } = answer;
 			// Without a course, it is about what has changed.
-			if (!last || (mode === 'release' ? !last.solution : !course || answer.changed > last.time)) publishing = true;
+			if (!last || (mode === 'release' ? !last.solution : !course || answer.changes.length)) publishing = true;
 			else published();
 		},
 		(error) => (problem = explain(error))
@@ -58,5 +59,5 @@
 {:else if details && publishing}
 	<PublishDialog task={details} quick={!details.published} onpublished={published} {onclose} />
 {:else if details && mode === 'assign'}
-	<AssignDialog task={details} {course} {folder} onsaved={(to) => (ondone(to), onclose())} {onclose} />
+	<AssignDialog task={details} {course} {folder} onsaved={(made) => (ondone(made), onclose())} {onclose} />
 {/if}

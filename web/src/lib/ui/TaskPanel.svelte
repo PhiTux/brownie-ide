@@ -5,6 +5,7 @@
 	import Compare from './Compare.svelte';
 	import { momentOf } from './dates';
 	import Dialog from './Dialog.svelte';
+	import Markdown from './Markdown.svelte';
 
 	let { task }: { task: CopyTask } = $props();
 	const info = $derived(task.info);
@@ -52,7 +53,7 @@
 			{#each info.conflicts as path (path)}<button type="button" class="link-button" onclick={() => show(path)}>{m.task_compare({ file: path })}</button>{/each}
 		</div>
 	{/if}
-	<p class="text">{info.text}</p>
+	{#if info.text}<Markdown text={info.text} />{/if}
 	{#if info.team}<p>{m.task_team_text()}</p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	<p class="muted">{info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>
@@ -92,10 +93,6 @@
 	h2 {
 		font-size: 24px;
 		letter-spacing: -0.01em;
-	}
-	.text {
-		overflow-wrap: anywhere;
-		white-space: pre-wrap;
 	}
 	.button {
 		align-self: flex-start;

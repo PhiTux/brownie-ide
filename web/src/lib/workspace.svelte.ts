@@ -3,8 +3,8 @@ import { analyse, arrows, binaryName, className, codeOnly, isClassName, type Sou
 import { formatValue, isObject, shortType, type JavaValue, writeArgument } from './java/values';
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
-import type { Imported } from './project/bluej';
-import type { Project } from './project/project';
+import { sortOf, type Imported } from './project/bluej';
+import { fileName, type Project } from './project/project';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
 import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
 
@@ -189,6 +189,34 @@ export class Workspace {
 		}
 	}
 
+	/** Why a file that is no class can't get this name, or null. */
+	fileNameProblem(path: string, name: string): 'invalid' | 'sort' | 'taken' | null {
+		if (name !== fileName(name)) return 'invalid';
+		if (sortOf(name) !== sortOf(path)) return 'sort';
+		const target = (path.slice(0, path.lastIndexOf('/') + 1) + name).toLowerCase();
+		return [...this.project.files.keys()].some((other) => other !== path && other.toLowerCase() === target) ? 'taken' : null;
+	}
+
+	/** Renames a file that is no class, also for the running JVM. */
+	async renameFile(path: string, name: string) {
+		const active = this.active === path;
+		const target = this.project.renameOther(path, name);
+		if (target === path) return;
+		if (active) this.active = target;
+		if (isLibrary(path)) return this.#findLibraries(); // The classes in it are the same.
+		try {
+			await this.#session?.deleteFile(path);
+			await this.#session?.writeFile(target, this.project.text(target)?.toString() ?? this.project.binaries().get(target)!);
+		} catch (error) {
+			this.#report(error as SessionError);
+		}
+	}
+
+	#findLibraries() {
+		this.#libraries = {};
+		for (const [path, data] of this.project.binaries()) if (isLibrary(path)) this.#libraries[path.slice(path.lastIndexOf('/') + 1)] = data;
+	}
+
 	/** Removes a file that is no class, also for the running JVM. */
 	async removeFile(path: string) {
 		this.project.remove(path);
@@ -197,8 +225,7 @@ export class Workspace {
 		try {
 			if (!isLibrary(path)) return await session.deleteFile(path);
 			if (this.running) await this.stop();
-			this.#libraries = {};
-			for (const [other, data] of this.project.binaries()) if (isLibrary(other)) this.#libraries[other.slice(other.lastIndexOf('/') + 1)] = data;
+			this.#findLibraries();
 			await session.setLibraries({ ...this.#libraries, ...(this.#hasJUnit ? await loadJUnit() : {}) });
 			// The classes may have needed it.
 			this.#classes.clear();
@@ -373,6 +400,16 @@ export class Workspace {
 		const info = this.sources.get(path);
 		if (!info || this.stale.has(path)) return null;
 		return this.describe(binaryName(path, info)).catch(() => null);
+	}
+
+	/** Whether an object of this type can be where the other type is wanted. */
+	async accepts(wanted: string, type: string): Promise<boolean> {
+		// What can't be found out here, the JVM says.
+		if (type === wanted || wanted === 'java.lang.Object' || type.endsWith('[]') || wanted.endsWith('[]')) return true;
+		const info = await this.describe(type).catch(() => null);
+		if (!info) return true;
+		for (const above of [info.superclass, ...info.interfaces]) if (above && above !== 'java.lang.Object' && (await this.accepts(wanted, above))) return true;
+		return false;
 	}
 
 	/** The methods to offer for an object, by the class that declares them. */

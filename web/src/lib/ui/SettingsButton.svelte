@@ -4,7 +4,7 @@
 	import { getLocale, type Locale } from '../paraglide/runtime';
 	import Gear from './icons/Gear.svelte';
 	import Menu, { type MenuContent, type MenuItem } from './Menu.svelte';
-	import { setLanguage, theme, type Theme } from './theme.svelte';
+	import { scopes, setLanguage, theme, type Theme } from './theme.svelte';
 
 	/** The name of the user, with everything about the account and the app behind it. */
 	let { main = [], leaving }: { main?: MenuItem[]; /** Comes before logging out. */ leaving?: () => Promise<unknown> } = $props();
@@ -38,6 +38,18 @@
 				choose: (choice) => {
 					theme.set(choice as Theme);
 					void account.saveSettings({ theme: choice as Theme });
+				}
+			},
+			{
+				title: m.settings_scopes(),
+				options: [
+					{ value: 'on', text: m.settings_on() },
+					{ value: 'off', text: m.settings_off() }
+				],
+				current: scopes.shown ? 'on' : 'off',
+				choose: (choice) => {
+					scopes.set(choice === 'on');
+					void account.saveSettings({ scopes: choice === 'on' });
 				}
 			}
 		],

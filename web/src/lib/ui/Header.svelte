@@ -26,7 +26,7 @@
 				{#each links as link (link.id)}<a href="#{link.id}" aria-current={page.route.id === link.id || (link.id !== '/' && page.route.id?.startsWith(link.id)) ? 'page' : undefined}>{link.text}</a>{/each}
 			</nav>
 		{:else}
-			<strong>BROWNIE</strong>
+			<strong>Brownie</strong>
 			<span class="subtitle">{m.app_subtitle()}</span>
 		{/if}
 		<span class="space"></span>

@@ -17,7 +17,7 @@
 	}
 	let { title, text, action, projects, folders, ondone, onclose }: Props = $props();
 	let chosen = $state('');
-	const options = $derived(projects.map((project) => ({ value: project.id, text: project.name, hint: folderPath(folders, project.folder) })).sort((a, b) => byName(a.hint, b.hint) || byName(a.text, b.text)));
+	const options = $derived(projects.map((project) => ({ value: project.id, text: project.name, hint: [folderPath(folders, project.folder), ...project.courses].filter(Boolean).join(' · ') })).sort((a, b) => byName(a.hint, b.hint) || byName(a.text, b.text)));
 	const found = $derived(projects.find((project) => project.id === chosen));
 </script>
 

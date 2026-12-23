@@ -35,7 +35,7 @@ function escape(text: string, quote: string): string {
 
 export type Argument = number | string | boolean | null | bigint | { id: number } | Argument[];
 
-export type ArgumentProblem = 'empty' | 'integer' | 'range' | 'number' | 'boolean' | 'char' | 'array' | 'object';
+export type ArgumentProblem = 'empty' | 'string' | 'integer' | 'range' | 'long' | 'number' | 'comma' | 'double' | 'float' | 'boolean' | 'char' | 'array' | 'object';
 
 export class ArgumentError extends Error {
 	constructor(readonly problem: ArgumentProblem) {
@@ -60,10 +60,19 @@ const BOXES: Record<string, string> = {
 	'java.lang.Character': 'char'
 };
 
+/** An iPad types quotes that Java doesn't know. */
+export function straighten(text: string): string {
+	if (!text.includes('"')) text = text.replace(/[“”„]/g, '"');
+	return /["']/.test(text) ? text : text.replace(/[‘’‚]/g, "'");
+}
+
+const INTEGER = /^[+-]?(0|[1-9](_*\d)*)(l?)$/i;
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?([df]?)$/i;
+
 /**
- * Reads what the user typed for a parameter. objects are the names on the
- * object bench. Text needs no quotes, so that beginners are not held up;
- * with quotes it is always text, and never the object of that name.
+ * Reads what the user typed for a parameter, which has to be as in Java.
+ * objects are the names on the object bench. Only for byte and short, which
+ * have no literals, a cast is not asked for.
  */
 export function parseArgument(input: string, type: string, objects: Map<string, number>): Argument {
 	const text = input.trim();
@@ -71,94 +80,82 @@ export function parseArgument(input: string, type: string, objects: Map<string, 
 	const boxed = BOXES[type];
 	const primitive = boxed ?? type;
 
-	if (type === 'java.lang.String') {
-		if (object !== undefined) return { id: object };
-		if (text === 'null') return null;
-		return quoted(text, '"') ?? input;
-	}
 	if (text === '') throw new ArgumentError('empty');
-	if (primitive in RANGES) {
-		if (boxed && text === 'null') return null;
-		if (boxed && object !== undefined) return { id: object };
-		const digits = text.replaceAll('_', '').replace(/l$/i, '');
-		if (!/^[+-]?\d+$/.test(digits)) throw new ArgumentError('integer');
-		const value = BigInt(digits.replace(/^\+/, ''));
-		const [min, max] = RANGES[primitive];
-		if (value < min || value > max) throw new ArgumentError('range');
-		return primitive === 'long' ? value : Number(value);
-	}
-	if (primitive === 'double' || primitive === 'float') {
-		if (boxed && text === 'null') return null;
-		if (boxed && object !== undefined) return { id: object };
-		return decimal(text);
-	}
-	if (primitive === 'boolean') {
-		if (boxed && text === 'null') return null;
-		if (text === 'true') return true;
-		if (text === 'false') return false;
-		throw new ArgumentError('boolean');
-	}
-	if (primitive === 'char') {
-		if (boxed && text === 'null') return null;
-		const char = quoted(text, "'") ?? text;
-		if (char.length !== 1) throw new ArgumentError('char');
-		return char;
-	}
+	if (!boxed && (primitive in RANGES || /^(double|float|boolean|char)$/.test(primitive))) return literal(text, primitive, false);
 	if (text === 'null') return null;
 	if (object !== undefined) return { id: object };
+	if (boxed) return literal(text, primitive, true);
+	if (type === 'java.lang.String') {
+		const string = quoted(text, '"');
+		if (string === null) throw new ArgumentError('string');
+		return string;
+	}
 	if (type.endsWith('[]')) {
-		const inner = /^\{([^]*)\}$/.exec(text) ?? /^\[([^]*)\]$/.exec(text);
+		const inner = /^(?:new\s+[^{}()]+\[\s*\]\s*)?\{([^]*)\}$/.exec(text);
 		if (!inner) throw new ArgumentError('array');
 		return splitList(inner[1]).map((part) => parseArgument(part, type.slice(0, -2), objects));
 	}
 	// Object, Comparable, Number: whatever the literal is.
 	if (/^java\.lang\.(Object|Comparable|Number|CharSequence)$/.test(type)) {
-		const string = quoted(text, '"');
-		if (string !== null) return string;
-		if (text === 'true' || text === 'false') return text === 'true';
-		if (/^[+-]?\d+$/.test(text)) return parseArgument(text, 'int', objects);
-		if (/^[+-]?[\d.]/.test(text)) return decimal(text);
+		if (!type.endsWith('Number')) {
+			const string = quoted(text, '"');
+			if (string !== null) return string;
+		}
+		if (/Object|Comparable/.test(type) && (text === 'true' || text === 'false')) return text === 'true';
+		if (!type.endsWith('CharSequence')) {
+			if (INTEGER.test(text)) return literal(text, 'int', false);
+			if (/^[+-]?[\d.]/.test(text)) return literal(text, 'double', false);
+		}
 	}
 	throw new ArgumentError('object');
 }
 
-/** An argument as it has to be in Java. The user may leave out quotes and the like. */
+/** exact: for a box, Java does not make a double of an int. */
+function literal(text: string, type: string, exact: boolean): number | bigint | boolean | string {
+	if (type === 'boolean') {
+		if (text === 'true' || text === 'false') return text === 'true';
+		throw new ArgumentError('boolean');
+	}
+	if (type === 'char') {
+		const char = quoted(text, "'");
+		if (char?.length !== 1) throw new ArgumentError('char');
+		return char;
+	}
+	const integer = INTEGER.exec(text);
+	if (type in RANGES) {
+		if (!integer || (integer[3] && type !== 'long')) throw new ArgumentError('integer');
+		const value = BigInt(text.replace(/[+_l]/gi, ''));
+		const within = ([min, max]: [bigint, bigint]) => value >= min && value <= max;
+		if (!within(RANGES[type])) throw new ArgumentError('range');
+		if (type !== 'long') return Number(value);
+		if (!integer[3] && (exact || !within(RANGES.int))) throw new ArgumentError('long');
+		return value;
+	}
+	if (/^[+-]?\d+,\d+[df]?$/i.test(text)) throw new ArgumentError('comma');
+	const decimal = DECIMAL.exec(text);
+	if (!decimal) throw new ArgumentError('number');
+	const suffix = decimal[3].toLowerCase();
+	const whole = /^[+-]?\d+$/.test(text);
+	if (type === 'float' && suffix !== 'f' && (exact || !whole)) throw new ArgumentError('float');
+	if (type === 'double' && exact && (whole || suffix === 'f')) throw new ArgumentError('double');
+	return Number(suffix ? text.slice(0, -1) : text);
+}
+
+/** An argument that was read, as it has to be in Java: arrays and some numbers need more there. */
 export function writeArgument(input: string, type: string, value: unknown): string {
 	const text = input.trim();
-	if (value === null) return 'null';
-	if (type.endsWith('[]') && Array.isArray(value)) return `new ${shortType(type)} ${writeArray(text, type, value)}`;
-	if (typeof value === 'object') return text; // the name of an object
+	if (Array.isArray(value) && text.startsWith('{')) return `new ${shortType(type)} ${text}`;
 	const primitive = BOXES[type] ?? type;
-	if (typeof value === 'string') return formatValue({ type: primitive === 'char' ? 'char' : 'java.lang.String', value });
-	if (primitive in RANGES) {
-		if (primitive === 'byte' || primitive === 'short') return `(${primitive}) ${value}`;
-		const [min, max] = RANGES.int;
-		return `${value}${primitive === 'long' && (type !== 'long' || BigInt(value as bigint) < min || BigInt(value as bigint) > max) ? 'L' : ''}`;
-	}
-	if (typeof value !== 'number') return String(value);
-	const number = text.replace(',', '.');
-	if (primitive === 'float') return /f$/i.test(number) || (type === 'float' && /^[+-]?\d+$/.test(number)) ? number : `${number.replace(/d$/i, '')}f`;
-	return type === 'java.lang.Double' && /^[+-]?\d+$/.test(number) ? `${number}.0` : number;
-}
-
-function writeArray(text: string, type: string, values: unknown[]): string {
-	const inner = type.slice(0, -2);
-	const parts = splitList(text.slice(1, -1)).map((part, i) => (Array.isArray(values[i]) ? writeArray(part, inner, values[i]) : writeArgument(part, inner, values[i])));
-	return `{${parts.join(', ')}}`;
-}
-
-function decimal(text: string): number {
-	// A comma as in German is what many type at first.
-	const number = text.replace(/^([+-]?\d+),(\d+)$/, '$1.$2').replace(/(?<=[\d.])[df]$/i, '');
-	if (!/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(number)) throw new ArgumentError('number');
-	return Number(number);
+	return typeof value === 'number' && (primitive === 'byte' || primitive === 'short') ? `(${primitive}) ${text}` : text;
 }
 
 function quoted(text: string, quote: string): string | null {
-	if (text.length < 2 || text[0] !== quote || text.at(-1) !== quote) return null;
-	return text.slice(1, -1).replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_, code, char) => {
+	const inside = quote === '"' ? /^"((?:[^"\\\n]|\\(?:[btnfrs0"'\\]|u[0-9a-f]{4}))*)"$/i : /^'([^'\\\n]|\\(?:[btnfrs0"'\\]|u[0-9a-f]{4}))'$/i;
+	const found = inside.exec(text);
+	if (!found) return null;
+	return found[1].replace(/\\(?:u([0-9a-f]{4})|(.))/gi, (_, code, char) => {
 		if (code) return String.fromCharCode(parseInt(code, 16));
-		return { n: '\n', t: '\t', r: '\r', '0': '\0' }[char as string] ?? char;
+		return { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', s: ' ', '0': '\0' }[char as string] ?? char;
 	});
 }
 

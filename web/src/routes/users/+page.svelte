@@ -70,7 +70,7 @@
 	}
 </script>
 
-<svelte:head><title>{m.nav_users()} – BROWNIE</title></svelte:head>
+<svelte:head><title>{m.nav_users()} – Brownie</title></svelte:head>
 <Header />
 <main class="page-main">
 	<div class="page-head">

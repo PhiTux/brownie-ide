@@ -391,6 +391,7 @@ func keepAdmin(tx *sql.Tx) error {
 type userSettings struct {
 	Theme    *string `json:"theme"`
 	Language *string `json:"language"`
+	Scopes   *bool   `json:"scopes"`
 }
 
 func (s *Server) accountRoutes() {
@@ -403,7 +404,7 @@ func (s *Server) accountRoutes() {
 		var settings *userSettings
 		if c.user != nil {
 			settings = new(userSettings)
-			if err := s.db.QueryRow(`SELECT course_id, theme, language FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language); err != nil {
+			if err := s.db.QueryRow(`SELECT course_id, theme, language, scopes FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language, &settings.Scopes); err != nil {
 				return nil, err
 			}
 		}
@@ -419,7 +420,7 @@ func (s *Server) accountRoutes() {
 		if in.Theme != nil && !slices.Contains([]string{"light", "dark", "system"}, *in.Theme) || in.Language != nil && !slices.Contains([]string{"de", "en"}, *in.Language) {
 			return nil, errInvalid
 		}
-		_, err := s.db.Exec(`UPDATE users SET theme = coalesce(?, theme), language = coalesce(?, language) WHERE id = ?`, in.Theme, in.Language, c.user.ID)
+		_, err := s.db.Exec(`UPDATE users SET theme = coalesce(?, theme), language = coalesce(?, language), scopes = coalesce(?, scopes) WHERE id = ?`, in.Theme, in.Language, in.Scopes, c.user.ID)
 		return ok, err
 	})
 

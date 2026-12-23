@@ -29,7 +29,7 @@
 	{#each asked as share (share.project + share.user)}
 		<div class="asked">
 			<i></i>
-			<p>{share.project === project ? m.share_asked({ name: share.person }) : m.share_asked_project({ name: share.person, project: share.name })} {m.share_minutes({ count: share.minutes ?? 0 })}</p>
+			<p>{share.project === project ? m.share_asked({ name: share.person }) : m.share_asked_project({ name: share.person, project: share.name })}</p>
 			<button type="button" class="button primary" onclick={() => run(sharing.allow(share))}>{m.share_allow()}</button>
 			<button type="button" class="button" onclick={() => run(sharing.end(share.project, share.user))}>{m.share_deny()}</button>
 		</div>

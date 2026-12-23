@@ -2,8 +2,8 @@ import 'fake-indexeddb/auto';
 import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { analyse, arrows, codeOnly, template } from '../src/lib/java/source';
-import { ArgumentError, formatValue, parseArgument, shortType, writeArgument } from '../src/lib/java/values';
-import { importFiles } from '../src/lib/project/bluej';
+import { ArgumentError, formatValue, parseArgument, shortType, straighten, writeArgument } from '../src/lib/java/values';
+import { importFiles, sortOf } from '../src/lib/project/bluej';
 import { Project, fileName } from '../src/lib/project/project';
 import { formatProperties, parseProperties } from '../src/lib/project/properties';
 import { createProject, deleteProject, listProjects, openProject } from '../src/lib/project/store';
@@ -251,38 +251,60 @@ describe('arguments', () => {
 	};
 	it('are read by the type of the parameter', () => {
 		expect(parse(' 42 ', 'int')).toBe(42);
-		expect(parse('9223372036854775807', 'long')).toBe(9223372036854775807n);
-		expect(parse('1,5', 'double')).toBe(1.5);
+		expect(parse('1_000', 'int')).toBe(1000);
+		expect(parse('-9223372036854775808L', 'long')).toBe(-9223372036854775808n);
+		expect(parse('5', 'long')).toBe(5n);
+		expect(parse('1.5', 'double')).toBe(1.5);
 		expect(parse('2', 'double')).toBe(2);
+		expect(parse('1.5f', 'float')).toBe(1.5);
+		expect(parse('1e3', 'java.lang.Double')).toBe(1000);
 		expect(parse('true', 'boolean')).toBe(true);
 		expect(parse("'ä'", 'char')).toBe('ä');
-		expect(parse('x', 'char')).toBe('x');
+		expect(parse("'\\n'", 'char')).toBe('\n');
 		expect(parse('null', 'java.lang.Integer')).toBeNull();
 	});
-	it('take text with and without quotes', () => {
+	it('take text only with quotes', () => {
 		expect(parse('"a\\n\\"b"', 'java.lang.String')).toBe('a\n"b');
-		expect(parse('rot und gelb', 'java.lang.String')).toBe('rot und gelb');
-		expect(parse('', 'java.lang.String')).toBe('');
+		expect(parse('""', 'java.lang.String')).toBe('');
 		expect(parse('"kugel1"', 'java.lang.String')).toBe('kugel1');
+		for (const text of ['rot', "'rot'", '"rot', '"a"b"', '"\\q"', '5']) expect(problem(text, 'java.lang.String')).toBe('string');
+		expect(straighten('„rot“')).toBe('"rot"');
+		expect(straighten('"geht’s „so“"')).toBe('"geht’s „so“"');
+		expect(straighten('‘a’')).toBe("'a'");
 	});
 	it('take objects and arrays', () => {
 		expect(parse('kugel1', 'Kugel')).toEqual({ id: 7 });
 		expect(parse('{1, 2,3}', 'int[]')).toEqual([1, 2, 3]);
+		expect(parse('new int[] {1}', 'int[]')).toEqual([1]);
 		expect(parse('{{1},{}}', 'int[][]')).toEqual([[1], []]);
-		expect(parse('{"a,b", c}', 'java.lang.String[]')).toEqual(['a,b', 'c']);
+		expect(parse('{"a,b", "c"}', 'java.lang.String[]')).toEqual(['a,b', 'c']);
 		expect(parse('{}', 'Kugel[]')).toEqual([]);
 		expect(parse('3', 'java.lang.Object')).toBe(3);
 		expect(parse('"3"', 'java.lang.Object')).toBe('3');
 	});
 	it('say what is wrong', () => {
-		expect(problem('1.5', 'int')).toBe('integer');
-		expect(problem('2147483648', 'int')).toBe('range');
-		expect(problem('', 'int')).toBe('empty');
-		expect(problem('abc', 'double')).toBe('number');
-		expect(problem('ja', 'boolean')).toBe('boolean');
-		expect(problem('ab', 'char')).toBe('char');
-		expect(problem('1, 2', 'int[]')).toBe('array');
-		expect(problem('kugel2', 'Kugel')).toBe('object');
+		for (const [text, type, wrong] of [
+			['1.5', 'int', 'integer'],
+			['010', 'int', 'integer'],
+			['5L', 'int', 'integer'],
+			['2147483648', 'int', 'range'],
+			['2147483648', 'long', 'long'],
+			['5', 'java.lang.Long', 'long'],
+			['', 'int', 'empty'],
+			['', 'java.lang.String', 'empty'],
+			['abc', 'double', 'number'],
+			['1,5', 'double', 'comma'],
+			['2', 'java.lang.Double', 'double'],
+			['1.5', 'float', 'float'],
+			['ja', 'boolean', 'boolean'],
+			['x', 'char', 'char'],
+			["'ab'", 'char', 'char'],
+			['1, 2', 'int[]', 'array'],
+			['{1, a}', 'int[]', 'integer'],
+			['{a}', 'java.lang.String[]', 'string'],
+			['kugel2', 'Kugel', 'object'],
+			['kugel1', 'int', 'integer']
+		]) expect(problem(text, type), text).toBe(wrong);
 	});
 	it('and results are shown as in Java', () => {
 		expect(shortType('java.util.Map<java.lang.String, java.util.List<a.B$C>>')).toBe('Map<String, List<B.C>>');
@@ -297,20 +319,24 @@ it('arguments are shown as valid Java', () => {
 	const objects = new Map([['k', 7]]);
 	const write = (text: string, type: string) => writeArgument(text, type, parseArgument(text, type, objects));
 	for (const [text, type, java] of [
-		['rot', 'java.lang.String', '"rot"'],
+		[' "rot" ', 'java.lang.String', '"rot"'],
 		['k', 'java.lang.String', 'k'],
-		['a', 'char', "'a'"],
-		['2', 'double', '2'],
-		['1,5', 'double', '1.5'],
-		['2', 'java.lang.Double', '2.0'],
-		['1.5', 'float', '1.5f'],
-		['5', 'long', '5'],
-		['5', 'java.lang.Long', '5L'],
-		['3000000000', 'long', '3000000000L'],
+		['1.5f', 'float', '1.5f'],
 		['5', 'byte', '(byte) 5'],
-		['k', 'Konto', 'k'],
 		['null', 'Konto', 'null'],
 		['{1, 2}', 'int[]', 'new int[] {1, 2}'],
-		['{{a}, {b, "c"}}', 'java.lang.String[][]', 'new String[][] {{"a"}, {"b", "c"}}']
+		['new int[] {1}', 'int[]', 'new int[] {1}'],
+		['{{"a"}, {}}', 'java.lang.String[][]', 'new String[][] {{"a"}, {}}']
 	]) expect(write(text, type)).toBe(java);
+});
+
+it('files that are no classes get other names of the same sort', () => {
+	const project = new Project();
+	project.addText('a/notiz.txt', 'eins');
+	project.files.set('a/bild.png', new Uint8Array([1]));
+	expect(project.renameOther('a/notiz.txt', 'liste.csv')).toBe('a/liste.csv');
+	expect(project.text('a/liste.csv')?.toString()).toBe('eins');
+	expect(project.renameOther('a/bild.png', 'foto.png')).toBe('a/foto.png');
+	expect([...project.files.keys()].sort()).toEqual(['a/foto.png', 'a/liste.csv']);
+	expect(['x.txt', 'x.java', 'x.jar', 'x.png', 'x.class', 'package.bluej', 'README.TXT'].map(sortOf)).toEqual(['text', 'source', 'library', 'binary', 'none', 'none', 'text']);
 });

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync"
+	"time"
 )
 
 type course struct {
@@ -50,8 +52,34 @@ func (s *Server) ownCourse(c *call) (string, error) {
 	return id, err
 }
 
-// newCode has 40 bits, too many to try them out.
-func newCode() string { return strings.ToUpper(strings.ReplaceAll(newPassword(), "-", "")[:8]) }
+// newCode is short, for a class to copy from the board. So wrong ones are
+// counted, see guesses.
+func newCode() string { return strings.ToUpper(strings.ReplaceAll(newPassword(), "-", "")[:4]) }
+
+// guesses limits how many wrong codes all guests together can try. There are
+// 900,000 codes, so finding one takes days.
+type guesses struct {
+	mu    sync.Mutex
+	since time.Time
+	wrong int
+}
+
+const guessesPerMinute = 10
+
+func (g *guesses) allowed() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if time.Since(g.since) > time.Minute {
+		g.since, g.wrong = time.Now(), 0
+	}
+	return g.wrong < guessesPerMinute
+}
+
+func (g *guesses) failed() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.wrong++
+}
 
 func (s *Server) join(q querier, code, user string) (string, error) {
 	var id string
@@ -196,9 +224,18 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		code := newCode()
-		_, err = s.db.Exec(`UPDATE courses SET code = ? WHERE id = ?`, code, id)
-		return fields{"code": code}, err
+		// Another course may have the same one.
+		for range 20 {
+			code := newCode()
+			result, err := s.db.Exec(`UPDATE OR IGNORE courses SET code = ? WHERE id = ?`, code, id)
+			if err != nil {
+				return nil, err
+			}
+			if count, _ := result.RowsAffected(); count == 1 {
+				return fields{"code": code}, nil
+			}
+		}
+		return nil, errors.New("no free course code")
 	})
 
 	s.handle("DELETE /api/courses/{id}/code", staff, func(c *call) (any, error) {
@@ -307,7 +344,12 @@ func (s *Server) courseRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
+		key := "\x00join " + c.user.ID
+		if !s.attempts.allowed(key) {
+			return nil, refuse(http.StatusTooManyRequests, "slow-down")
+		}
 		_, err := s.join(s.db, cleanCode(in.Code), c.user.ID)
+		s.attempts.record(key, err == nil)
 		return ok, err
 	})
 
@@ -320,11 +362,15 @@ func (s *Server) courseRoutes() {
 		if in.Password == "" || in.Login == "" {
 			return nil, errInvalid
 		}
+		if !s.guesses.allowed() {
+			return nil, refuse(http.StatusTooManyRequests, "slow-down")
+		}
 		code := cleanCode(in.Code)
 		// First the code, so that nobody without one learns which names are taken.
 		if known, err := has(s.db, `SELECT 1 FROM courses WHERE code = ? AND archived = 0`, code); err != nil {
 			return nil, err
 		} else if !known {
+			s.guesses.failed()
 			return nil, refuse(http.StatusForbidden, "code-wrong")
 		}
 		created, err := s.createUsers([]newUser{{Name: in.Name, Login: in.Login, Role: "student", Password: in.Password}}, func(tx *sql.Tx, created []*createdUser) error {

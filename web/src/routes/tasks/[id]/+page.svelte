@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import { api, explain } from '#lib/account/api.js';
@@ -7,20 +8,22 @@
 	import CopyTable from '#lib/ui/CopyTable.svelte';
 	import { momentOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
+	import PublishState from '#lib/ui/PublishState.svelte';
 	import TaskFlow from '#lib/ui/TaskFlow.svelte';
+	import TaskText from '#lib/ui/TaskText.svelte';
 
 	const id = $derived(page.params.id!);
-	let task = $state.raw<TaskDetails | null>(null);
+	let loaded = $state.raw<TaskDetails | null>(null);
+	/** Not the one from before, while the next is loading. */
+	const task = $derived(loaded?.id === id ? loaded : null);
 	let problem = $state('');
 	let dialog = $state<'publish' | 'publish-here' | 'assign' | 'time' | 'release' | 'remove' | null>(null);
 	const close = () => (dialog = null);
-	// svelte-ignore state_referenced_locally
-	let chosen = $state(new URLSearchParams(page.url.hash.split('?')[1]).get('course') ?? '');
-	const course = $derived(task?.courses.find((c) => c.id === chosen) ?? task?.courses[0]);
+	const course = $derived(task?.course);
 
 	async function refresh() {
 		try {
-			task = await api<TaskDetails>('GET', `tasks/${id}`);
+			loaded = await api<TaskDetails>('GET', `tasks/${id}`);
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -40,40 +43,28 @@
 	}
 </script>
 
-<svelte:head><title>{task?.title ?? m.nav_tasks()} – BROWNIE</title></svelte:head>
+<svelte:head><title>{task?.title ?? m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
 <main class="page-main">
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#if task}
 		<div class="page-head">
 			<div>
-				<p><a href={course ? `#/tasks?course=${course.id}` : '#/tasks'}>{course ? m.tasks_of({ course: course.name }) : m.nav_tasks()}</a></p>
+				<p><a href={course ? `#/tasks?course=${course.id}` : '#/tasks'}>{course ? m.tasks_of({ course: titleOf(course) }) : m.nav_tasks()}</a></p>
 				<h1>{task.title}</h1>
 				{#if task.team}<p class="muted">{m.task_kind_team()}</p>{/if}
 			</div>
 			<div class="actions">
 				<a class="button" href="#/s/{task.project}">{m.task_open_project()}</a>
 				{#if task.solution}<a class="button" href="#/s/{task.solution}">{m.solution_open()}</a>{/if}
+				<button type="button" class={['button', !course && 'primary']} onclick={() => (dialog = 'assign')}>{course ? m.task_make_more() : m.task_make()}</button>
 			</div>
 		</div>
-		{#if task.text}<p class="text">{task.text}</p>{/if}
+		{#key id}<div class="panel"><TaskText task={id} title={task.title} text={task.text} limit="320px" onsaved={refresh} /></div>{/key}
 
-		{#if task.published && task.courses.some((c) => c.published)}
-			<section class="panel">
-				<div class="actions">
-					<button type="button" class={['button', task.changed > task.published.time && 'primary']} onclick={() => (dialog = 'publish')}>{m.publish_changes()}</button>
-				</div>
-				<p class="muted">{m.publish_when({ time: momentOf(task.published.time) })} {task.changed > task.published.time ? m.publish_changed() : ''}</p>
-			</section>
-		{/if}
+		<PublishState {task} publish={() => (dialog = 'publish')} />
 
 		<section>
-			<div class="page-head">
-				<div class="actions courses" role="group" aria-label={m.nav_courses()}>
-					{#each task.courses as c (c.id)}<button type="button" class={['button', c === course ? 'chosen' : 'plain']} aria-pressed={c === course} onclick={() => (chosen = c.id)}>{titleOf(c)}</button>{/each}
-				</div>
-				<button type="button" class="button" onclick={() => (dialog = 'assign')}>{task.courses.length ? m.task_make_more() : m.task_make()}</button>
-			</div>
 			{#if course}
 				<div class="page-head">
 					<p>
@@ -101,7 +92,7 @@
 {#if task && dialog === 'publish'}
 	<TaskFlow mode="publish" task={id} ondone={refresh} onclose={close} />
 {:else if task && dialog === 'assign'}
-	<TaskFlow mode="assign" task={id} ondone={(course) => (course && (chosen = course), void refresh())} onclose={close} />
+	<TaskFlow mode="assign" task={id} ondone={(made) => (made === id ? void refresh() : void goto(`#/tasks/${made}`))} onclose={close} />
 {:else if task && course && (dialog === 'time' || dialog === 'release' || dialog === 'publish-here')}
 	<TaskFlow mode={dialog === 'time' ? 'assign' : dialog === 'release' ? 'release' : 'publish'} task={id} course={course.id} ondone={refresh} onclose={close} />
 {:else if task && course && dialog === 'remove'}
@@ -109,11 +100,6 @@
 {/if}
 
 <style>
-	.text {
-		max-width: 75ch;
-		overflow-wrap: anywhere;
-		white-space: pre-wrap;
-	}
 	section {
 		display: flex;
 		flex-direction: column;
@@ -131,9 +117,5 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 10px 14px;
-	}
-	.chosen {
-		border-color: var(--accent);
-		color: var(--accent);
 	}
 </style>

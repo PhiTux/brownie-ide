@@ -37,6 +37,31 @@ export const theme = {
 	}
 };
 
+function scopesStored(): boolean {
+	try {
+		return localStorage.getItem('scopes') !== 'off';
+	} catch {
+		return true;
+	}
+}
+let scopesShown = $state(scopesStored());
+
+/** Whether the editor colours what is in the same braces. */
+export const scopes = {
+	get shown() {
+		return scopesShown;
+	},
+	set(on: boolean) {
+		scopesShown = on;
+		try {
+			if (on) localStorage.removeItem('scopes');
+			else localStorage.setItem('scopes', 'off');
+		} catch {
+			// As above.
+		}
+	}
+};
+
 /** All texts are made when the page loads, so it is loaded again. */
 export function setLanguage(language: Locale) {
 	if (language === getLocale()) return;

@@ -1,17 +1,18 @@
 <script lang="ts">
 	import { m } from '../paraglide/messages';
 	import type { Workspace } from '../workspace.svelte';
+	import { contextMenu } from './contextMenu';
 	import Close from './icons/Close.svelte';
 
 	/** What a project holds besides its classes: texts, pictures, JARs. */
-	let { workspace, remove }: { workspace: Workspace; /** Missing: not allowed. */ remove?: (path: string) => void } = $props();
+	let { workspace, open, remove }: { workspace: Workspace; /** Opens the menu of a file. Missing: not allowed, as below. */ open?: (path: string, anchor: HTMLElement) => void; remove?: (path: string) => void } = $props();
 	const files = $derived([...workspace.textFiles.map((path) => ({ path, text: true })), ...workspace.binaryFiles.map((path) => ({ path, text: false }))].sort((a, b) => a.path.localeCompare(b.path)));
 </script>
 
 {#if files.length}
 	<ul aria-label={m.files_other()}>
 		{#each files as { path, text } (path)}
-			<li>
+			<li {@attach open && contextMenu((anchor) => open(path, anchor))}>
 				{#if text}<button type="button" class="open" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)}>{path}</button>
 				{:else}<span>{path}</span>{/if}
 				{#if remove}<button type="button" class="remove" aria-label={m.file_delete_name({ name: path })} title={m.file_delete()} onclick={() => remove(path)}><Close /></button>{/if}

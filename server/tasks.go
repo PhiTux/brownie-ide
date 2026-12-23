@@ -1,10 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -55,11 +59,16 @@ func (s *Server) ownTask(c *call) (string, error) {
 	return id, err
 }
 
-func (s *Server) taskCourses(task string) ([]taskCourse, error) {
-	return list(s.db, func(row *sql.Rows, k *taskCourse) error {
+// courseOf returns the course that a task belongs to, or nil.
+func (s *Server) courseOf(task string) (*taskCourse, error) {
+	found, err := list(s.db, func(row *sql.Rows, k *taskCourse) error {
 		return row.Scan(&k.ID, &k.Name, &k.Year, &k.Due, &k.ShowSolution, &k.Folder, &k.Published)
 	},
-		`SELECT c.id, c.name, c.year, tc.due, tc.show_solution, tc.folder_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = tc.task_id) FROM task_courses tc JOIN courses c ON c.id = tc.course_id WHERE tc.task_id = ? ORDER BY c.archived, c.year DESC, c.name COLLATE NOCASE`, task)
+		`SELECT c.id, c.name, c.year, tc.due, tc.show_solution, tc.folder_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = tc.task_id) FROM task_courses tc JOIN courses c ON c.id = tc.course_id WHERE tc.task_id = ?`, task)
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
 }
 
 // taskVersion is a published state of a task.
@@ -83,6 +92,87 @@ func (s *Server) latestVersion(task string) (*taskVersion, error) {
 	return s.loadVersion(`task_id = ? ORDER BY id DESC LIMIT 1`, task)
 }
 
+// presentTask is what would be published now.
+type presentTask struct {
+	template *content
+	// By path, both without test classes.
+	solution map[string]string
+	// A hash of the test classes.
+	testSources string
+}
+
+func (s *Server) presentTask(task string) (*presentTask, error) {
+	var project, title string
+	var solution *string
+	if err := s.db.QueryRow(`SELECT t.template_id, t.solution_id, p.name FROM tasks t JOIN projects p ON p.id = t.template_id WHERE t.id = ?`, task).Scan(&project, &solution, &title); err != nil {
+		return nil, err
+	}
+	template, err := s.rooms.content(project)
+	if err != nil {
+		return nil, err
+	}
+	template.name = title
+	tests := map[string]string{}
+	for path, text := range template.texts {
+		if isTest(path, text) {
+			if solution == nil {
+				tests[path] = text
+			}
+			delete(template.texts, path)
+			delete(template.positions, path)
+		}
+	}
+	shown := map[string]string{}
+	if solution != nil {
+		end, err := s.rooms.content(*solution)
+		if err != nil {
+			return nil, err
+		}
+		for path, text := range end.texts {
+			if isTest(path, text) {
+				tests[path] = text
+			} else {
+				shown[path] = text
+			}
+		}
+	}
+	sum := sha256.Sum256([]byte(asJSON(tests))) // sorted by path
+	return &presentTask{template, shown, hex.EncodeToString(sum[:])}, nil
+}
+
+// changesSince returns which parts of a task differ from a published version.
+func (s *Server) changesSince(task string, version *taskVersion) ([]string, error) {
+	present, err := s.presentTask(task)
+	if err != nil {
+		return nil, err
+	}
+	before, err := contentOf(version.state)
+	if err != nil {
+		return nil, err
+	}
+	changes := []string{}
+	if !maps.EqualFunc(before.files(), present.template.files(), bytes.Equal) {
+		changes = append(changes, "template")
+	}
+	var solution string
+	var tests *string
+	if err := s.db.QueryRow(`SELECT solution, test_sources FROM task_versions WHERE id = ?`, version.id).Scan(&solution, &tests); err != nil {
+		return nil, err
+	}
+	var shown map[string]string
+	if err := json.Unmarshal([]byte(solution), &shown); err != nil {
+		return nil, err
+	}
+	if !maps.Equal(shown, present.solution) {
+		changes = append(changes, "solution")
+	}
+	// Older versions don't know their tests.
+	if tests != nil && *tests != present.testSources {
+		changes = append(changes, "tests")
+	}
+	return changes, nil
+}
+
 func (s *Server) taskRoutes() {
 	s.assignmentRoutes()
 
@@ -93,21 +183,22 @@ func (s *Server) taskRoutes() {
 		}
 		var title, text, project string
 		var solution *string
-		var changed int64
 		var team bool
-		if err := s.db.QueryRow(`SELECT a.name, t.text, t.team, t.template_id, t.solution_id, max(a.changed, coalesce(b.changed, 0)) FROM tasks t
-			JOIN projects a ON a.id = t.template_id LEFT JOIN projects b ON b.id = t.solution_id WHERE t.id = ?`, id).Scan(&title, &text, &team, &project, &solution, &changed); err != nil {
+		if err := s.db.QueryRow(`SELECT a.name, t.text, t.team, t.template_id, t.solution_id FROM tasks t JOIN projects a ON a.id = t.template_id WHERE t.id = ?`, id).Scan(&title, &text, &team, &project, &solution); err != nil {
 			return nil, err
 		}
-		courses, err := s.taskCourses(id)
+		course, err := s.courseOf(id)
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"id": id, "title": title, "text": text, "team": team, "project": project, "solution": solution, "changed": changed, "courses": courses, "published": nil}
+		result := fields{"id": id, "title": title, "text": text, "team": team, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil}
 		version, err := s.latestVersion(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
 		} else if err != nil {
+			return nil, err
+		}
+		if result["changes"], err = s.changesSince(id, version); err != nil {
 			return nil, err
 		}
 		withSolution, err := has(s.db, `SELECT 1 FROM task_versions WHERE id = ? AND solution <> '{}'`, version.id)
@@ -250,8 +341,46 @@ func (s *Server) taskRoutes() {
 		return ok, err
 	})
 
-	// Gives a task to a course, or changes what is told in the request. The
-	// course sees it once published is set.
+	// Gives a task to a course. It belongs to one alone: if it has one already,
+	// the course gets a copy with a project and a solution of its own.
+	s.handle("POST /api/tasks/{id}/courses", teachers, func(c *call) (any, error) {
+		id, err := s.ownTask(c)
+		if err != nil {
+			return nil, err
+		}
+		var in struct {
+			Course string
+			Due    *int64
+			Folder *string
+		}
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if teaches, err := s.teaches(in.Course, c.user.ID); err != nil || !teaches {
+			return nil, firstOf(err, errDenied)
+		}
+		if err := s.folderIn(in.Folder, in.Course); err != nil {
+			return nil, err
+		}
+		// Also if it was with another course before, whose students still have copies.
+		used, err := has(s.db, `SELECT 1 FROM task_courses WHERE task_id = ?1
+			UNION ALL SELECT 1 WHERE (SELECT avg(EXISTS (SELECT 1 FROM course_members WHERE course_id = ?2 AND user_id = c.user_id)) FROM copies c WHERE c.task_id = ?1) < 0.5`, id, in.Course)
+		if err != nil {
+			return nil, err
+		}
+		if used {
+			if id, err = s.copyTask(id, c.user.ID); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := s.db.Exec(`INSERT INTO task_courses (task_id, course_id, due, folder_id) VALUES (?, ?, ?, ?)`, id, in.Course, in.Due, in.Folder); err != nil {
+			return nil, err
+		}
+		return fields{"task": id}, errors.Join(s.dueChanged(), s.courseChanged(in.Course))
+	})
+
+	// Changes what is told in the request. The course sees the task once
+	// published is set.
 	s.handle("PUT /api/tasks/{id}/courses/{course}", teachers, func(c *call) (any, error) {
 		id, err := s.ownTask(c)
 		if err != nil {
@@ -267,19 +396,16 @@ func (s *Server) taskRoutes() {
 			Folder       *string
 			Published    bool
 		}
-		if err := s.db.QueryRow(`SELECT due, show_solution, folder_id, published FROM task_courses WHERE task_id = ? AND course_id = ?`, id, course).Scan(&in.Due, &in.ShowSolution, &in.Folder, &in.Published); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := s.db.QueryRow(`SELECT due, show_solution, folder_id, published FROM task_courses WHERE task_id = ? AND course_id = ?`, id, course).Scan(&in.Due, &in.ShowSolution, &in.Folder, &in.Published); err != nil {
 			return nil, err
 		}
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		if in.Folder != nil {
-			if known, err := has(s.db, `SELECT 1 FROM course_folders WHERE id = ? AND course_id = ?`, *in.Folder, course); err != nil || !known {
-				return nil, firstOf(err, errNotFound)
-			}
+		if err := s.folderIn(in.Folder, course); err != nil {
+			return nil, err
 		}
-		_, err = s.db.Exec(`INSERT INTO task_courses (task_id, course_id, due, show_solution, folder_id, published) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT DO UPDATE SET due = excluded.due, show_solution = excluded.show_solution, folder_id = excluded.folder_id, published = excluded.published`, id, course, in.Due, in.ShowSolution, in.Folder, in.Published)
+		_, err = s.db.Exec(`UPDATE task_courses SET due = ?, show_solution = ?, folder_id = ?, published = ? WHERE task_id = ? AND course_id = ?`, in.Due, in.ShowSolution, in.Folder, in.Published, id, course)
 		if err != nil {
 			return nil, err
 		}
@@ -316,35 +442,11 @@ func (s *Server) taskRoutes() {
 		if err := tests.check(); err != nil {
 			return nil, err
 		}
-		var project, title string
-		var solution *string
-		if err := s.db.QueryRow(`SELECT t.template_id, t.solution_id, p.name FROM tasks t JOIN projects p ON p.id = t.template_id WHERE t.id = ?`, id).Scan(&project, &solution, &title); err != nil {
-			return nil, err
-		}
-		start, err := s.rooms.content(project)
+		present, err := s.presentTask(id)
 		if err != nil {
 			return nil, err
 		}
-		start.name = title
-		for path, text := range start.texts {
-			if isTest(path, text) {
-				delete(start.texts, path)
-				delete(start.positions, path)
-			}
-		}
-		shown := map[string]string{}
-		if solution != nil {
-			end, err := s.rooms.content(*solution)
-			if err != nil {
-				return nil, err
-			}
-			for path, text := range end.texts {
-				if !isTest(path, text) {
-					shown[path] = text
-				}
-			}
-		}
-		if _, err = s.db.Exec(`INSERT INTO task_versions (task_id, created, state, solution, tests) VALUES (?, ?, ?, ?, ?)`, id, now(), newState(start), asJSON(shown), asJSON(tests)); err != nil {
+		if _, err = s.db.Exec(`INSERT INTO task_versions (task_id, created, state, solution, tests, test_sources) VALUES (?, ?, ?, ?, ?, ?)`, id, now(), newState(present.template), asJSON(present.solution), asJSON(tests), present.testSources); err != nil {
 			return nil, err
 		}
 		courses, err := strings1(s.db, `SELECT course_id FROM task_courses WHERE task_id = ? AND published`, id)
@@ -355,6 +457,72 @@ func (s *Server) taskRoutes() {
 	})
 
 	s.handle("GET /api/tasks/{id}/courses/{course}", teachers, s.courseResults)
+}
+
+// folderIn fails unless the folder, if there is one, is of the course.
+func (s *Server) folderIn(folder *string, course string) error {
+	if folder == nil {
+		return nil
+	}
+	known, err := has(s.db, `SELECT 1 FROM course_folders WHERE id = ? AND course_id = ?`, *folder, course)
+	if err == nil && !known {
+		err = errNotFound
+	}
+	return err
+}
+
+// copyTask makes a task like another one, which begins without a course and
+// unpublished. Its project is next to the other one, if that is the user's.
+func (s *Server) copyTask(task, user string) (string, error) {
+	var text string
+	var team bool
+	var template string
+	var solution *string
+	if err := s.db.QueryRow(`SELECT text, team, template_id, solution_id FROM tasks WHERE id = ?`, task).Scan(&text, &team, &template, &solution); err != nil {
+		return "", err
+	}
+	type part struct {
+		id, kind, name, summary string
+		state                   []byte
+	}
+	load := func(project, kind string) (*part, error) {
+		p := part{id: newID(), kind: kind}
+		if err := s.db.QueryRow(`SELECT name, summary FROM projects WHERE id = ?`, project).Scan(&p.name, &p.summary); err != nil {
+			return nil, err
+		}
+		files, err := s.rooms.content(project)
+		if err != nil {
+			return nil, err
+		}
+		p.state = newState(files)
+		return &p, nil
+	}
+	first, err := load(template, "private")
+	if err != nil {
+		return "", err
+	}
+	parts := []*part{first}
+	var end *string
+	if solution != nil {
+		second, err := load(*solution, "solution")
+		if err != nil {
+			return "", err
+		}
+		parts, end = append(parts, second), &second.id
+	}
+	id := newID()
+	return id, s.inTx(func(tx *sql.Tx) error {
+		for _, p := range parts {
+			if err := s.insertProject(tx, p.id, user, p.kind, p.name, p.state, json.RawMessage(p.summary)); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(`INSERT INTO placements (user_id, project_id, folder_id) SELECT user_id, ?, folder_id FROM placements WHERE project_id = ? AND user_id = ?`, first.id, template, user); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, text, team, template_id, solution_id, created) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, user, text, team, first.id, end, now())
+		return err
+	})
 }
 
 // inUse is whether a task t is one that others have to do with.
@@ -484,7 +652,6 @@ type copyInfo struct {
 const never = 9_000_000_000_000_000
 
 func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
-	// Who has the task in two courses has the longer time.
 	tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error {
 		var tests string
 		var results *string
@@ -509,14 +676,14 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 			t.Passed = &passed
 		}
 		return nil
-	}, `SELECT t.id, p.name, t.text, t.team, here.folder_id, max(coalesce(tc.due, 9000000000000000)), cp.project_id,
+	}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, coalesce(tc.due, 9000000000000000), cp.project_id,
 			(SELECT json_remove(tests, '$.classes') FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1),
 			(SELECT results FROM results WHERE project_id = cp.project_id AND kind IN ('own', 'late') ORDER BY time DESC LIMIT 1),
-			max(tc.show_solution) AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}'
-		FROM task_courses here JOIN tasks t ON t.id = here.task_id JOIN projects p ON p.id = t.template_id
-		JOIN task_courses tc ON tc.task_id = t.id AND tc.published JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
+			tc.show_solution AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}'
+		FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id
+		JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
 		LEFT JOIN copies cp ON cp.task_id = t.id AND cp.user_id = ?1
-		WHERE here.course_id = ?2 AND here.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id) GROUP BY t.id`, user, course)
+		WHERE tc.course_id = ?2 AND tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id)`, user, course)
 	if err != nil {
 		return nil, err
 	}

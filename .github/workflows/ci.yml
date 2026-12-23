@@ -1,7 +1,8 @@
 name: CI
 
-# Tests every push. From main, it then puts the app on GitHub Pages and the
-# image on ghcr.io.
+# Tests every push. From main, it then puts the app on GitHub Pages. An image
+# for Docker is only made of a version, that is of a tag such as v1.2.0:
+#   git tag v1.2.0 && git push origin v1.2.0
 on:
   push:
   workflow_dispatch:
@@ -77,7 +78,7 @@ jobs:
         uses: actions/deploy-pages@v4
 
   image:
-    if: github.ref == 'refs/heads/main'
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -91,8 +92,11 @@ jobs:
           TOKEN: ${{ github.token }}
         run: |
           image=ghcr.io/${GITHUB_REPOSITORY,,}
+          tags=(-t "$image:${GITHUB_REF_NAME#v}")
+          # Not for one to try out, such as v1.2.0-beta.
+          if [[ $GITHUB_REF_NAME =~ ^v[0-9]+(\.[0-9]+)*$ ]]; then tags+=(-t "$image:latest"); fi
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker buildx create --use
           docker buildx build --platform linux/amd64,linux/arm64 --push \
             --label org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY \
-            -t "$image:latest" -t "$image:$GITHUB_SHA" .
+            "${tags[@]}" .

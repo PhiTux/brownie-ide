@@ -47,7 +47,7 @@
 	const patch = (change: object) => api('PATCH', `courses/${id}`, change);
 </script>
 
-<svelte:head><title>{course?.name ?? m.nav_courses()} – BROWNIE</title></svelte:head>
+<svelte:head><title>{course?.name ?? m.nav_courses()} – Brownie</title></svelte:head>
 <Header />
 <main class="page-main">
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
@@ -87,7 +87,7 @@
 			<section>
 				<h2>{m.course_code()}</h2>
 				{#if course.code}
-					<p><strong class="code">{course.code.slice(0, 4)} {course.code.slice(4)}</strong></p>
+					<p><strong class="code">{course.code}</strong></p>
 					<p class="muted">{m.course_code_text()}</p>
 					<div class="actions">
 						<button type="button" class="link-button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_new()}</button>

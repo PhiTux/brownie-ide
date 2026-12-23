@@ -38,7 +38,8 @@ export class School {
 
 	stop() {
 		this.process.kill();
-		rmSync(this.directory, { recursive: true, force: true });
+		// It may still be writing.
+		rmSync(this.directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 	}
 
 	/** Asks the server as the administrator, a teacher. */
@@ -54,6 +55,12 @@ export class School {
 		const { id: project } = await this.api<{ id: string }>('POST', 'projects', { name, state: '' });
 		const { task } = await this.api<{ task: string }>('GET', `projects/${project}`);
 		return { project, task };
+	}
+
+	/** Gives a task to a course and shows it there. */
+	async assign(task: string, course: string, due: number | null) {
+		await this.api('POST', `tasks/${task}/courses`, { course, due });
+		await this.api('PUT', `tasks/${task}/courses/${course}`, { published: true });
 	}
 
 	/** Makes an account. The name is unique, so that tests don't meet. */

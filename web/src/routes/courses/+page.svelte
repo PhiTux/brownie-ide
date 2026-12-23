@@ -37,7 +37,7 @@
 	]);
 </script>
 
-<svelte:head><title>{m.nav_courses()} – BROWNIE</title></svelte:head>
+<svelte:head><title>{m.nav_courses()} – Brownie</title></svelte:head>
 <Header />
 <main class="page-main">
 	<div class="page-head">

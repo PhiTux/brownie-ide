@@ -192,6 +192,18 @@ export class Project {
 		return target;
 	}
 
+	/** Renames a file that is no class, in its directory. Returns the new path. */
+	renameOther(path: string, name: string): string {
+		const target = path.slice(0, path.lastIndexOf('/') + 1) + name;
+		const file = this.files.get(path);
+		if (target === path || !file) return path;
+		this.doc.transact(() => {
+			this.files.set(target, file instanceof Y.Text ? new Y.Text(file.toString()) : file);
+			this.remove(path);
+		});
+		return target;
+	}
+
 	toZip(): Promise<Uint8Array> {
 		const files = exportFiles({
 			texts: this.texts(),

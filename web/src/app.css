@@ -28,6 +28,12 @@
 	--comment: #5c6a64;
 	--number: #8a2f8f;
 	--picture: #e6ece8;
+	--scope-line: rgb(20 32 28 / 0.14);
+	--scope-class: #e6f5e8;
+	--scope-method: #fdf8d9;
+	--scope-loop: #f7e8f8;
+	--scope-choice: #e4eefd;
+	--scope-other: #f0f1f1;
 	--shadow: 0 1px 2px rgb(16 32 28 / 0.08), 0 8px 24px rgb(16 32 28 / 0.07);
 	--shadow-high: 0 10px 30px rgb(20 14 45 / 0.28);
 	/* The same in both themes. */
@@ -61,6 +67,12 @@
 	--comment: #9aa8a2;
 	--number: #e5a6e8;
 	--picture: #232d2a;
+	--scope-line: rgb(255 255 255 / 0.08);
+	--scope-class: #1b2a23;
+	--scope-method: #292a1e;
+	--scope-loop: #2c2530;
+	--scope-choice: #1d2a38;
+	--scope-other: #232c29;
 }
 
 * {

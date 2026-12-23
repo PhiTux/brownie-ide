@@ -22,8 +22,12 @@ func TestCourses(t *testing.T) {
 	mira, miraID := s.person(admin, "Mira", "student")
 	mira.do("PUT", "/api/me/settings", fields{"theme": "dark"})
 	mira.do("PUT", "/api/me/settings", fields{"language": "en"})
+	if has := obj(obj(mira.do("GET", "/api/me", nil))["settings"]); has["scopes"] != nil {
+		t.Fatal(has)
+	}
+	mira.do("PUT", "/api/me/settings", fields{"scopes": false})
 	mira.refused("invalid", "PUT", "/api/me/settings", fields{"theme": "rosa"})
-	if has := obj(obj(mira.do("GET", "/api/me", nil))["settings"]); has["theme"] != "dark" || has["language"] != "en" {
+	if has := obj(obj(mira.do("GET", "/api/me", nil))["settings"]); has["theme"] != "dark" || has["language"] != "en" || has["scopes"] != false {
 		t.Fatal(has)
 	}
 	mira.refused("denied", "POST", "/api/courses", fields{"name": "Meiner", "year": "2026/27"})
@@ -44,7 +48,7 @@ func TestCourses(t *testing.T) {
 	admin.refused("not-found", "PUT", course+"/teachers/"+miraID, fields{})
 
 	mira.refused("code-wrong", "POST", "/api/join", fields{"code": "falsch"})
-	mira.do("POST", "/api/join", fields{"code": " " + strings.ToLower(code[:4]) + "-" + code[4:]})
+	mira.do("POST", "/api/join", fields{"code": " " + strings.ToLower(code[:2]) + "-" + code[2:]})
 	if mine := mira.do("GET", "/api/courses", nil).([]any); len(mine) != 1 || obj(mine[0])["name"] != "Informatik 10c" {
 		t.Fatal(mine)
 	}
@@ -81,6 +85,13 @@ func TestCourses(t *testing.T) {
 	if in := coursesOf(miraID); len(in) != 0 {
 		t.Fatal(in)
 	}
+	if len(code) != 4 {
+		t.Fatal(code)
+	}
+	for range guessesPerMinute {
+		guest.call("POST", "/api/register", fields{"code": "falsch", "name": "Ben", "login": "neu", "password": secret})
+	}
+	guest.refused("slow-down", "POST", "/api/register", fields{"code": code, "name": "Neu", "login": "neu", "password": secret})
 	admin.do("DELETE", course+"/code", nil)
 	mira.refused("code-wrong", "POST", "/api/join", fields{"code": code})
 	admin.do("DELETE", course+"/teachers/"+tomID, nil)
@@ -137,6 +148,9 @@ func newLesson(t *testing.T) *lesson {
 	l.task = l.taskOf(l.template)
 	l.teacher.do("PATCH", "/api/tasks/"+l.task, fields{"text": "Schreibe ein Konto."})
 	l.teacher.do("POST", "/api/tasks/"+l.task+"/solution", fields{"project": l.solution})
+	if id := obj(l.teacher.do("POST", "/api/tasks/"+l.task+"/courses", fields{"course": l.course}))["task"]; id != l.task {
+		t.Fatal("a copy for the first course")
+	}
 	l.due(time.Now().Add(time.Hour))
 	return l
 }
@@ -202,7 +216,23 @@ func TestTasks(t *testing.T) {
 		now, _ := l.s.rooms.content(l.template)
 		return now.texts["KontoTest.java"] != ""
 	})
+	changes := func() string { return asJSON(obj(l.teacher.do("GET", task, nil))["changes"]) }
+	// The test in the template is none of the task, as there is a solution.
+	if got := changes(); got != `["template"]` {
+		t.Fatal(got)
+	}
 	l.teacher.do("POST", task+"/publish", l.tests())
+	if got := changes(); got != `[]` {
+		t.Fatal(got)
+	}
+	ended, c := l.teacher.open(l.solution)
+	if !synced(c) {
+		t.Fatal("not connected")
+	}
+	write(ended, "KontoTest.java", testSource+"\n")
+	until(t, "the changed test", func() bool { return changes() == `["tests"]` })
+	write(ended, "KontoTest.java", testSource)
+	until(t, "the test as before", func() bool { return changes() == `[]` })
 	l.mira.do("POST", task+"/open", nil)
 	until(t, "the new template", func() bool { return textOf(doc, "Kunde.java") != "" })
 	if textOf(doc, "KontoTest.java") != "" {
@@ -445,28 +475,54 @@ func TestProjectsAndTasks(t *testing.T) {
 		t.Fatal(seen)
 	}
 
-	// Another course gets it, too, but sees it only when it is published there.
+	// Another course gets a task of its own, which it sees only when it is published there.
 	parallel := l.teacher.id("POST", "/api/courses", fields{"name": "10c", "year": ""})
-	l.teacher.do("POST", "/api/courses/"+parallel+"/members", fields{"users": []string{l.miraID}})
 	dora, doraID := l.person(l.teacher, "Dora", "student")
-	l.teacher.do("POST", "/api/courses/"+parallel+"/members", fields{"users": []string{doraID}})
-	l.teacher.do("PUT", task+"/courses/"+parallel, fields{"showSolution": true})
+	l.teacher.do("POST", "/api/courses/"+parallel+"/members", fields{"users": []string{l.miraID, doraID}})
+	l.teacher.refused("not-found", "PUT", task+"/courses/"+parallel, fields{"published": true})
+	l.teacher.refused("not-found", "POST", task+"/courses", fields{"course": parallel, "folder": above})
+	l.other.refused("denied", "POST", task+"/courses", fields{"course": parallel})
+	own := obj(l.teacher.do("POST", task+"/courses", fields{"course": parallel}))["task"].(string)
+	theirs := "/api/tasks/" + own
+	made := obj(l.teacher.do("GET", theirs, nil))
+	if own == l.task || made["project"] == l.template || made["text"] != "Schreibe ein Konto." || made["title"] != "Konto" || made["published"] != nil || obj(made["course"])["id"] != parallel {
+		t.Fatal(made)
+	}
+	if before := obj(l.teacher.do("GET", task, nil)); obj(before["course"])["id"] != l.course {
+		t.Fatal(before)
+	}
+	if files := obj(l.teacher.do("GET", "/api/projects/"+made["project"].(string)+"/files", nil)); files["Bank.java"] == nil {
+		t.Fatal(files)
+	}
+	// Changes to one are not in the other.
+	l.teacher.do("PATCH", theirs, fields{"text": "Anders."})
+	if text := obj(l.teacher.do("GET", task, nil))["text"]; text != "Schreibe ein Konto." {
+		t.Fatal(text)
+	}
 	drafts := func(b *browser) []any {
 		return obj(b.do("GET", "/api/courses/"+parallel+"/tasks", nil))["tasks"].([]any)
 	}
 	if len(drafts(dora)) != 0 || len(drafts(l.mira)) != 0 || obj(drafts(l.teacher)[0])["published"] != false {
 		t.Fatal("visible before it is published")
 	}
-	dora.refused("not-found", "POST", task+"/open", nil)
-	dora.refused("not-found", "GET", task+"/solution", nil)
-	if own := obj(l.tasks(l.mira)[0]); own["due"] == nil {
-		t.Fatal("the draft gives more time", own)
-	}
-	l.teacher.do("PUT", task+"/courses/"+parallel, fields{"published": true})
-	if len(drafts(dora)) != 1 {
+	dora.refused("not-found", "POST", theirs+"/open", nil)
+	dora.refused("not-found", "GET", theirs+"/solution", nil)
+	l.teacher.do("POST", theirs+"/publish", l.tests())
+	l.teacher.do("PUT", theirs+"/courses/"+parallel, fields{"published": true})
+	if len(drafts(dora)) != 1 || obj(drafts(l.mira)[0])["project"] != nil {
 		t.Fatal("not published")
 	}
-	l.teacher.do("DELETE", task+"/courses/"+parallel, nil)
+	dora.refused("not-found", "POST", task+"/open", nil)
+	dora.do("POST", theirs+"/open", nil)
+	// Taken away and given again, it is still the same, with what the students have made.
+	l.teacher.do("DELETE", theirs+"/courses/"+parallel, nil)
+	if again := obj(l.teacher.do("POST", theirs+"/courses", fields{"course": parallel}))["task"]; again != own {
+		t.Fatal("a copy for the same course")
+	}
+	l.teacher.do("DELETE", theirs+"/courses/"+parallel, nil)
+	if len(l.tasks(l.teacher)) != 1 {
+		t.Fatal("the task of the other course is gone")
+	}
 
 	// The copy is with the course, and with the projects when that is over.
 	l.mira.do("PUT", "/api/me/course", fields{"course": l.course})

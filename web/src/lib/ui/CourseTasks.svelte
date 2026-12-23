@@ -14,6 +14,7 @@
 	import Header from './Header.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
+	import Markdown from './Markdown.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import { movable } from './move';
 	import NameDialog from './NameDialog.svelte';
@@ -21,17 +22,21 @@
 	import SolutionView from './SolutionView.svelte';
 	import TakeOver from './TakeOver.svelte';
 	import TaskFlow from './TaskFlow.svelte';
+	import TaskText from './TaskText.svelte';
 
 	/** The tasks of one course, for its teachers and its students. */
 	const teaching = account.isTeacher;
 	let courses = $state.raw<Course[] | null>(null);
 	let id = $state('');
 	const course = $derived(courses?.find((c) => c.id === id));
+	const joinText = $derived(courses?.length ? m.course_join_more() : m.course_join());
 	let folders = $state.raw<Folder[]>([]);
 	let tasks = $state.raw<CourseTask[] | null>(null);
 	let chosen = $state<string | null>(null);
 	let search = $state('');
 	let problem = $state('');
+	/** Whose texts are being written. */
+	const editing = $state<Record<string, boolean>>({});
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
 		{ kind: 'join' } | { kind: 'solution'; texts: Record<string, string> } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'remove'; entry: CourseTask } | null
@@ -136,7 +141,7 @@
 			label: m.task_more({ name: entry.title }),
 			anchor,
 			main: [
-				{ text: m.task_results(), run: () => void goto(`#/tasks/${entry.task}?course=${id}`) },
+				{ text: m.task_results(), run: () => void goto(`#/tasks/${entry.task}`) },
 				{ text: m.task_open_project(), run: () => void goto(`#/s/${entry.project}`) },
 				...(entry.showSolution
 					? [{ text: m.solution_hide(), run: () => void set(entry, { showSolution: false }) }]
@@ -152,14 +157,15 @@
 	const dueText = (due: number | null) => (!due ? m.task_no_due() : due > now ? m.task_until({ time: momentOf(due) }) : m.task_over({ time: momentOf(due) }));
 </script>
 
-<svelte:head><title>{m.nav_tasks()} – BROWNIE</title></svelte:head>
+<svelte:head><title>{m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
 
 {#snippet card(t: CourseTask)}
-	<li class={{ draft: !t.published }} {@attach teaching && movable(t.task)}>
-		<h3>{#if teaching}<a href="#/tasks/{t.task}?course={id}">{t.title}</a>{:else}{t.title}{/if}</h3>
+	<li class={{ draft: !t.published }} {@attach teaching && !editing[t.task] && movable(t.task)}>
+		<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
 		{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
-		{#if t.text}<p class="text">{t.text}</p>{/if}
+		{#if teaching}<div class="text"><TaskText task={t.task} title={t.title} text={t.text} limit="9.5em" bind:editing={() => editing[t.task] ?? false, (is) => (editing[t.task] = is)} onsaved={refresh} /></div>
+		{:else if t.text}<Markdown text={t.text} limit="9.5em" />{/if}
 		<p class="muted">{dueText(t.due)}</p>
 		{#if teaching}
 			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
@@ -185,7 +191,7 @@
 			{#if t.passed !== null && t.tests}
 				<progress max={t.tests} value={t.passed} aria-hidden="true"></progress>
 				<p>{m.tests_passed({ passed: t.passed, all: t.tests })}</p>
-			{:else if t.project || !t.shared.length}<p>{t.project ? (t.tests ? m.tests_none_short() : m.task_started()) : m.task_not_started()}</p>{/if}
+			{:else if t.project ? t.tests : !t.shared.length}<p>{t.project ? m.tests_none_short() : m.task_not_started()}</p>{/if}
 			{#each t.shared as other (other.project)}
 				<button type="button" class={['button', !t.project && 'primary']} onclick={() => open(t.task, other.project)}>{m.task_join_in({ name: other.owner })}</button>
 			{/each}
@@ -202,7 +208,7 @@
 		{#if courses?.length}
 			<label class="field">{m.course_name()}<select class="input" value={id} onchange={(e) => show(e.currentTarget.value)}>{#each courses as c (c.id)}<option value={c.id}>{titleOf(c)}{c.archived ? ` (${m.course_archived()})` : ''}</option>{/each}</select></label>
 		{/if}
-		{#if !teaching}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'join' })}>{m.course_join()}</button>{/if}
+		{#if !teaching}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'join' })}>{joinText}</button>{/if}
 		{#if course && (teaching || folders.length)}
 			<FolderTree
 				{folders}
@@ -240,7 +246,7 @@
 
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'join'}
-	<NameDialog title={m.course_join()} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
+	<NameDialog title={joinText} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
 {:else if dialog?.kind === 'solution'}
 	<SolutionView texts={dialog.texts} onclose={close} />
 {:else if dialog?.kind === 'pick'}
@@ -403,13 +409,10 @@
 		color: var(--ok);
 		font-weight: 600;
 	}
+	/* Above the link, too, to scroll and to write. */
 	.text {
-		display: -webkit-box;
-		overflow: hidden;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 3;
-		line-clamp: 3;
-		white-space: pre-line;
+		position: relative;
+		z-index: 1;
 	}
 	progress {
 		width: 100%;

@@ -8,8 +8,8 @@
 	import Dialog from './Dialog.svelte';
 	import { folderOptions } from './FolderDialog.svelte';
 
-	/** course: the one to give it to, or whose settings to change; otherwise one is chosen. */
-	let { task, course, folder = null, onsaved, onclose }: { task: TaskDetails; course?: string; folder?: string | null; onsaved: (course: string) => void; onclose: () => void } = $props();
+	/** course: the one to give it to, or if it is there already, whose time to change; otherwise one is chosen. */
+	let { task, course, folder = null, onsaved, onclose }: { task: TaskDetails; course?: string; folder?: string | null; onsaved: (task: string) => void; onclose: () => void } = $props();
 
 	/** As the input for date and time wants it, in local time. */
 	const local = (time: number) => new Date(time - new Date(time).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -21,16 +21,16 @@
 	let courses = $state.raw<Course[] | null>(null);
 	let folders = $state.raw<Folder[]>([]);
 	// svelte-ignore state_referenced_locally
-	const current = task.courses.find((c) => c.id === course);
+	const current = task.course?.id === course ? task.course : null;
 	// svelte-ignore state_referenced_locally
-	let data = $state({ course: course ?? '', due: current ? (current.due ? local(current.due) : '') : local(inAWeek()), folder: current?.folder ?? folder ?? '' });
+	let data = $state({ course: course ?? '', due: current ? (current.due ? local(current.due) : '') : local(inAWeek()), folder: folder ?? '' });
 	let problem = $state('');
 	let busy = $state(false);
 	// svelte-ignore state_referenced_locally
 	if (!course) {
 		api<Course[]>('GET', 'courses').then(
 			(list) => {
-				courses = list.filter((c) => c.mine && !c.archived && !task.courses.some((has) => has.id === c.id));
+				courses = list.filter((c) => c.mine && !c.archived && c.id !== task.course?.id);
 				data.course = (courses.find((c) => c.id === account.course) ?? courses[0])?.id ?? '';
 			},
 			(error) => (problem = explain(error))
@@ -38,7 +38,7 @@
 	}
 	$effect(() => {
 		const { course } = data;
-		if (!course) return;
+		if (!course || current) return;
 		api<{ folders: Folder[]; tasks: CourseTask[] }>('GET', `courses/${course}/tasks`).then(
 			(answer) => {
 				if (course !== data.course) return;
@@ -53,8 +53,14 @@
 		if (!data.course || busy) return;
 		busy = true;
 		try {
-			await api('PUT', `tasks/${task.id}/courses/${data.course}`, { due: data.due ? new Date(data.due).getTime() : null, folder: data.folder || null });
-			onsaved(data.course);
+			const due = data.due ? new Date(data.due).getTime() : null;
+			if (current) {
+				await api('PUT', `tasks/${task.id}/courses/${current.id}`, { due });
+				onsaved(task.id);
+			} else {
+				const made = await api<{ task: string }>('POST', `tasks/${task.id}/courses`, { course: data.course, due, folder: data.folder || null });
+				onsaved(made.task);
+			}
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -62,7 +68,7 @@
 	}
 </script>
 
-<Dialog title={current ? titleOf(current) : m.task_assign_title({ name: task.title })} {onclose} onsubmit={submit}>
+<Dialog title={current ? m.task_edit_time() : m.task_assign_title({ name: task.title })} {onclose} onsubmit={submit}>
 	{#if !course && courses}
 		{#if courses.length}
 			<Combobox label={m.course_name()} options={courses.map((c) => ({ value: c.id, text: titleOf(c) }))} bind:value={data.course} />
@@ -73,7 +79,10 @@
 	{/if}
 	<label class="field">{m.task_due()}<input class="input" type="datetime-local" bind:value={data.due} /></label>
 	<p class="muted">{m.task_due_text()}</p>
-	{#if !current}<p class="muted">{m.task_assign_text()}</p>{/if}
+	{#if !current}
+		{#if task.course}<p>{m.task_assign_copy({ course: titleOf(task.course) })}</p>{/if}
+		<p class="muted">{m.task_assign_text()}</p>
+	{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#snippet actions()}
 		<button class="button primary" disabled={!data.course || busy}>{current ? m.action_save() : m.task_assign()}</button>

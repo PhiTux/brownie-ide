@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArgumentError, parseArgument, shortType, type ArgumentProblem } from '../java/values';
+	import { ArgumentError, parseArgument, shortType, straighten, type ArgumentProblem } from '../java/values';
 	import { m } from '../paraglide/messages';
 	import type { Call, Workspace } from '../workspace.svelte';
 	import Dialog from './Dialog.svelte';
@@ -23,18 +23,26 @@
 
 	const explain: Record<ArgumentProblem, (type: string) => string> = {
 		empty: () => m.argument_empty(),
+		string: () => m.argument_string({ example: '"Text"' }),
 		integer: () => m.argument_integer(),
 		range: (type) => m.argument_range({ type }),
+		long: () => m.argument_long(),
+		comma: () => m.argument_comma(),
+		double: () => m.argument_double(),
+		float: () => m.argument_float(),
 		number: () => m.argument_number(),
 		boolean: () => m.argument_boolean(),
-		char: () => m.argument_char(),
+		char: () => m.argument_char({ example: "'a'" }),
 		array: () => m.argument_array({ example: '{1, 2, 3}' }),
 		object: () => m.argument_object()
 	};
 
-	function submit() {
+	let checking = false;
+	async function submit() {
+		if (checking) return;
 		const found = call.kind === 'new' ? workspace.objectNameProblem(name.trim()) : null;
 		nameProblem = found === 'taken' ? m.object_name_taken() : found ? m.object_name_invalid() : '';
+		texts.forEach((text, i) => (texts[i] = straighten(text)));
 		const values = texts.map((text, i) => {
 			try {
 				problems[i] = null;
@@ -44,6 +52,12 @@
 				problems[i] = explain[error.problem](shortType(parameters[i].type));
 			}
 		});
+		checking = true;
+		for (const [i, value] of values.entries()) {
+			const object = value && typeof value === 'object' && 'id' in value && workspace.bench.find(({ id }) => id === value.id);
+			if (object && !(await workspace.accepts(parameters[i].type, object.type))) problems[i] = m.argument_type({ name: object.name, type: shortType(parameters[i].type) });
+		}
+		checking = false;
 		if (nameProblem) return document.getElementById(`${id}-name`)?.focus();
 		const wrong = problems.findIndex((problem) => problem);
 		if (wrong >= 0) return document.getElementById(`${id}-${wrong}`)?.focus();

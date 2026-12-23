@@ -26,12 +26,11 @@ func TestRequests(t *testing.T) {
 	}
 
 	// Only teachers of the course may ask, and asking alone opens nothing.
-	l.other.refused("not-found", "POST", project+"/request", fields{"minutes": 45})
-	l.ben.refused("denied", "POST", project+"/request", fields{"minutes": 45})
-	l.teacher.refused("invalid", "POST", project+"/request", fields{"minutes": 100000})
+	l.other.refused("not-found", "POST", project+"/request", nil)
+	l.ben.refused("denied", "POST", project+"/request", nil)
 	news, remove := l.s.live.add(l.miraID)
 	defer remove()
-	l.teacher.do("POST", project+"/request", fields{"minutes": 45})
+	l.teacher.do("POST", project+"/request", nil)
 	select {
 	case <-news:
 	default:
@@ -53,7 +52,7 @@ func TestRequests(t *testing.T) {
 	l.mira.refused("request-over", "PUT", project+"/shares/"+lea, fields{"allow": true})
 	l.mira.refused("request-over", "PUT", project+"/shares/"+tom, fields{"allow": true})
 
-	l.teacher.do("POST", project+"/request", fields{"minutes": 45})
+	l.teacher.do("POST", project+"/request", nil)
 	l.mira.do("PUT", project+"/shares/"+lea, fields{"allow": true})
 	doc, c := l.teacher.open(id)
 	if !synced(c) {
@@ -82,7 +81,7 @@ func TestRequests(t *testing.T) {
 	l.teacher.refused("not-found", "GET", project, nil)
 
 	// It ends by itself, and a request does not wait for ever.
-	l.teacher.do("POST", project+"/request", fields{"minutes": 45})
+	l.teacher.do("POST", project+"/request", nil)
 	l.mira.do("PUT", project+"/shares/"+lea, fields{"allow": true})
 	if _, c := l.teacher.open(id); !synced(c) {
 		t.Fatal("not let in")
@@ -92,7 +91,7 @@ func TestRequests(t *testing.T) {
 	}
 	l.s.endWorkingTimes()
 	until(t, "the teacher to be out", gone)
-	l.teacher.do("POST", project+"/request", fields{"minutes": 45})
+	l.teacher.do("POST", project+"/request", nil)
 	if _, err := l.s.db.Exec(`UPDATE shares SET created = ?`, now()-requestTime.Milliseconds()); err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +116,7 @@ func TestInvitations(t *testing.T) {
 	project := "/api/projects/" + id
 	lea := obj(obj(l.teacher.do("GET", "/api/me", nil))["user"])["id"].(string)
 	tom := obj(obj(l.other.do("GET", "/api/me", nil))["user"])["id"].(string)
-	l.teacher.refused("not-found", "POST", project+"/request", fields{"minutes": 45})
+	l.teacher.refused("not-found", "POST", project+"/request", nil)
 	l.teacher.refused("not-found", "GET", project+"/people", nil)
 	if people := l.mira.do("GET", project+"/people", nil).([]any); len(people) != 1 || obj(people[0])["id"] != lea {
 		t.Fatal(people)

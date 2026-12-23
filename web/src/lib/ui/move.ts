@@ -19,7 +19,10 @@ export const movable =
 			e.dataTransfer.setDragImage(element, e.clientX - left, e.clientY - top);
 		};
 		element.addEventListener('dragstart', start);
-		return () => element.removeEventListener('dragstart', start);
+		return () => {
+			element.draggable = false;
+			element.removeEventListener('dragstart', start);
+		};
 	};
 
 interface Target {

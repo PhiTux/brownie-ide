@@ -15,6 +15,8 @@ import (
 
 const (
 	maxShare = 12 * 60 // minutes
+	// How long teachers get in when their request is allowed, in minutes. The app names it.
+	requested = 90
 	// How long a request waits for an answer.
 	requestTime = 45 * time.Minute
 )
@@ -113,13 +115,6 @@ func (s *Server) shareRoutes() {
 	// A teacher asks to be let in. Only for tasks: whoever does not know of a
 	// private project learns nothing here.
 	s.handle("POST /api/projects/{id}/request", teachers, func(c *call) (any, error) {
-		var in struct{ Minutes int64 }
-		if err := c.read(&in); err != nil {
-			return nil, err
-		}
-		if in.Minutes < 1 || in.Minutes > maxShare {
-			return nil, errInvalid
-		}
 		id := c.PathValue("id")
 		teaches, err := has(s.db, `SELECT 1 FROM copy_teachers WHERE project_id = ? AND user_id = ?`, id, c.user.ID)
 		if err != nil || !teaches {
@@ -129,7 +124,7 @@ func (s *Server) shareRoutes() {
 			return ok, err
 		}
 		if _, err := s.db.Exec(`INSERT INTO shares (project_id, user_id, active, minutes, created) VALUES (?1, ?2, 0, ?3, ?4)
-			ON CONFLICT DO UPDATE SET active = 0, minutes = ?3, until = NULL, created = ?4`, id, c.user.ID, in.Minutes, now()); err != nil {
+			ON CONFLICT DO UPDATE SET active = 0, minutes = ?3, until = NULL, created = ?4`, id, c.user.ID, requested, now()); err != nil {
 			return nil, err
 		}
 		return ok, s.sharesChanged(id, c.user.ID)

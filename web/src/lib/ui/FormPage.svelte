@@ -30,10 +30,10 @@
 	}
 </script>
 
-<svelte:head><title>{title} – BROWNIE</title></svelte:head>
+<svelte:head><title>{title} – Brownie</title></svelte:head>
 
 <main>
-	<a href="#/"><img src={asset('logo.webp')} alt="BROWNIE" width="72" height="72" /></a>
+	<a href="#/"><img src={asset('logo.webp')} alt="Brownie" width="72" height="72" /></a>
 	<form class="card" {onsubmit}>
 		<h1>{title}</h1>
 		{#if text}<p>{text}</p>{/if}

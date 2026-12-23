@@ -13,6 +13,7 @@
 	import { goto } from '$app/navigation';
 	import { api, ApiError, explain } from '../account/api';
 	import { Workspace, type BenchObject, type Call } from '../workspace.svelte';
+	import { contextMenu } from './contextMenu';
 	import Bench from './Bench.svelte';
 	import CallDialog from './CallDialog.svelte';
 	import ClassDialog from './ClassDialog.svelte';
@@ -66,7 +67,7 @@
 
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'new-class'; near?: Position } | { kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-class' | 'delete-class' | 'delete-file'; path: string } | { kind: 'call'; call: Call } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null
+		{ kind: 'new-class'; near?: Position } | { kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-class' | 'delete-class' | 'rename-file' | 'delete-file'; path: string } | { kind: 'call'; call: Call } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null
 	>(null);
 	const close = () => (dialog = null);
 	let editor: Editor;
@@ -118,6 +119,20 @@
 		// Otherwise the browser would open its search or its developer tools.
 		e.preventDefault();
 	}
+
+	const mayChangeFiles = $derived(!connection || connection.info.mayWrite);
+	/** For what is no class; those have theirs in the diagram. */
+	function openFileMenu(path: string, anchor: HTMLElement) {
+		menu = {
+			label: m.file_menu({ name: path }),
+			anchor,
+			main: [
+				{ text: m.action_rename(), run: () => (dialog = { kind: 'rename-file', path }) },
+				{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete-file', path }) }
+			]
+		};
+	}
+	const fileProblems = { invalid: m.file_name_invalid, sort: m.file_name_sort, taken: m.file_name_taken };
 
 	function call(call: Call) {
 		// For a new object, at least its name can be chosen.
@@ -239,7 +254,7 @@
 	const onpageshow = (e: PageTransitionEvent) => e.persisted && location.reload();
 </script>
 
-<svelte:head><title>{workspace.name} – BROWNIE</title></svelte:head>
+<svelte:head><title>{workspace.name} – Brownie</title></svelte:head>
 <svelte:window {onpagehide} {onpageshow} {onkeydown} {onbeforeunload} />
 
 <DropArea text={m.project_drop()} ondropped={(files) => void dropped(files)} />
@@ -328,7 +343,7 @@
 			{#if task && left === 'task'}
 				<TaskPanel {task} />
 			{:else if teaches && left === 'task'}
-				<TeachPanel task={teaches} before={flushed} />
+				<TeachPanel task={teaches} before={flushed} doc={project.doc} />
 			{:else}
 				<Diagram
 					bind:this={diagram}
@@ -340,7 +355,7 @@
 					rename={(path) => (dialog = { kind: 'rename-class', path })}
 					remove={(path) => (dialog = { kind: 'delete-class', path })}
 				/>
-				<ProjectFiles {workspace} remove={!connection || connection.info.mayWrite ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
+				<ProjectFiles {workspace} open={mayChangeFiles ? openFileMenu : undefined} remove={mayChangeFiles ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
 			{/if}
 			<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />
 		</div>
@@ -350,7 +365,7 @@
 				<div class="files">
 					<nav aria-label={m.editor_files()}>
 					{#each tabs as path (path)}
-						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)}>{path.endsWith('.java') ? className(path) : path}</button>
+						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)} {@attach !path.endsWith('.java') && mayChangeFiles && contextMenu((anchor) => openFileMenu(path, anchor))}>{path.endsWith('.java') ? className(path) : path}</button>
 					{/each}
 					</nav>
 					<button type="button" class="button plain small" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
@@ -381,6 +396,20 @@
 {:else if dialog?.kind === 'delete-class'}
 	{const path = $derived(dialog.path)}
 	<ConfirmDialog title={m.class_delete()} text={m.class_delete_text({ name: className(path) })} onconfirm={() => project.remove(path)} onclose={close} />
+{:else if dialog?.kind === 'rename-file'}
+	{const path = $derived(dialog.path)}
+	<NameDialog
+		title={m.file_rename()}
+		label={m.file_name()}
+		current={path.slice(path.lastIndexOf('/') + 1)}
+		action={m.action_rename()}
+		problemWith={(name) => {
+			const problem = workspace.fileNameProblem(path, name);
+			return problem ? fileProblems[problem]() : '';
+		}}
+		ondone={(name) => void workspace.renameFile(path, name)}
+		onclose={close}
+	/>
 {:else if dialog?.kind === 'delete-file'}
 	{const path = $derived(dialog.path)}
 	<ConfirmDialog title={m.file_delete()} text={m.file_delete_text({ name: path })} onconfirm={() => void workspace.removeFile(path)} onclose={close} />
@@ -576,6 +605,7 @@
 		color: var(--accent);
 	}
 	.code {
+		position: relative;
 		display: flex;
 		min-height: 0;
 		flex: 1;

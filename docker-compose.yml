@@ -1,0 +1,28 @@
+# Brownie on a server:
+#   docker compose up -d
+#   docker compose logs     shows the code for the first account
+# To update:
+#   docker compose pull && docker compose up -d
+
+services:
+  brownie:
+    # latest is the latest version. To stay with one, name it, such as :0.1
+    image: ghcr.io/phitux/brownie-ide:latest
+    container_name: brownie
+    restart: unless-stopped
+    ports:
+      # Browsers require HTTPS for any address but localhost, so a reverse proxy
+      # belongs in front. If it runs on the same machine, let nobody else in:
+      # "127.0.0.1:8080:8080"
+      - "8080:8080"
+    volumes:
+      # Accounts, projects and the copies made before updates.
+      - data:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  data:
+    name: brownie

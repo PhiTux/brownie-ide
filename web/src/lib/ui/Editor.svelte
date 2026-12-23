@@ -5,6 +5,9 @@
 	import { m } from '../paraglide/messages';
 	import type { Workspace } from '../workspace.svelte';
 	import { createEditor, type Editor } from './codemirror';
+	import { scopes } from './theme.svelte';
+	import Zoom from './Zoom.svelte';
+	import { zoom, zoomable } from './zoom.svelte';
 
 	let { workspace, awareness }: { workspace: Workspace; awareness?: Awareness } = $props();
 	let host: HTMLElement;
@@ -23,6 +26,16 @@
 		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {
+		const { percent } = zoom;
+		void text;
+		editor?.zoom(percent);
+	});
+	$effect(() => {
+		const { shown } = scopes;
+		void text;
+		editor?.colorScopes(shown);
+	});
+	$effect(() => {
 		void text;
 		editor?.mark(workspace.diagnostics.filter((d) => d.file === workspace.active));
 	});
@@ -37,7 +50,8 @@
 	}
 </script>
 
-<div class="editor" bind:this={host} hidden={!text}></div>
+<div class="editor" bind:this={host} hidden={!text} {@attach zoomable}></div>
+{#if text}<Zoom />{/if}
 {#if !text}<p>{m.editor_empty()}</p>{/if}
 
 <style>
@@ -47,6 +61,10 @@
 	}
 	.editor :global(.cm-editor) {
 		height: 100%;
+	}
+	/* The last line can be scrolled above the buttons. */
+	.editor :global(.cm-content) {
+		padding-bottom: 60px;
 	}
 	p {
 		padding: 24px;

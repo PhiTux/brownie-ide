@@ -1,11 +1,13 @@
 import type { Locale } from '../paraglide/runtime';
-import { setLanguage, theme, type Theme } from '../ui/theme.svelte';
+import { scopes, setLanguage, theme, type Theme } from '../ui/theme.svelte';
 import { api, ApiError } from './api';
 
 /** null: never chosen, so it is as this browser has it. */
 interface Settings {
 	theme: Theme | null;
 	language: Locale | null;
+	/** Whether the code is coloured by its braces. */
+	scopes: boolean | null;
 }
 
 export interface User {
@@ -40,6 +42,7 @@ class Account {
 				const { user, setup, school, course, settings } = await api<{ user: User | null; setup: boolean; school: string; course: string | null; settings: Settings | null }>('GET', 'me');
 				Object.assign(this, { server: true, user, setup, school, course });
 				if (settings?.theme) theme.set(settings.theme);
+				if (settings && settings.scopes !== null) scopes.set(settings.scopes);
 				if (settings?.language) setLanguage(settings.language);
 			} catch (error) {
 				// Only files, or a server without accounts.

@@ -4,7 +4,7 @@ import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { java } from '@codemirror/lang-java';
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
@@ -13,6 +13,7 @@ import type * as Y from 'yjs';
 import type { Diagnostic } from '../runtime/runtime';
 import { format } from '../java/format';
 import { help, type Help } from './help';
+import { scopeColors } from './scopes';
 
 export interface Editor {
 	show(text: Y.Text, undo: Y.UndoManager, path: string, label: string): void;
@@ -20,6 +21,10 @@ export interface Editor {
 	/** Shows compiler messages below their lines. */
 	mark(diagnostics: Diagnostic[]): void;
 	goTo(line: number, column?: number): void;
+	/** Whether what is in the same braces has a colour. */
+	colorScopes(on: boolean): void;
+	/** Shows the code in another size, with the same line at the top. */
+	zoom(percent: number): void;
 	/** Formats the code, as one step to undo. */
 	format(): void;
 	destroy(): void;
@@ -35,7 +40,7 @@ const highlighting = HighlightStyle.define([
 ]);
 
 const look = EditorView.theme({
-	'&': { backgroundColor: 'var(--surface)', color: 'var(--ink)', fontSize: '16px' },
+	'&': { backgroundColor: 'var(--surface)', color: 'var(--ink)', fontSize: 'calc(16px * var(--zoom, 1))' },
 	'&.cm-focused': { outline: 'none' },
 	'.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.55' },
 	'.cm-content': { padding: '12px 0', caretColor: 'var(--ink)' },
@@ -143,6 +148,8 @@ export function readOnly(label: string): Extension {
 
 export function createEditor(parent: HTMLElement, { compile, completions, callHint, awareness }: { compile: () => void; awareness?: Awareness } & Help): Editor {
 	const view = new EditorView({ parent });
+	const scopes = new Compartment();
+	let colored = false;
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
 	let current: { text: Y.Text; undo: Y.UndoManager; isJava: boolean } | null = null;
 
@@ -187,7 +194,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint })] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint }), scopes.of(colored ? scopeColors : [])] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;
@@ -204,6 +211,19 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 			const anchor = Math.min(line.from + Math.max(0, column - 1), line.to);
 			view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
 			view.focus();
+		},
+		zoom(percent) {
+			const value = String(percent / 100);
+			if (view.dom.style.getPropertyValue('--zoom') === value) return;
+			const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
+			const scrolled = view.scrollDOM.scrollTop > 0;
+			view.dom.style.setProperty('--zoom', value);
+			view.requestMeasure();
+			if (scrolled) view.dispatch({ effects: EditorView.scrollIntoView(top, { y: 'start', yMargin: 0 }) });
+		},
+		colorScopes(on) {
+			colored = on;
+			view.dispatch({ effects: scopes.reconfigure(on ? scopeColors : []) });
 		},
 		format() {
 			if (!current?.isJava) return;

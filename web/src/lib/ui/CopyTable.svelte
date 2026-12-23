@@ -47,8 +47,7 @@
 		progress = '';
 		await refresh();
 	}
-	let minutes = $state(localStorage.getItem('request-minutes') === '90' ? 90 : 45);
-	const ask = (project: string) => work(() => api('POST', `projects/${project}/request`, { minutes }));
+	const ask = (project: string) => work(() => api('POST', `projects/${project}/request`));
 	const check = () => {
 		progress = m.check_starting();
 		void work(() => checkCopies(task.id, over.map((row) => row.project!), (done) => (progress = m.check_progress({ done: done + 1, all: over.length }))));
@@ -132,10 +131,7 @@
 		</table>
 	</div>
 	{#if started.length > over.length}
-		<p class="muted">
-			{m.request_text()}
-			<label class="check">{m.request_minutes()} <select class="input" bind:value={minutes} onchange={() => localStorage.setItem('request-minutes', String(minutes))}>{#each [45, 90] as count (count)}<option value={count}>{m.share_option({ count })}</option>{/each}</select></label>
-		</p>
+		<p class="muted">{m.request_text()}</p>
 	{/if}
 	{#if hasTests}<p class="muted">{m.results_text()}</p>{/if}
 {/if}

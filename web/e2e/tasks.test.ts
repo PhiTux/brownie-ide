@@ -151,7 +151,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(student.getByRole('button', { name: 'Tests (2 von 2)' })).toBeVisible({ timeout: 30_000 });
 
 	// The end of the working time.
-	await teacher.getByRole('button', { name: 'Bearbeitungszeit und Ordner' }).click();
+	await teacher.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
 	const past = new Date(Date.now() - 60_000);
 	await teacher.getByLabel('Bearbeitungszeit bis').fill(new Date(past.getTime() - past.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
 	await teacher.getByRole('button', { name: 'Speichern' }).click();
@@ -190,7 +190,7 @@ test('a changed template, with a file the student has edited', async ({ browser,
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
 	const { project, task } = await school.project('Tiere');
-	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: null, published: true });
+	await school.assign(task, course, null);
 
 	const teacher = await school.open(browser, 'lea');
 	const publish = async (again = false) => {
@@ -198,7 +198,8 @@ test('a changed template, with a file the student has edited', async ({ browser,
 		await teacher.getByRole('button', { name: /eröffentlichen$/ }).click();
 		// The first time, without tests, there is nothing to decide.
 		if (again) await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
-		await expect(teacher.getByText(/^Veröffentlicht/)).not.toContainText('Seitdem geändert');
+		await expect(teacher.getByText(/^Veröffentlicht/)).toContainText('sieht den aktuellen Stand');
+		await expect(teacher.getByRole('button', { name: 'Änderungen veröffentlichen' })).toHaveCount(0);
 	};
 	const template = async () => {
 		await teacher.goto(`/#/s/${project}`);
@@ -228,6 +229,9 @@ test('a changed template, with a file the student has edited', async ({ browser,
 		await replace(teacher, `public class ${name} { int neu; }\n`);
 	}
 	await saved(teacher);
+	// Also told next to the code, at once.
+	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(teacher.getByText(/hast du geändert: Vorlage\./)).toBeVisible();
 	await publish(true);
 
 	await student.getByRole('button', { name: 'Weiter bearbeiten' }).click();
@@ -254,7 +258,7 @@ test('an account with a course code; imported tests are left out', async ({ brow
 	await page.goto('/#/login');
 	await page.getByRole('link', { name: 'Konto mit Kurscode anlegen' }).click();
 	const login = `neu${Math.random().toString(36).slice(2, 7)}`;
-	await page.getByLabel('Kurscode').fill('FALSCH00');
+	await page.getByLabel('Kurscode').fill('FALS');
 	await page.getByLabel('Vor- und Nachname').fill('Nele Neu');
 	await page.getByLabel('Benutzername').fill(login);
 	await page.getByLabel('Neues Passwort').fill('noch ein Passwort');
@@ -285,7 +289,7 @@ test('a teacher leaves, the tasks go to somebody else', async ({ browser, school
 	const { id: project } = await ask('POST', 'projects', { name: `Von ${lena.name}`, state: '' });
 	const { task } = await ask('GET', `projects/${project}`);
 	const { id: course } = await ask('POST', 'courses', { name: 'Verwaist', year: '' });
-	await ask('PUT', `tasks/${task}/courses/${course}`);
+	await ask('POST', `tasks/${task}/courses`, { course });
 	const admin = await school.open(browser, 'lea');
 	await admin.goto('/#/users');
 	await admin.getByLabel('Suchen').fill(lena.name);
@@ -362,4 +366,75 @@ test('a project becomes the solution of another one, and the last course is reme
 	await page.reload();
 	await expect(course.locator('option:checked')).toHaveText('Kurs B');
 	await page.context().close();
+});
+
+test('a task belongs to one course, and its text is Markdown', async ({ browser, school }) => {
+	const [lena, mira] = [await school.person('Lena', 'teacher'), await school.person('Mira')];
+	const courses = await Promise.all(['A', 'B'].map((name) => school.api<{ id: string }>('POST', 'courses', { name: `${name} ${lena.login}`, year: '' })));
+	for (const { id } of courses) {
+		await school.api('PUT', `courses/${id}/teachers/${lena.id}`, { substitute: false });
+		await school.api('POST', `courses/${id}/members`, { users: [mira.id] });
+	}
+	const { task } = await school.project('Bank');
+	await school.assign(task, courses[0].id, null);
+	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+
+	// Written on the card, with the buttons.
+	const page = await school.open(browser, lena.login);
+	await page.goto(`/#/tasks?course=${courses[0].id}`);
+	const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Bank' }) });
+	await card.getByRole('button', { name: /^Aufgabenstellung schreiben/ }).click();
+	const field = page.getByRole('textbox', { name: 'Aufgabenstellung' });
+	await expect(field).toBeFocused();
+	await page.keyboard.type('Schreibe ');
+	await page.getByRole('button', { name: 'Fett (Strg+B)' }).click();
+	await page.keyboard.type('zwei');
+	await page.keyboard.press('ControlOrMeta+b');
+	await expect(field).toHaveValue('Schreibe **zwei**');
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(field).not.toHaveValue('Schreibe **zwei**');
+	await field.fill(`Schreibe **zwei** Klassen:\n\n<b>Konto</b>\n${'\n1. Zeile'.repeat(30)}`);
+	await page.getByRole('button', { name: 'Vorschau' }).click();
+	await expect(card.locator('strong')).toHaveText('zwei');
+	await card.getByRole('button', { name: 'Speichern' }).click();
+	await expect(card.getByRole('button', { name: 'Speichern' })).toHaveCount(0);
+	await expect(card.locator('strong')).toHaveText('zwei');
+	await expect(card.getByText('<b>Konto</b>')).toBeVisible();
+	const text = card.locator('.markdown');
+	const { height } = (await text.boundingBox())!;
+	expect(height).toBeLessThan(200);
+	await text.hover();
+	await page.mouse.wheel(0, 200);
+	await expect.poll(() => text.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+
+	// The other course gets a copy, and there is no way from one to the other.
+	await card.getByRole('link', { name: 'Bank' }).click();
+	await expect(page.getByRole('link', { name: `Aufgaben A ${lena.login}` })).toBeVisible();
+	await page.getByRole('button', { name: 'Weiterem Kurs geben' }).click();
+	await expect(page.getByText('Der andere Kurs bekommt eine eigene Kopie')).toBeVisible();
+	await expect(page.getByRole('combobox', { name: 'Kurs' })).toHaveValue(`B ${lena.login}`);
+	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
+	await expect(page.getByRole('link', { name: `Aufgaben B ${lena.login}` })).toBeVisible();
+	await expect(page.getByText(`A ${lena.login}`)).toHaveCount(0);
+	expect(page.url()).not.toContain(task);
+	await page.getByRole('button', { name: /^Aufgabenstellung bearbeiten/ }).click();
+	await field.fill('Nur für B');
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByText('Nur für B')).toBeVisible();
+	await page.goto(`/#/tasks/${task}`);
+	await expect(page.locator('strong', { hasText: 'zwei' })).toBeVisible();
+	await expect(page.getByText('Nur für B')).toHaveCount(0);
+
+	// Only the time can be changed there.
+	await page.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
+	await expect(page.getByLabel('Bearbeitungszeit bis')).toBeVisible();
+	await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Abbrechen' }).click();
+
+	const student = await school.open(browser, mira.login);
+	await student.goto(`/#/tasks?course=${courses[0].id}`);
+	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
+	for (const each of [page, student]) await each.context().close();
 });

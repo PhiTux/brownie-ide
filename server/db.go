@@ -2,9 +2,12 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -267,6 +270,43 @@ CREATE VIEW copy_mates AS
 -- What the user has chosen, NULL: nothing yet.
 ALTER TABLE users ADD COLUMN theme TEXT CHECK (theme IN ('light', 'dark', 'system'));
 ALTER TABLE users ADD COLUMN language TEXT CHECK (language IN ('de', 'en'));
+`, `
+-- Whether the editor colours the code by its braces.
+ALTER TABLE users ADD COLUMN scopes INTEGER CHECK (scopes IN (0, 1));
+`, `
+-- A hash of the test classes, to see whether they have changed. NULL: not known.
+ALTER TABLE task_versions ADD COLUMN test_sources TEXT;
+`, `
+-- A task belongs to one course. Whoever shared one among several gets a copy of
+-- its projects for each further course. The first course keeps the task.
+CREATE TABLE split AS
+	SELECT tc.task_id AS old, tc.course_id, lower(hex(randomblob(13))) AS new, t.template_id AS old_template, lower(hex(randomblob(13))) AS new_template,
+		t.solution_id AS old_solution, CASE WHEN t.solution_id IS NOT NULL THEN lower(hex(randomblob(13))) END AS new_solution,
+		-- Added to the numbers of the versions for those of the copies, in the same order.
+		row_number() OVER (ORDER BY tc.rowid) * (SELECT coalesce(max(id), 0) FROM task_versions) AS step
+	FROM task_courses tc JOIN tasks t ON t.id = tc.task_id
+	WHERE EXISTS (SELECT 1 FROM task_courses first WHERE first.task_id = tc.task_id AND first.rowid < tc.rowid);
+CREATE TABLE split_projects AS
+	SELECT old_template AS old, new_template AS new FROM split UNION ALL SELECT old_solution, new_solution FROM split WHERE old_solution IS NOT NULL;
+INSERT INTO projects (id, owner_id, kind, name, summary, created, changed, size, dirty)
+	SELECT s.new, p.owner_id, p.kind, p.name, p.summary, p.created, p.changed, p.size, unixepoch() * 1000 FROM split_projects s JOIN projects p ON p.id = s.old;
+INSERT INTO updates (project_id, data) SELECT s.new, u.data FROM split_projects s JOIN updates u ON u.project_id = s.old ORDER BY u.id;
+INSERT INTO placements (user_id, project_id, folder_id) SELECT l.user_id, s.new, l.folder_id FROM split_projects s JOIN placements l ON l.project_id = s.old;
+INSERT INTO tasks (id, owner_id, text, template_id, solution_id, created, team)
+	SELECT s.new, t.owner_id, t.text, s.new_template, s.new_solution, t.created, t.team FROM split s JOIN tasks t ON t.id = s.old;
+INSERT INTO task_versions (id, task_id, created, state, solution, tests, test_sources)
+	SELECT v.id + s.step, s.new, v.created, v.state, v.solution, v.tests, v.test_sources FROM split s JOIN task_versions v ON v.task_id = s.old;
+-- What students have made goes with their course, or if they are in several
+-- of them, with the one that gives them the most time.
+UPDATE copies SET task_id = s.new, version_id = copies.version_id + s.step FROM split s
+	WHERE s.old = copies.task_id AND s.course_id = (
+		SELECT tc.course_id FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = copies.user_id
+		WHERE tc.task_id = copies.task_id AND tc.published ORDER BY coalesce(tc.due, 9000000000000000) DESC, tc.rowid LIMIT 1);
+UPDATE results SET version_id = results.version_id + s.step FROM copies c, split s WHERE c.project_id = results.project_id AND s.new = c.task_id;
+UPDATE task_courses SET task_id = s.new FROM split s WHERE s.old = task_courses.task_id AND s.course_id = task_courses.course_id;
+DROP TABLE split_projects;
+DROP TABLE split;
+CREATE UNIQUE INDEX task_courses_task ON task_courses(task_id);
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.
@@ -291,6 +331,11 @@ func openDB(dir string) (*sql.DB, error) {
 	if version > len(migrations) {
 		return nil, fmt.Errorf("the data in %s is from a newer version of Brownie", dir)
 	}
+	if version > 0 && version < len(migrations) {
+		if err := backUp(db, dir, version); err != nil {
+			return nil, fmt.Errorf("saving a copy of the database before it is changed: %w", err)
+		}
+	}
 	for ; version < len(migrations); version++ {
 		tx, err := db.Begin()
 		if err != nil {
@@ -308,6 +353,42 @@ func openDB(dir string) (*sql.DB, error) {
 		}
 	}
 	return db, nil
+}
+
+const keptBackups = 5
+
+// backUp copies the database before a newer Brownie changes it, so that one
+// can go back to the older one. Of these copies, the last few are kept.
+func backUp(db *sql.DB, dir string, version int) error {
+	backups := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(backups, 0o700); err != nil {
+		return err
+	}
+	// The time comes first, so that they are in order.
+	target := filepath.Join(backups, fmt.Sprintf("%s-version%d.db", time.Now().UTC().Format("20060102-150405.000"), version))
+	// Under its name only when it is complete.
+	unfinished := filepath.Join(backups, "unfinished")
+	if err := os.Remove(unfinished); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if _, err := db.Exec(`VACUUM INTO ?`, unfinished); err != nil {
+		return err
+	}
+	if err := os.Rename(unfinished, target); err != nil {
+		return err
+	}
+	log.Printf("saved the database as %s before changing it", target)
+	old, err := filepath.Glob(filepath.Join(backups, "*-version*.db"))
+	if err != nil {
+		return err
+	}
+	slices.Sort(old)
+	for _, path := range old[:max(0, len(old)-keptBackups)] {
+		if err := os.Remove(path); err != nil {
+			log.Printf("removing an old copy: %v", err)
+		}
+	}
+	return nil
 }
 
 func newID() string { return strings.ToLower(rand.Text()) }

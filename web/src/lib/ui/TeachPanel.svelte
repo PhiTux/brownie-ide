@@ -1,13 +1,17 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
 	import { onDestroy } from 'svelte';
+	import type { Doc } from 'yjs';
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
-	import { titleOf, type TaskDetails } from '../account/teaching';
+	import { titleOf, type TaskCourse, type TaskDetails } from '../account/teaching';
 	import { momentOf } from './dates';
+	import MarkdownField from './MarkdownField.svelte';
+	import PublishState from './PublishState.svelte';
 	import TaskFlow from './TaskFlow.svelte';
 
-	/** What makes a project of a teacher a task. before: saves the project. */
-	let { task: id, before }: { task: string; before: () => Promise<unknown> } = $props();
+	/** What makes a project of a teacher a task. before: saves the project; doc: what is in it. */
+	let { task: id, before, doc }: { task: string; before: () => Promise<unknown>; doc: Doc } = $props();
 	let task = $state.raw<TaskDetails | null>(null);
 	let text = $state('');
 	let team = $state(false);
@@ -27,6 +31,20 @@
 		}
 	}
 	void refresh();
+
+	// Whether something is to be published may change with each change.
+	$effect(() => {
+		let wait: ReturnType<typeof setTimeout>;
+		const later = () => {
+			clearTimeout(wait);
+			wait = setTimeout(() => before().then(refresh, () => {}), 1500);
+		};
+		doc.on('update', later);
+		return () => {
+			clearTimeout(wait);
+			doc.off('update', later);
+		};
+	});
 
 	async function save() {
 		clearTimeout(timer);
@@ -70,26 +88,21 @@
 
 <section class="card">
 	{#if task}
-		<label class="field">
-			{m.task_text()}
-			<textarea class="input" maxlength="20000" placeholder={m.task_text_placeholder()} bind:value={text} oninput={changed}></textarea>
-		</label>
+		<PublishState {task} publish={() => start('publish')} />
+		<div class="text"><MarkdownField label={m.task_text()} placeholder={m.task_text_placeholder()} bind:value={text} oninput={changed} /></div>
 		<p class="muted" role="status">{stored === 'saved' ? m.project_saved_account() : stored === 'saving' ? m.project_saving() : ''}</p>
 		<label class="check"><input type="checkbox" bind:checked={team} onchange={save} />{m.task_team()}</label>
-		<div class="courses">
-			{#each task.courses as course (course.id)}
-				<p><a href="#/tasks/{id}?course={course.id}">{titleOf(course)}</a><br /><span class="muted">{course.due ? (course.due > Date.now() ? m.task_until({ time: momentOf(course.due) }) : m.task_over({ time: momentOf(course.due) })) : m.task_no_due()}{course.showSolution ? `. ${m.solution_released()}` : ''}</span>{#if !course.published}<br />{m.task_unpublished()} <button type="button" class="link-button" onclick={() => start('publish', course.id)}>{m.publish_action()}</button>{/if}</p>
-			{:else}<p class="muted">{m.task_no_course()}</p>{/each}
+		<div class="course">
+			{#if task.course}
+				{const { course } = $derived(task as TaskDetails & { course: TaskCourse })}
+				<p><a href="#/tasks/{id}">{titleOf(course)}</a><br /><span class="muted">{course.due ? (course.due > Date.now() ? m.task_until({ time: momentOf(course.due) }) : m.task_over({ time: momentOf(course.due) })) : m.task_no_due()}{course.showSolution ? `. ${m.solution_released()}` : ''}</span>{#if !course.published}<br />{m.task_unpublished()} <button type="button" class="link-button" onclick={() => start('publish', course.id)}>{m.publish_action()}</button>{/if}</p>
+			{:else}<p class="muted">{m.task_no_course()}</p>{/if}
 		</div>
-		<button type="button" class={['button', !task.courses.length && 'primary']} onclick={() => start('assign')}>{task.courses.length ? m.task_make_more() : m.task_make()}</button>
-		{#if task.published && task.courses.some((course) => course.published)}
-			<button type="button" class="button" onclick={() => start('publish')}>{m.publish_changes()}</button>
-			<p class="muted">{m.publish_when({ time: momentOf(task.published.time) })} {m.publish_code_only()}</p>
-		{/if}
+		<button type="button" class={['button', !task.course && 'primary']} onclick={() => start('assign')}>{task.course ? m.task_make_more() : m.task_make()}</button>
 	{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 </section>
-{#if flow}<TaskFlow {...flow} task={id} ondone={refresh} onclose={() => (flow = null)} />{/if}
+{#if flow}<TaskFlow {...flow} task={id} ondone={(task) => (task === id ? void refresh() : void goto(`#/tasks/${task}`))} onclose={() => (flow = null)} />{/if}
 
 <style>
 	section {
@@ -101,24 +114,14 @@
 		gap: 10px;
 		overflow: auto;
 	}
-	.field {
+	.text {
+		display: grid;
 		flex: 1 0 auto;
-	}
-	textarea {
-		min-height: 160px;
-		padding: 10px 12px;
-		font: inherit;
-		line-height: 1.5;
-		flex: 1;
-		resize: none;
 	}
 	.button {
 		align-self: flex-start;
 	}
-	.courses {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
+	.course {
 		overflow-wrap: anywhere;
 	}
 </style>

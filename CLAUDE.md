@@ -24,16 +24,27 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Jedes Projekt einer Lehrkraft kann Aufgabe werden: Es hat eine Aufgabenstellung und auf Wunsch
   eine Lösung. Die Lösung ist ein eigenes Projekt, das nirgends einzeln aufgeführt wird und nur
   über das Projekt erreichbar ist. Auch ein vorhandenes Projekt kann zur Lösung werden.
+- Eine Aufgabe gehört genau einem Kurs. Gibt man sie einem weiteren, bekommt der eine eigene Kopie von
+  Vorlage, Lösung und Aufgabenstellung (`copyTask` in `tasks.go`).
+- Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail.
+- Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
   gewählte Kurs steht im Konto. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
-- Sprache und Darstellung (hell, dunkel, Gerät) stehen im Menü hinter dem Namen
+- Sprache, Darstellung (hell, dunkel, Gerät) und Blockfarben im Quelltext (`ui/scopes.ts`) stehen im Menü hinter dem Namen
   (`ui/SettingsButton.svelte`) und im Konto. NULL heißt: nie gewählt, dann gilt der Browser.
 - Git-Stände entstehen automatisch nach einer Pause, beim Übersetzen, mit Strg+S und beim Benennen
   (`git.go`, Art steht im Commit). Der aktuelle Stand liegt in der Datenbank.
 - Ohne WebSocket gibt es nur eine Meldung (`Connection.blocked`), noch keinen Ersatzweg.
 - Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
+- Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
+- Kurscodes haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
+- Updates: neues Image ziehen und starten genügt, auch über mehrere Versionen hinweg. Eine neue Fassung
+  muss deshalb alle Daten älterer lesen können. Vor jeder Änderung der Datenbank legt der Server eine
+  Kopie in `backups` an (`backUp` in `db.go`).
+- Das Docker-Image entsteht nur aus einem Git-Tag wie `v1.2.0` (`ci.yml`), nicht bei jedem Push.
+- Ob Änderungen einer Aufgabe zu veröffentlichen sind, sagt der Vergleich des Inhalts (`changesSince`).
 - Die Ausgabe zeigt von Hand Aufgerufenes als gültiges Java (`writeArgument` in `java/values.ts`).
-- Eine Aufgabe ist in jedem Kurs zuerst ein Entwurf (`task_courses.published`).
+- Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`).
 - Auswahl aus langen Listen (Projekte, Personen, Ordner, Kurse) in Dialogen über `ui/Combobox.svelte`.
 - Tests laufen nur im Browser, verschleiert. Testklassen erstellen und sehen nur Lehrkräfte.
   Schüler sehen Testname, bestanden oder nicht, und den Hinweis der Lehrkraft.

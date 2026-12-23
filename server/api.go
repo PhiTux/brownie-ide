@@ -21,6 +21,7 @@ type Server struct {
 	dir      string
 	hashing  chan struct{} // limits the memory that password hashes take
 	attempts attempts
+	guesses  guesses
 	setup    string // code for the first account, empty once there is one
 	rooms    *rooms
 	live     *live

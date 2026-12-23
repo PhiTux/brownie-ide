@@ -47,7 +47,7 @@
 	}
 </script>
 
-<svelte:head><title>BROWNIE</title></svelte:head>
+<svelte:head><title>Brownie</title></svelte:head>
 <ImportArea bind:this={files} create={createProject} onopen={open} onproblem={(text) => ((problem = text), void refresh())} />
 
 <Header />

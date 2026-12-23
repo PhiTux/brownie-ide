@@ -68,8 +68,10 @@ export interface TaskDetails {
 	/** The projects. */
 	project: string;
 	solution: string | null;
-	changed: number;
-	courses: TaskCourse[];
+	/** What differs from what is published. */
+	changes: ('template' | 'solution' | 'tests')[];
+	/** The one it belongs to. */
+	course: TaskCourse | null;
 	published: { time: number; tests: Test[]; hidden: string[]; solution: boolean } | null;
 }
 
