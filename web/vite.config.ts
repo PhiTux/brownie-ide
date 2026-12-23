@@ -1,7 +1,7 @@
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
-import { createReadStream, statSync } from 'node:fs';
+import { createReadStream, readFileSync, statSync } from 'node:fs';
 import { defineConfig, type Connect } from 'vite';
 
 // What server/ does for the finished app. Java's threads need
@@ -21,7 +21,15 @@ export default defineConfig({
 	// GitHub Pages, which has the app in a directory, has only files.
 	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH) },
 	// While developing, run the server with `go run . -data ../data` in server/.
-	server: { proxy: { '/api': { target: 'http://localhost:8080', ws: true } } },
+	// `npm run dev` makes a certificate and passes it here: then over https and
+	// open to the network, since other devices get Java's threads only that way.
+	server: {
+		proxy: { '/api': { target: 'http://localhost:8080', ws: true } },
+		...(process.env.BROWNIE_CERT && {
+			host: true,
+			https: { key: readFileSync(process.env.BROWNIE_KEY!), cert: readFileSync(process.env.BROWNIE_CERT) }
+		})
+	},
 	plugins: [
 		{
 			name: 'java-runtime',
