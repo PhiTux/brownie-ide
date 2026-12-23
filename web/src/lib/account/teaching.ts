@@ -18,7 +18,9 @@ export interface Course {
 }
 
 export interface CourseDetails extends Omit<Course, 'members' | 'teachers'> {
+	/** To join, for a while. */
 	code: string | null;
+	codeUntil: number | null;
 	mayEdit: boolean;
 	teachers: { id: string; name: string; substitute: boolean }[];
 	members: { id: string; name: string; login: string; seen: number }[];

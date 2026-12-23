@@ -218,7 +218,9 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 			const top = view.lineBlockAtHeight(view.scrollDOM.scrollTop).from;
 			const scrolled = view.scrollDOM.scrollTop > 0;
 			view.dom.style.setProperty('--zoom', value);
-			view.requestMeasure();
+			// The editor does not notice every other size of its letters: not one that it had
+			// before, and none if all lines fit in. Beginning anew, it measures them.
+			view.setState(view.state);
 			if (scrolled) view.dispatch({ effects: EditorView.scrollIntoView(top, { y: 'start', yMargin: 0 }) });
 		},
 		colorScopes(on) {

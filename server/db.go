@@ -307,6 +307,10 @@ UPDATE task_courses SET task_id = s.new FROM split s WHERE s.old = task_courses.
 DROP TABLE split_projects;
 DROP TABLE split;
 CREATE UNIQUE INDEX task_courses_task ON task_courses(task_id);
+`, `
+-- Codes hold for a while only. Those from before, which had no end, are gone.
+ALTER TABLE courses ADD COLUMN code_until INTEGER;
+UPDATE courses SET code = NULL;
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

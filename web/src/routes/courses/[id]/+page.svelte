@@ -7,7 +7,7 @@
 	import { titleOf, type CourseDetails } from '#lib/account/teaching.js';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import CourseDialog from '#lib/ui/CourseDialog.svelte';
-	import { dayOf } from '#lib/ui/dates.js';
+	import { dayOf, timeOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
 	import NewUsersDialog from '#lib/ui/NewUsersDialog.svelte';
 	import Passwords, { type Credentials } from '#lib/ui/Passwords.svelte';
@@ -30,6 +30,12 @@
 	$effect(() => {
 		void id;
 		void refresh();
+	});
+	// The code goes when its time is over. The clock here may be ahead of the server's.
+	$effect(() => {
+		if (!course?.codeUntil) return;
+		const timer = setTimeout(refresh, Math.max(5000, course.codeUntil - Date.now() + 500));
+		return () => clearTimeout(timer);
 	});
 	async function run(what: () => Promise<unknown>) {
 		problem = '';
@@ -59,7 +65,7 @@
 			</div>
 			{#if course.mayEdit}
 				<div class="actions">
-					{#if course.mine}<a class="button primary" href="#/tasks?course={id}">{m.nav_tasks()}</a>{/if}
+					{#if course.mine}<a class="button primary" href="#/tasks" onclick={() => account.chooseCourse(id)}>{m.nav_tasks()}</a>{/if}
 					<button type="button" class="button" onclick={() => (dialog = { kind: 'edit' })}>{m.action_edit()}</button>
 					<button type="button" class="button" onclick={() => run(() => patch({ archived: !course!.archived }))}>{course.archived ? m.course_unarchive() : m.course_archive()}</button>
 					<button type="button" class="button" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
@@ -86,9 +92,9 @@
 		{#if course.mayEdit}
 			<section>
 				<h2>{m.course_code()}</h2>
-				{#if course.code}
+				{#if course.code && course.codeUntil}
 					<p><strong class="code">{course.code}</strong></p>
-					<p class="muted">{m.course_code_text()}</p>
+					<p class="muted">{m.course_code_text({ time: timeOf(course.codeUntil) })}</p>
 					<div class="actions">
 						<button type="button" class="link-button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_new()}</button>
 						<button type="button" class="link-button" onclick={() => run(() => api('DELETE', `courses/${id}/code`))}>{m.course_code_off()}</button>

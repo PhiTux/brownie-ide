@@ -4,6 +4,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { api, explain } from '#lib/account/api.js';
 	import { titleOf, type TaskDetails } from '#lib/account/teaching.js';
+	import { account } from '#lib/account/user.svelte.js';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import CopyTable from '#lib/ui/CopyTable.svelte';
 	import { momentOf } from '#lib/ui/dates.js';
@@ -50,7 +51,7 @@
 	{#if task}
 		<div class="page-head">
 			<div>
-				<p><a href={course ? `#/tasks?course=${course.id}` : '#/tasks'}>{course ? m.tasks_of({ course: titleOf(course) }) : m.nav_tasks()}</a></p>
+				<p><a href="#/tasks" onclick={() => course && account.chooseCourse(course.id)}>{course ? m.tasks_of({ course: titleOf(course) }) : m.nav_tasks()}</a></p>
 				<h1>{task.title}</h1>
 				{#if task.team}<p class="muted">{m.task_kind_team()}</p>{/if}
 			</div>

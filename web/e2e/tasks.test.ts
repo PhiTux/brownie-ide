@@ -379,11 +379,27 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await school.assign(task, courses[0].id, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 
-	// Written on the card, with the buttons.
 	const page = await school.open(browser, lena.login);
-	await page.goto(`/#/tasks?course=${courses[0].id}`);
+	// The course looked at last is there again, wherever one comes from.
+	const chosen = page.getByRole('main').getByRole('combobox', { name: 'Kurs' });
+	const [a, b] = courses.map((course) => course.id);
+	await page.goto(`/#/courses/${b}`);
+	await page.getByRole('main').getByRole('link', { name: 'Aufgaben' }).click();
+	await expect(chosen).toHaveValue(b);
+	await Promise.all([page.waitForResponse((r) => r.url().endsWith('/me/course')), chosen.selectOption(a)]);
+	await page.reload();
+	await expect(chosen).toHaveValue(a);
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(chosen).toHaveCount(0);
+	await page.goBack();
+	await expect(chosen).toHaveValue(a);
 	const card = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Bank' }) });
-	await card.getByRole('button', { name: /^Aufgabenstellung schreiben/ }).click();
+	await expect(card).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Aufgabenstellung/ })).toHaveCount(0);
+
+	// Written on the page of the task, with the buttons.
+	await card.getByRole('link', { name: 'Bank' }).click();
+	await page.getByRole('button', { name: /^Aufgabenstellung schreiben/ }).click();
 	const field = page.getByRole('textbox', { name: 'Aufgabenstellung' });
 	await expect(field).toBeFocused();
 	await page.keyboard.type('Schreibe ');
@@ -395,9 +411,12 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await expect(field).not.toHaveValue('Schreibe **zwei**');
 	await field.fill(`Schreibe **zwei** Klassen:\n\n<b>Konto</b>\n${'\n1. Zeile'.repeat(30)}`);
 	await page.getByRole('button', { name: 'Vorschau' }).click();
-	await expect(card.locator('strong')).toHaveText('zwei');
-	await card.getByRole('button', { name: 'Speichern' }).click();
-	await expect(card.getByRole('button', { name: 'Speichern' })).toHaveCount(0);
+	await expect(page.locator('strong', { hasText: 'zwei' })).toBeVisible();
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByRole('button', { name: 'Speichern' })).toHaveCount(0);
+
+	// The card shows it, but not all at once.
+	await page.getByRole('link', { name: `Aufgaben A ${lena.login}` }).click();
 	await expect(card.locator('strong')).toHaveText('zwei');
 	await expect(card.getByText('<b>Konto</b>')).toBeVisible();
 	const text = card.locator('.markdown');
@@ -432,7 +451,12 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await page.getByRole('button', { name: 'Abbrechen' }).click();
 
 	const student = await school.open(browser, mira.login);
-	await student.goto(`/#/tasks?course=${courses[0].id}`);
+	const theirs = student.getByRole('main').getByRole('combobox', { name: 'Kurs' });
+	for (const id of [b, a]) {
+		await Promise.all([student.waitForResponse((r) => r.url().endsWith('/me/course')), theirs.selectOption(id)]);
+		await student.reload();
+		await expect(theirs).toHaveValue(id);
+	}
 	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
 	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();

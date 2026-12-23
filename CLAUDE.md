@@ -29,7 +29,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail.
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
-  gewählte Kurs steht im Konto. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
+  gewählte Kurs steht im Konto (`chooseCourse`), nie in der Adresse. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
 - Sprache, Darstellung (hell, dunkel, Gerät) und Blockfarben im Quelltext (`ui/scopes.ts`) stehen im Menü hinter dem Namen
   (`ui/SettingsButton.svelte`) und im Konto. NULL heißt: nie gewählt, dann gilt der Browser.
 - Git-Stände entstehen automatisch nach einer Pause, beim Übersetzen, mit Strg+S und beim Benennen
@@ -37,7 +37,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Ohne WebSocket gibt es nur eine Meldung (`Connection.blocked`), noch keinen Ersatzweg.
 - Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
-- Kurscodes haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
+- Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
 - Updates: neues Image ziehen und starten genügt, auch über mehrere Versionen hinweg. Eine neue Fassung
   muss deshalb alle Daten älterer lesen können. Vor jeder Änderung der Datenbank legt der Server eine
   Kopie in `backups` an (`backUp` in `db.go`).

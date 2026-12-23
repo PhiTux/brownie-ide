@@ -52,6 +52,9 @@ func (s *Server) ownCourse(c *call) (string, error) {
 	return id, err
 }
 
+// codeMinutes is how long a code can be seen and used, about one lesson.
+const codeMinutes = 90
+
 // newCode is short, for a class to copy from the board. So wrong ones are
 // counted, see guesses.
 func newCode() string { return strings.ToUpper(strings.ReplaceAll(newPassword(), "-", "")[:4]) }
@@ -83,7 +86,7 @@ func (g *guesses) failed() {
 
 func (s *Server) join(q querier, code, user string) (string, error) {
 	var id string
-	err := q.QueryRow(`SELECT id FROM courses WHERE code = ? AND archived = 0`, code).Scan(&id)
+	err := q.QueryRow(`SELECT id FROM courses WHERE code = ? AND code_until > ? AND archived = 0`, code, now()).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", refuse(http.StatusForbidden, "code-wrong")
 	}
@@ -162,7 +165,8 @@ func (s *Server) courseRoutes() {
 		id := c.PathValue("id")
 		var k course
 		var code *string
-		if err := s.db.QueryRow(`SELECT id, name, year, archived, code FROM courses WHERE id = ?`, id).Scan(&k.ID, &k.Name, &k.Year, &k.Archived, &code); err != nil {
+		var until *int64
+		if err := s.db.QueryRow(`SELECT id, name, year, archived, code, code_until FROM courses WHERE id = ?`, id).Scan(&k.ID, &k.Name, &k.Year, &k.Archived, &code, &until); err != nil {
 			return nil, err
 		}
 		mine, err := s.teaches(id, c.user.ID)
@@ -170,8 +174,8 @@ func (s *Server) courseRoutes() {
 			return nil, err
 		}
 		mayEdit := mine || c.user.Admin
-		if !mayEdit {
-			code = nil
+		if !mayEdit || until == nil || *until <= now() {
+			code, until = nil, nil
 		}
 		teachers, err := list(s.db, func(row *sql.Rows, t *courseTeacher) error { return row.Scan(&t.ID, &t.Name, &t.Substitute) },
 			`SELECT u.id, u.name, ct.substitute FROM course_teachers ct JOIN users u ON u.id = ct.user_id WHERE ct.course_id = ? ORDER BY ct.substitute, u.name COLLATE NOCASE`, id)
@@ -183,7 +187,7 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "mine": mine, "mayEdit": mayEdit, "teachers": teachers, "members": members}, nil
+		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "codeUntil": until, "mine": mine, "mayEdit": mayEdit, "teachers": teachers, "members": members}, nil
 	})
 
 	s.handle("PATCH /api/courses/{id}", staff, func(c *call) (any, error) {
@@ -224,10 +228,14 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
+		// Those that are over may be used again.
+		if _, err := s.db.Exec(`UPDATE courses SET code = NULL, code_until = NULL WHERE code_until <= ?`, now()); err != nil {
+			return nil, err
+		}
 		// Another course may have the same one.
 		for range 20 {
 			code := newCode()
-			result, err := s.db.Exec(`UPDATE OR IGNORE courses SET code = ? WHERE id = ?`, code, id)
+			result, err := s.db.Exec(`UPDATE OR IGNORE courses SET code = ?, code_until = ? WHERE id = ?`, code, now()+codeMinutes*60_000, id)
 			if err != nil {
 				return nil, err
 			}
@@ -243,7 +251,7 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		_, err = s.db.Exec(`UPDATE courses SET code = NULL WHERE id = ?`, id)
+		_, err = s.db.Exec(`UPDATE courses SET code = NULL, code_until = NULL WHERE id = ?`, id)
 		return ok, err
 	})
 
@@ -367,7 +375,7 @@ func (s *Server) courseRoutes() {
 		}
 		code := cleanCode(in.Code)
 		// First the code, so that nobody without one learns which names are taken.
-		if known, err := has(s.db, `SELECT 1 FROM courses WHERE code = ? AND archived = 0`, code); err != nil {
+		if known, err := has(s.db, `SELECT 1 FROM courses WHERE code = ? AND code_until > ? AND archived = 0`, code, now()); err != nil {
 			return nil, err
 		} else if !known {
 			s.guesses.failed()

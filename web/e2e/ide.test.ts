@@ -689,15 +689,27 @@ test('the code can be made larger and smaller', async ({ page }) => {
 	await page.keyboard.up('Control');
 	await expect(percent).toHaveText('150 %');
 	// The coloured blocks and the numbers go along.
-	await expect(async () => {
+	const together = () => expect(async () => {
 		const [box, number, code] = await Promise.all([page.locator('.cm-scope-method').boundingBox(), page.locator('.cm-lineNumbers .cm-gutterElement', { hasText: /^3$/ }).boundingBox(), line.boundingBox()]);
 		expect(Math.abs(number!.y - code!.y)).toBeLessThan(2);
 		expect(Math.abs(box!.y - (code!.y - code!.height))).toBeLessThan(2);
 		expect(Math.abs(box!.height - 3 * code!.height)).toBeLessThan(2);
-	}).toPass();
+	}).toPass({ timeout: 5000 });
+	await together();
 	await page.reload();
 	await expect(percent).toHaveText('150 %');
 	await percent.click();
 	await expect(percent).toHaveText('100 %');
 	await expect.poll(height).toBeCloseTo(before, 0);
+	await together();
+	// Also in sizes it had before, and if all lines fit in.
+	await line.click();
+	await page.keyboard.press('Control+a');
+	await page.keyboard.insertText('public class A {\n    void f() {\n        int x;\n    }\n}\n');
+	for (const key of ['+', '+', '-', '-', '-', '+']) {
+		await page.keyboard.press(`Control+${key}`);
+		await together();
+	}
+	await page.keyboard.type('// noch da');
+	await expect(page.locator('.cm-content')).toContainText('// noch da');
 });

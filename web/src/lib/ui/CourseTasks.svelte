@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { page } from '$app/state';
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
 	import { listProjects, type Folder, type ServerEntry } from '../account/projects';
@@ -22,7 +21,6 @@
 	import SolutionView from './SolutionView.svelte';
 	import TakeOver from './TakeOver.svelte';
 	import TaskFlow from './TaskFlow.svelte';
-	import TaskText from './TaskText.svelte';
 
 	/** The tasks of one course, for its teachers and its students. */
 	const teaching = account.isTeacher;
@@ -35,8 +33,6 @@
 	let chosen = $state<string | null>(null);
 	let search = $state('');
 	let problem = $state('');
-	/** Whose texts are being written. */
-	const editing = $state<Record<string, boolean>>({});
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
 		{ kind: 'join' } | { kind: 'solution'; texts: Record<string, string> } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'remove'; entry: CourseTask } | null
@@ -47,9 +43,8 @@
 	async function loadCourses() {
 		try {
 			courses = (await api<Course[]>('GET', 'courses')).filter((c) => !teaching || c.mine);
-			const wanted = new URLSearchParams(page.url.hash.split('?')[1]).get('course');
-			const known = (id: string | null) => !!id && courses!.some((c) => c.id === id);
-			if (!known(id)) show([wanted, account.course].find(known) ?? courses[0]?.id ?? '');
+			const known = (id: string | null) => courses!.find((c) => c.id === id)?.id;
+			if (!known(id)) show(known(account.course) ?? courses[0]?.id ?? '');
 		} catch (error) {
 			problem = explain(error);
 			await account.refresh(); // logged out meanwhile?
@@ -161,11 +156,10 @@
 <Header />
 
 {#snippet card(t: CourseTask)}
-	<li class={{ draft: !t.published }} {@attach teaching && !editing[t.task] && movable(t.task)}>
+	<li class={{ draft: !t.published }} {@attach teaching && movable(t.task)}>
 		<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
 		{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
-		{#if teaching}<div class="text"><TaskText task={t.task} title={t.title} text={t.text} limit="9.5em" bind:editing={() => editing[t.task] ?? false, (is) => (editing[t.task] = is)} onsaved={refresh} /></div>
-		{:else if t.text}<Markdown text={t.text} limit="9.5em" />{/if}
+		{#if t.text}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}
 		<p class="muted">{dueText(t.due)}</p>
 		{#if teaching}
 			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
@@ -409,7 +403,7 @@
 		color: var(--ok);
 		font-weight: 600;
 	}
-	/* Above the link, too, to scroll and to write. */
+	/* Above the link, too, to scroll and for links in it. */
 	.text {
 		position: relative;
 		z-index: 1;

@@ -88,6 +88,20 @@ func TestCourses(t *testing.T) {
 	if len(code) != 4 {
 		t.Fatal(code)
 	}
+	// After 90 minutes nobody sees it or can use it.
+	left := obj(admin.do("GET", course, nil))["codeUntil"].(float64) - float64(now())
+	if left <= 89*60_000 || left > 90*60_000 {
+		t.Fatal(left)
+	}
+	if _, err := s.s.db.Exec(`UPDATE courses SET code_until = ? WHERE id = ?`, now(), id); err != nil {
+		t.Fatal(err)
+	}
+	if seen := obj(admin.do("GET", course, nil)); seen["code"] != nil || seen["codeUntil"] != nil {
+		t.Fatal(seen)
+	}
+	mira.refused("code-wrong", "POST", "/api/join", fields{"code": code})
+	guest.refused("code-wrong", "POST", "/api/register", fields{"code": code, "name": "Neu", "login": "neu", "password": secret})
+	code = obj(admin.do("POST", course+"/code", nil))["code"].(string)
 	for range guessesPerMinute {
 		guest.call("POST", "/api/register", fields{"code": "falsch", "name": "Ben", "login": "neu", "password": secret})
 	}

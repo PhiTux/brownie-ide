@@ -6,7 +6,8 @@
 	import MarkdownField from './MarkdownField.svelte';
 
 	/** The text of a task, which its teachers can change on the spot. limit: how high it may be. */
-	let { task, title, text, limit, editing = $bindable(false), onsaved }: { task: string; title: string; text: string; limit: string; editing?: boolean; onsaved: () => void } = $props();
+	let { task, title, text, limit, onsaved }: { task: string; title: string; text: string; limit: string; onsaved: () => void } = $props();
+	let editing = $state(false);
 	let draft = $state('');
 	let problem = $state('');
 	let busy = $state(false);
