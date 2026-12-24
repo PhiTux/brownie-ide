@@ -17,7 +17,7 @@
 	let course = $state.raw<CourseDetails | null>(null);
 	let users = $state.raw<User[]>([]);
 	let problem = $state('');
-	let dialog = $state.raw<{ kind: 'edit' | 'delete' | 'new' | 'members' | 'teachers' } | { kind: 'passwords'; people: Credentials[] } | null>(null);
+	let dialog = $state.raw<{ kind: 'edit' | 'delete' | 'new' | 'members' | 'teachers' } | { kind: 'remove'; member: CourseDetails['members'][number] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
 	const close = () => (dialog = null);
 
 	async function refresh() {
@@ -126,7 +126,7 @@
 									<th scope="row">{member.name}</th>
 									<td>{member.login}</td>
 									<td class="muted">{member.seen ? dayOf(member.seen) : m.user_never()}</td>
-									<td>{#if course.mayEdit}<button type="button" class="link-button" aria-label={m.course_remove_person({ name: member.name })} onclick={() => run(() => api('DELETE', `courses/${id}/members/${member.id}`))}>{m.action_remove()}</button>{/if}</td>
+									<td>{#if course.mayEdit}<button type="button" class="link-button" aria-label={m.course_remove_person({ name: member.name })} onclick={() => (dialog = { kind: 'remove', member })}>{m.action_remove()}</button>{/if}</td>
 								</tr>
 							{/each}
 						</tbody>
@@ -164,6 +164,19 @@
 			}}
 			onclose={close}
 		/>
+	{:else if dialog.kind === 'remove'}
+		{const { member } = $derived(dialog)}
+		<ConfirmDialog
+			title={m.course_remove_person({ name: member.name })}
+			text={m.course_remove_tasks()}
+			action={m.course_remove_action()}
+			onconfirm={() => run(() => api('DELETE', `courses/${id}/members/${member.id}`))}
+			onclose={close}
+		>
+			<p>{m.course_remove_projects({ projects: m.nav_my_projects() })}</p>
+			<p>{m.course_remove_access()}</p>
+			<p>{m.course_remove_back()}</p>
+		</ConfirmDialog>
 	{:else if dialog.kind === 'new'}
 		<NewUsersDialog
 			roles={['student']}

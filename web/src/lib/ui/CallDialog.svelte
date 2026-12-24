@@ -4,6 +4,7 @@
 	import type { Call, Workspace } from '../workspace.svelte';
 	import Dialog from './Dialog.svelte';
 	import { signature } from './signature';
+	import { noFill } from './noFill';
 
 	let { workspace, call, onclose }: { workspace: Workspace; call: Call; onclose: () => void } = $props();
 	const id = $props.id();
@@ -75,7 +76,7 @@
 				id="{id}-name"
 				class="input code"
 				autofocus={!parameters.length}
-				autocomplete="off"
+				{...noFill}
 				autocapitalize="off"
 				spellcheck="false"
 				bind:value={name}
@@ -102,7 +103,7 @@
 					id="{id}-{i}"
 					class="input code"
 					autofocus={i === 0}
-					autocomplete="off"
+					{...noFill}
 					autocapitalize="off"
 					spellcheck="false"
 					bind:value={texts[i]}

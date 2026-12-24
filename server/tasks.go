@@ -140,6 +140,42 @@ func (s *Server) presentTask(task string) (*presentTask, error) {
 	return &presentTask{template, shown, hex.EncodeToString(sum[:])}, nil
 }
 
+// solutionToSee has the published texts. Libraries, pictures and the places in
+// the diagram are not kept with them: they are from the solution as it is now,
+// or from the template.
+func (s *Server) solutionToSee(task string) (*content, error) {
+	var texts, title string
+	var state []byte
+	var project *string
+	if err := s.db.QueryRow(`SELECT v.solution, v.state, p.name, t.solution_id FROM task_versions v JOIN tasks t ON t.id = v.task_id JOIN projects p ON p.id = t.template_id
+		WHERE v.task_id = ? ORDER BY v.id DESC LIMIT 1`, task).Scan(&texts, &state, &title, &project); err != nil {
+		return nil, err
+	}
+	around, err := contentOf(state)
+	if err != nil {
+		return nil, err
+	}
+	if project != nil {
+		present, err := s.rooms.content(*project)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(around.binaries, present.binaries)
+		maps.Copy(around.positions, present.positions)
+	}
+	seen := newContent(title)
+	if err := json.Unmarshal([]byte(texts), &seen.texts); err != nil {
+		return nil, err
+	}
+	seen.binaries = around.binaries
+	for path := range seen.texts {
+		if at, placed := around.positions[path]; placed {
+			seen.positions[path] = at // not of the tests, whose names nobody is to know
+		}
+	}
+	return seen, nil
+}
+
 // changesSince returns which parts of a task differ from a published version.
 func (s *Server) changesSince(task string, version *taskVersion) ([]string, error) {
 	present, err := s.presentTask(task)
@@ -191,7 +227,11 @@ func (s *Server) taskRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"id": id, "title": title, "text": text, "team": team, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil}
+		own, err := strings1(s.db, `SELECT project_id FROM copies WHERE task_id = ? AND user_id = ?`, id, c.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		result := fields{"id": id, "title": title, "text": text, "team": team, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil, "begun": len(own) > 0}
 		version, err := s.latestVersion(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -204,6 +244,15 @@ func (s *Server) taskRoutes() {
 		withSolution, err := has(s.db, `SELECT 1 FROM task_versions WHERE id = ? AND solution <> '{}'`, version.id)
 		result["published"] = fields{"time": version.time, "tests": version.tests.List, "hidden": version.tests.Hidden, "solution": withSolution}
 		return result, err
+	})
+
+	// Somebody looks at the page of the task.
+	s.handle("PUT /api/tasks/{id}/opened", teachers, func(c *call) (any, error) {
+		id, err := s.ownTask(c)
+		if err != nil {
+			return nil, err
+		}
+		return ok, s.noteOpened(c.user.ID, `SELECT ?1`, id)
 	})
 
 	s.handle("PATCH /api/tasks/{id}", teachers, func(c *call) (any, error) {
@@ -299,15 +348,29 @@ func (s *Server) taskRoutes() {
 	})
 
 	// The solution as the course sees it, also without a copy.
+	// The published solution as a project that is only looked at. Nothing of what
+	// a browser does with it comes back here.
 	s.handle("GET /api/tasks/{id}/solution", loggedIn, func(c *call) (any, error) {
 		id := c.PathValue("id")
-		if may, err := has(s.db, `SELECT 1 FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id JOIN courses k ON k.id = tc.course_id AND NOT k.archived
+		if may, err := has(s.db, `SELECT 1 FROM task_courses tc JOIN `+places+` cm ON cm.course_id = tc.course_id
 			WHERE tc.task_id = ? AND cm.user_id = ? AND tc.published AND tc.show_solution`, id, c.user.ID); err != nil || !may {
 			return nil, firstOf(err, errNotFound)
 		}
-		var solution string
-		err := s.db.QueryRow(`SELECT solution FROM task_versions WHERE task_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&solution)
-		return json.RawMessage(solution), err
+		solution, err := s.solutionToSee(id)
+		if err != nil {
+			return nil, err
+		}
+		// What there is to compare it with: the user's own copy, or one they work on with others.
+		copies, err := strings1(s.db, `SELECT c.project_id FROM copies c WHERE c.task_id = ?1 AND (c.user_id = ?2 OR EXISTS (SELECT 1 FROM shares s JOIN copy_mates m USING (project_id, user_id)
+			WHERE s.project_id = c.project_id AND s.user_id = ?2 AND s.active AND (s.until IS NULL OR s.until > ?3))) ORDER BY c.user_id <> ?2 LIMIT 1`, id, c.user.ID, now())
+		if err != nil {
+			return nil, err
+		}
+		result := fields{"title": solution.name, "state": newState(solution), "copy": nil}
+		if len(copies) > 0 {
+			result["copy"] = copies[0]
+		}
+		return result, s.noteOpened(c.user.ID, `SELECT ?1`, id)
 	})
 
 	// The solution becomes a project of its own again.
@@ -364,7 +427,7 @@ func (s *Server) taskRoutes() {
 		}
 		// Also if it was with another course before, whose students still have copies.
 		used, err := has(s.db, `SELECT 1 FROM task_courses WHERE task_id = ?1
-			UNION ALL SELECT 1 WHERE (SELECT avg(EXISTS (SELECT 1 FROM course_members WHERE course_id = ?2 AND user_id = c.user_id)) FROM copies c WHERE c.task_id = ?1) < 0.5`, id, in.Course)
+			UNION ALL SELECT 1 WHERE (SELECT avg(EXISTS (SELECT 1 FROM course_members WHERE course_id = ?2 AND user_id = c.user_id)) FROM copies c JOIN users u ON u.id = c.user_id AND u.role = 'student' WHERE c.task_id = ?1) < 0.5`, id, in.Course)
 		if err != nil {
 			return nil, err
 		}
@@ -526,7 +589,15 @@ func (s *Server) copyTask(task, user string) (string, error) {
 }
 
 // inUse is whether a task t is one that others have to do with.
-const inUse = `(EXISTS (SELECT 1 FROM task_courses WHERE task_id = t.id) OR EXISTS (SELECT 1 FROM copies WHERE task_id = t.id))`
+const inUse = `(EXISTS (SELECT 1 FROM task_courses WHERE task_id = t.id) OR EXISTS (SELECT 1 FROM copies WHERE task_id = t.id AND user_id <> t.owner_id))`
+
+// noteOpened is for the tasks that query finds with ?1. Only those of a course
+// are listed by when they were opened.
+func (s *Server) noteOpened(user, query, id string) error {
+	_, err := s.db.Exec(`INSERT INTO opened (user_id, task_id, time) SELECT ?2, task_id, ?3 FROM task_courses WHERE task_id IN (`+query+`)
+		ON CONFLICT DO UPDATE SET time = excluded.time`, id, user, now())
+	return err
+}
 
 // courseChanged tells the students that there is something new to see.
 func (s *Server) courseChanged(course string) error {
@@ -614,6 +685,8 @@ type courseTask struct {
 	Project *string `json:"project"`
 	// Whether students can see it.
 	ShowSolution bool `json:"showSolution"`
+	// When the user has last opened it, 0: never.
+	Opened int64 `json:"opened"`
 
 	// For students.
 	Tests  int  `json:"tests"`
@@ -625,6 +698,8 @@ type courseTask struct {
 	Solution  *string `json:"solution"`
 	Published bool    `json:"published"`
 	Started   int     `json:"started"`
+	// Whether the teacher has a copy, too, to show how it is done.
+	Begun bool `json:"begun"`
 }
 
 type sharedCopy struct {
@@ -651,11 +726,14 @@ type copyInfo struct {
 
 const never = 9_000_000_000_000_000
 
+// places is who learns or teaches in which course.
+const places = `(SELECT course_id, user_id FROM course_members UNION SELECT course_id, user_id FROM course_teachers)`
+
 func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 	tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error {
 		var tests string
 		var results *string
-		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution); err != nil {
+		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution, &t.Opened); err != nil {
 			return err
 		}
 		t.Published = true
@@ -679,7 +757,8 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 	}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, coalesce(tc.due, 9000000000000000), cp.project_id,
 			(SELECT json_remove(tests, '$.classes') FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1),
 			(SELECT results FROM results WHERE project_id = cp.project_id AND kind IN ('own', 'late') ORDER BY time DESC LIMIT 1),
-			tc.show_solution AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}'
+			tc.show_solution AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}',
+			coalesce((SELECT time FROM opened WHERE user_id = ?1 AND task_id = t.id), 0)
 		FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id
 		JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
 		LEFT JOIN copies cp ON cp.task_id = t.id AND cp.user_id = ?1
@@ -708,10 +787,11 @@ func (s *Server) assignmentRoutes() {
 		if teaches {
 			tasks, err = list(s.db, func(row *sql.Rows, t *courseTask) error {
 				t.Shared = []sharedCopy{}
-				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started)
+				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun)
 			}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, tc.due, tc.show_solution, t.template_id, t.solution_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id),
-					(SELECT count(*) FROM copies c JOIN course_members cm ON cm.user_id = c.user_id AND cm.course_id = tc.course_id WHERE c.task_id = t.id)
-				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?`, id)
+					(SELECT count(*) FROM copies c JOIN course_members cm ON cm.user_id = c.user_id AND cm.course_id = tc.course_id WHERE c.task_id = t.id),
+					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id)
+				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?1`, id, c.user.ID)
 		} else {
 			if in, err := has(s.db, `SELECT 1 FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived WHERE c.id = ? AND cm.user_id = ?`, id, c.user.ID); err != nil || !in {
 				return nil, firstOf(err, errNotFound)
@@ -726,10 +806,13 @@ func (s *Server) assignmentRoutes() {
 	})
 
 	// Opens the copy of the student, makes it or brings it up to date. With
-	// ?project=, the copy of somebody who has invited them.
+	// ?project=, the copy of somebody who has invited them. Teachers of the
+	// course can have a copy, too, to work along with the class. It has no end
+	// and is in no table, since these have the members of the course.
 	s.handle("POST /api/tasks/{id}/open", loggedIn, func(c *call) (any, error) {
 		task := c.PathValue("id")
-		if in, err := has(s.db, `SELECT 1 FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id WHERE tc.task_id = ? AND cm.user_id = ? AND tc.published`, task, c.user.ID); err != nil {
+		if in, err := has(s.db, `SELECT 1 FROM task_courses tc WHERE tc.task_id = ?1 AND tc.published AND (EXISTS (SELECT 1 FROM course_members WHERE course_id = tc.course_id AND user_id = ?2)
+			OR EXISTS (SELECT 1 FROM course_teachers WHERE course_id = tc.course_id AND user_id = ?2))`, task, c.user.ID); err != nil {
 			return nil, err
 		} else if !in {
 			return nil, errNotFound
@@ -780,11 +863,12 @@ func (s *Server) assignmentRoutes() {
 		var version int64
 		var conflicts string
 		if err := s.db.QueryRow(`SELECT t.id, p.name, t.text, t.team, c.version_id, c.conflicts,
-				coalesce((SELECT group_concat(k.name, ', ') FROM task_courses tc JOIN courses k ON k.id = tc.course_id JOIN course_members cm ON cm.course_id = k.id WHERE tc.task_id = t.id AND tc.published AND cm.user_id = c.user_id), ''),
-				(SELECT due FROM copy_due WHERE project_id = c.project_id),
-				EXISTS (SELECT 1 FROM task_courses tc JOIN course_members cm ON cm.course_id = tc.course_id WHERE tc.task_id = t.id AND cm.user_id = c.user_id AND tc.published AND tc.show_solution OR ?2)
+				coalesce((SELECT group_concat(k.name, ', ') FROM task_courses tc JOIN courses k ON k.id = tc.course_id JOIN `+places+` cm ON cm.course_id = k.id WHERE tc.task_id = t.id AND tc.published AND cm.user_id = c.user_id), ''),
+				(SELECT max(coalesce(tc.due, 9000000000000000)) FROM task_courses tc JOIN `+places+` cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id WHERE tc.task_id = t.id AND tc.published),
+				-- Not in the copy of a teacher, which the class may see on the wall.
+				(?2 AND c.user_id <> ?3 OR EXISTS (SELECT 1 FROM task_courses tc JOIN `+places+` cm ON cm.course_id = tc.course_id WHERE tc.task_id = t.id AND cm.user_id = c.user_id AND tc.published AND tc.show_solution))
 					AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}'
-			FROM copies c JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.template_id WHERE c.project_id = ?1`, id, teachers(c.user)).Scan(&info.Task, &info.Title, &info.Text, &info.Team, &version, &conflicts, &info.Course, &info.Due, &info.Solution); err != nil {
+			FROM copies c JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.template_id WHERE c.project_id = ?1`, id, teachers(c.user), c.user.ID).Scan(&info.Task, &info.Title, &info.Text, &info.Team, &version, &conflicts, &info.Course, &info.Due, &info.Solution); err != nil {
 			return nil, err
 		}
 		info.Over = info.Due != nil && *info.Due <= now()

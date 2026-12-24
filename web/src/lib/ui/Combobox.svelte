@@ -9,6 +9,7 @@
 
 <script lang="ts">
 	import { m } from '../paraglide/messages';
+	import { noFill } from './noFill';
 
 	interface Props {
 		label: string;
@@ -97,6 +98,7 @@
 		<input
 			{id}
 			bind:this={input}
+			type="search"
 			class="input"
 			role="combobox"
 			aria-expanded={open}
@@ -104,7 +106,7 @@
 			aria-autocomplete="list"
 			aria-activedescendant={open && shown[active] ? `${id}-${active}` : undefined}
 			{autofocus}
-			autocomplete="off"
+			{...noFill}
 			autocapitalize="off"
 			spellcheck="false"
 			placeholder={chosen?.text ?? m.choose_search()}
@@ -155,6 +157,10 @@
 		width: 100%;
 		padding-right: 34px;
 		text-overflow: ellipsis;
+	}
+	/* The arrow is there already. */
+	input::-webkit-search-cancel-button {
+		display: none;
 	}
 	svg {
 		position: absolute;

@@ -30,13 +30,14 @@ type User struct {
 	Disabled  bool   `json:"disabled"`
 	Temporary bool   `json:"temporary"`
 	Seen      int64  `json:"seen"`
+	Created   int64  `json:"created"`
 }
 
-const userColumns = `u.id, u.login, u.name, u.role, u.admin, u.disabled, coalesce(p.temporary, 0), u.seen
+const userColumns = `u.id, u.login, u.name, u.role, u.admin, u.disabled, coalesce(p.temporary, 0), u.seen, u.created
 	FROM users u LEFT JOIN passwords p ON p.user_id = u.id`
 
 func scanUser(row interface{ Scan(...any) error }, u *User) error {
-	return row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.Admin, &u.Disabled, &u.Temporary, &u.Seen)
+	return row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.Admin, &u.Disabled, &u.Temporary, &u.Seen, &u.Created)
 }
 
 func (s *Server) user(id string) (*User, error) {
@@ -274,6 +275,8 @@ type newUser struct {
 	Role     string `json:"role"`
 	Admin    bool   `json:"admin"`
 	Password string `json:"password"`
+	// Whether the password has to be changed at the first login. One that is made up always has to.
+	Temporary bool `json:"temporary"`
 }
 
 type createdUser struct {
@@ -292,6 +295,7 @@ func (s *Server) prepareUser(n *newUser) (hash string, temporary bool, err error
 			return
 		}
 	}
+	temporary = n.Temporary
 	if n.Password == "" {
 		n.Password, temporary = newPassword(), true
 	} else if err = checkPassword(n.Password); err != nil {
@@ -321,8 +325,8 @@ func addUser(tx *sql.Tx, n *newUser, hash string, temporary bool) (*createdUser,
 	} else if taken {
 		return nil, refuse(http.StatusConflict, "login-taken")
 	}
-	u := &createdUser{User: User{ID: newID(), Login: n.Login, Name: n.Name, Role: n.Role, Admin: n.Admin, Temporary: temporary}, Password: n.Password}
-	if _, err := tx.Exec(`INSERT INTO users (id, login, name, role, admin, created) VALUES (?, ?, ?, ?, ?, ?)`, u.ID, u.Login, u.Name, u.Role, u.Admin, now()); err != nil {
+	u := &createdUser{User: User{ID: newID(), Login: n.Login, Name: n.Name, Role: n.Role, Admin: n.Admin, Temporary: temporary, Created: now()}, Password: n.Password}
+	if _, err := tx.Exec(`INSERT INTO users (id, login, name, role, admin, created) VALUES (?, ?, ?, ?, ?, ?)`, u.ID, u.Login, u.Name, u.Role, u.Admin, u.Created); err != nil {
 		return nil, err
 	}
 	_, err := tx.Exec(`INSERT INTO passwords (user_id, hash, temporary) VALUES (?, ?, ?)`, u.ID, hash, temporary)
@@ -564,13 +568,25 @@ func (s *Server) accountRoutes() {
 		for _, p := range places {
 			courses[p.user] = append(courses[p.user], p.course)
 		}
+		type note struct{ user, text string }
+		notes, err := list(s.db, func(row *sql.Rows, n *note) error { return row.Scan(&n.user, &n.text) }, `SELECT user_id, text FROM notes WHERE author_id = ?`, c.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		noted := map[string]string{}
+		for _, n := range notes {
+			noted[n.user] = n.text
+		}
 		type listed struct {
 			User
+			// By who asks. Nobody else gets to see it.
+			Note string `json:"note"`
 			// The courses they learn or teach in.
 			Courses []string `json:"courses"`
 		}
 		return list(s.db, func(row *sql.Rows, u *listed) error {
 			err := scanUser(row, &u.User)
+			u.Note = noted[u.ID]
 			if u.Courses = courses[u.ID]; u.Courses == nil {
 				u.Courses = []string{}
 			}
@@ -578,6 +594,8 @@ func (s *Server) accountRoutes() {
 		}, `SELECT `+userColumns+` ORDER BY u.name COLLATE NOCASE`)
 	})
 
+	// Each ?course= is one that all of them come into: students to learn,
+	// teachers to teach.
 	s.handle("POST /api/users", staff, func(c *call) (any, error) {
 		var in []newUser
 		if err := c.read(&in); err != nil {
@@ -591,7 +609,27 @@ func (s *Server) accountRoutes() {
 				return nil, err
 			}
 		}
-		return s.createUsers(in, nil)
+		courses := c.URL.Query()["course"]
+		for _, course := range courses {
+			if err := s.mayChangeCourse(course, c.user); err != nil {
+				return nil, err
+			}
+		}
+		return s.createUsers(in, func(tx *sql.Tx, created []*createdUser) error {
+			for _, course := range courses {
+				for _, u := range created {
+					for _, query := range []string{
+						`INSERT OR IGNORE INTO course_members (course_id, user_id) SELECT ?, id FROM users WHERE id = ? AND role = 'student'`,
+						`INSERT OR IGNORE INTO course_teachers (course_id, user_id) SELECT ?, id FROM users WHERE id = ? AND role = 'teacher'`,
+					} {
+						if _, err := tx.Exec(query, course, u.ID); err != nil {
+							return err
+						}
+					}
+				}
+			}
+			return nil
+		})
 	})
 
 	s.handle("PATCH /api/users/{id}", staff, func(c *call) (any, error) {
@@ -636,6 +674,27 @@ func (s *Server) accountRoutes() {
 			return keepAdmin(tx)
 		})
 		s.rooms.recheck()
+		return ok, err
+	})
+
+	// A note for oneself, about anybody. An empty one is removed.
+	s.handle("PUT /api/users/{id}/note", staff, func(c *call) (any, error) {
+		var in struct{ Text string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if in.Text = strings.TrimSpace(in.Text); utf8.RuneCountInString(in.Text) > 2000 {
+			return nil, errInvalid
+		}
+		u, err := s.user(c.PathValue("id"))
+		if err != nil {
+			return nil, err
+		}
+		if in.Text == "" {
+			_, err = s.db.Exec(`DELETE FROM notes WHERE author_id = ? AND user_id = ?`, c.user.ID, u.ID)
+		} else {
+			_, err = s.db.Exec(`INSERT INTO notes (author_id, user_id, text) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET text = excluded.text`, c.user.ID, u.ID, in.Text)
+		}
 		return ok, err
 	})
 
@@ -732,6 +791,10 @@ func (s *Server) deleteUser(u *User, heir string) error {
 			if _, err := tx.Exec(`UPDATE tasks SET owner_id = ?1 WHERE owner_id = ?2 AND template_id IN (SELECT id FROM projects WHERE owner_id = ?1)`, heir, u.ID); err != nil {
 				return err
 			}
+		}
+		// Teachers can have copies of their own tasks.
+		if _, err := tx.Exec(`DELETE FROM copies WHERE user_id = ?`, u.ID); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`DELETE FROM tasks WHERE owner_id = ?`, u.ID); err != nil {
 			return err

@@ -21,6 +21,17 @@ it('shows Markdown, but no HTML, pictures or strange links', () => {
 	for (const address of ['javascript:alert(1)', 'JaVaScRiPt:alert(1)', '&#106;avascript:alert(1)', 'data:image/png;base64,AA', '//example.org', '#/users']) expect(toHtml(`[a](${address})`)).not.toContain('<a');
 });
 
+it('lets nothing through that could run, whatever is put together', () => {
+	const pieces = ['<', '>', '"', "'", '`', '```', '[', ']', '(', ')', '!', '\\', '\n', '\n\n', ' ', '|', '-|-', ':', '&lt;', '&#x3c;', '&quot;', '&#106;', '&Tab;', '\t', '\0', '%22', '//', '#', '- ', '> ', '*', '~~', 'a', 'http://', 'https://x.de/', 'www.x.de', 'mailto:', 'javascript:', 'JAVA\nSCRIPT:', 'data:text/html,', 'vbscript:', '<script>', '</script>', '<img src=x onerror=alert(1)>', '<svg/onload=alert(1)>', ' onclick=alert(1) ', '" onmouseover="alert(1)', '[x]: ', '[x]', '```"><b>', '<https://x.de/">', '<!--', '-->', '<![CDATA['];
+	const tag = /<\/?(?:p|br|em|strong|s|code|pre|blockquote|ul|ol|li|h[1-6]|hr|table|thead|tbody|tr|th|td|a)(?: (?:start="\d+"|style="text-align:(?:left|right|center)"|class="language-[^"<>]*"|title="[^"<>]*"|target="_blank"|rel="noopener noreferrer"|href="(?:(?:https?:|mailto:)[^"<>]*)?"))*>/gi;
+	let seed = 1;
+	const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+	for (let i = 0; i < 40_000; i++) {
+		const text = Array.from({ length: 1 + random(12) }, () => pieces[random(pieces.length)]).join('');
+		expect(toHtml(text).replace(tag, ''), JSON.stringify(text)).not.toMatch(/[<>]/);
+	}
+});
+
 it('puts marks around the selection, or takes them away', () => {
 	expect(after('ein [Wort] hier', bold)).toBe('ein **[Wort]** hier');
 	expect(after('ein **[Wort]** hier', bold)).toBe('ein [Wort] hier');

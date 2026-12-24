@@ -40,16 +40,20 @@ func (s *Server) teaches(course, user string) (bool, error) {
 // ownCourse fails unless the user may change the course of the request.
 func (s *Server) ownCourse(c *call) (string, error) {
 	id := c.PathValue("id")
+	return id, s.mayChangeCourse(id, c.user)
+}
+
+func (s *Server) mayChangeCourse(id string, user *User) error {
 	if exists, err := has(s.db, `SELECT 1 FROM courses WHERE id = ?`, id); err != nil {
-		return id, err
+		return err
 	} else if !exists {
-		return id, errNotFound
+		return errNotFound
 	}
-	teaches, err := s.teaches(id, c.user.ID)
-	if err == nil && !teaches && !c.user.Admin {
+	teaches, err := s.teaches(id, user.ID)
+	if err == nil && !teaches && !user.Admin {
 		err = errDenied
 	}
-	return id, err
+	return err
 }
 
 // codeMinutes is how long a code can be seen and used, about one lesson.

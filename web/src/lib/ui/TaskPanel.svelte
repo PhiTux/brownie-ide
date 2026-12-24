@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
 	import type { CopyTask } from '../account/task.svelte';
+	import { account } from '../account/user.svelte';
 	import Compare from './Compare.svelte';
 	import { momentOf } from './dates';
 	import Dialog from './Dialog.svelte';
@@ -54,9 +55,9 @@
 		</div>
 	{/if}
 	{#if info.text}<Markdown text={info.text} />{/if}
-	{#if info.team}<p>{m.task_team_text()}</p>{/if}
+	{#if info.team && !account.isTeacher}<p>{m.task_team_text()}</p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
-	<p class="muted">{info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>
+	<p class="muted">{account.isTeacher && task.connection.info.mine ? m.task_own_text() : info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>
 </section>
 
 {#if shown && file}

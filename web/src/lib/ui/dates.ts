@@ -9,6 +9,8 @@ export function dayOf(time: number): string {
 	return days > -7 ? relative.format(days, 'day') : new Date(time).toLocaleDateString(getLocale());
 }
 
+export const dateOf = (time: number) => new Date(time).toLocaleDateString(getLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+
 const clock = new Intl.DateTimeFormat(getLocale(), { hour: '2-digit', minute: '2-digit' });
 const day = new Intl.DateTimeFormat(getLocale(), { weekday: 'long', day: 'numeric', month: 'long' });
 const dayWithYear = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'long', year: 'numeric' });

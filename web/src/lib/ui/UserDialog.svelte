@@ -3,6 +3,7 @@
 	import { account, type User } from '../account/user.svelte';
 	import { api, explain } from '../account/api';
 	import Dialog from './Dialog.svelte';
+	import { noFill } from './noFill';
 
 	let { user, onsaved, onclose }: { user: User; onsaved: () => void; onclose: () => void } = $props();
 	// svelte-ignore state_referenced_locally
@@ -21,8 +22,8 @@
 </script>
 
 <Dialog title={m.user_edit()} {onclose} onsubmit={submit}>
-	<label class="field">{m.user_name()}<input class="input" required maxlength="100" autocomplete="off" bind:value={data.name} /></label>
-	<label class="field">{m.login_name()}<input class="input" required autocomplete="off" autocapitalize="none" spellcheck="false" bind:value={data.login} /></label>
+	<label class="field">{m.user_name()}<input class="input" required maxlength="100" {...noFill} bind:value={data.name} /></label>
+	<label class="field">{m.login_name()}<!-- Password managers take a text field with this name for a login. --><input class="input" type="search" required {...noFill} autocapitalize="none" spellcheck="false" bind:value={data.login} /></label>
 	{#if account.user!.admin}
 		<label class="field">
 			{m.user_role()}

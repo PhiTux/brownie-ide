@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { m } from '#lib/paraglide/messages.js';
 	import { api, explain } from '#lib/account/api.js';
-	import { titleOf, type TaskDetails } from '#lib/account/teaching.js';
+	import { openCopy, titleOf, type TaskDetails } from '#lib/account/teaching.js';
 	import { account } from '#lib/account/user.svelte.js';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import CopyTable from '#lib/ui/CopyTable.svelte';
@@ -18,7 +18,7 @@
 	/** Not the one from before, while the next is loading. */
 	const task = $derived(loaded?.id === id ? loaded : null);
 	let problem = $state('');
-	let dialog = $state<'publish' | 'publish-here' | 'assign' | 'time' | 'release' | 'remove' | null>(null);
+	let dialog = $state<'publish' | 'publish-here' | 'assign' | 'time' | 'release' | 'withdraw' | 'remove' | null>(null);
 	const close = () => (dialog = null);
 	const course = $derived(task?.course);
 
@@ -30,9 +30,18 @@
 		}
 	}
 	$effect(() => {
-		void id;
 		void refresh();
+		// For the list of the course. Not worth a message.
+		api('PUT', `tasks/${id}/opened`).catch(() => {});
 	});
+	async function workAlong() {
+		problem = '';
+		try {
+			await openCopy(id);
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
 	async function run(what: () => Promise<unknown>) {
 		problem = '';
 		try {
@@ -56,6 +65,7 @@
 				{#if task.team}<p class="muted">{m.task_kind_team()}</p>{/if}
 			</div>
 			<div class="actions">
+				{#if course?.published}<button type="button" class="button" title={m.task_own_title()} onclick={workAlong}>{task.begun ? m.task_own_continue() : m.task_own_begin()}</button>{/if}
 				<a class="button" href="#/s/{task.project}">{m.task_open_project()}</a>
 				{#if task.solution}<a class="button" href="#/s/{task.solution}">{m.solution_open()}</a>{/if}
 				<button type="button" class={['button', !course && 'primary']} onclick={() => (dialog = 'assign')}>{course ? m.task_make_more() : m.task_make()}</button>
@@ -75,6 +85,7 @@
 						{#if course.showSolution}<button type="button" class="link-button" onclick={() => run(() => api('PUT', `tasks/${id}/courses/${course.id}`, { showSolution: false }))}>{m.solution_hide()}</button>
 						{:else if task.solution}<button type="button" class="link-button" onclick={() => (dialog = 'release')}>{m.solution_release()}</button>{/if}
 						<button type="button" class="link-button" onclick={() => (dialog = 'time')}>{m.task_edit_time()}</button>
+						{#if course.published}<button type="button" class="link-button" onclick={() => (dialog = 'withdraw')}>{m.publish_withdraw()}</button>{/if}
 						<button type="button" class="link-button" onclick={() => (dialog = 'remove')}>{m.task_unassign()}</button>
 					</div>
 				</div>
@@ -96,6 +107,8 @@
 	<TaskFlow mode="assign" task={id} ondone={(made) => (made === id ? void refresh() : void goto(`#/tasks/${made}`))} onclose={close} />
 {:else if task && course && (dialog === 'time' || dialog === 'release' || dialog === 'publish-here')}
 	<TaskFlow mode={dialog === 'time' ? 'assign' : dialog === 'release' ? 'release' : 'publish'} task={id} course={course.id} ondone={refresh} onclose={close} />
+{:else if task && course && dialog === 'withdraw'}
+	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: task.title })} action={m.publish_withdraw()} onconfirm={() => run(() => api('PUT', `tasks/${id}/courses/${course!.id}`, { published: false }))} onclose={close} />
 {:else if task && course && dialog === 'remove'}
 	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: task.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${id}/courses/${course!.id}`))} onclose={close} />
 {/if}

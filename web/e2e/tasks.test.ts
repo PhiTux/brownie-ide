@@ -51,7 +51,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.getByRole('dialog').getByLabel('Kurs', { exact: true }).fill(course);
 	await teacher.getByRole('button', { name: 'Anlegen' }).click();
 	await teacher.getByRole('button', { name: 'Vorhandene Konten hinzufügen' }).click();
-	await choose(teacher, 'Name oder Benutzername', mira.name);
+	await choose(teacher, 'Person suchen', mira.name);
 	await teacher.getByRole('button', { name: '1 hinzufügen' }).click();
 	await expect(teacher.getByRole('rowheader', { name: mira.name })).toBeVisible();
 	await teacher.getByRole('button', { name: 'Kurscode erzeugen' }).click();
@@ -177,11 +177,40 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(teacher.getByText('✓ Freigeschaltet')).toBeVisible();
 	await student.reload();
 	await student.getByRole('button', { name: 'Lösung', exact: true }).click();
+	await expect(student.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
+	await student.getByRole('button', { name: 'Mit meinem Code vergleichen' }).click();
+	await expect(student.getByRole('dialog').locator('.cm-merge-a')).toContainText('Gut gemacht!');
 	await expect(student.getByRole('dialog').locator('.cm-merge-b')).toContainText('stand += betrag');
-	// Also for somebody who has never begun.
+	await student.getByRole('dialog').getByRole('button', { name: 'Schließen' }).last().click();
+	await student.getByRole('link', { name: 'Zu meinem Projekt' }).click();
+	await expect(student.getByRole('heading', { name: 'Konto', exact: true }).first()).toBeVisible();
+	await expect(student.getByRole('button', { name: 'Neue Klasse' })).toBeVisible();
+	// Also for somebody who has never begun. It runs as usual, but nothing can be changed.
 	await two.reload();
-	await two.getByRole('button', { name: 'Lösung', exact: true }).click();
-	await expect(two.getByRole('dialog').locator('.cm-content')).toContainText('stand += betrag');
+	await two.getByRole('link', { name: 'Lösung', exact: true }).click();
+	await expect(two.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
+	await expect(two.getByRole('link', { name: 'Zu meinem Projekt' })).toHaveCount(0);
+	await expect(editor(two)).toContainText('stand += betrag');
+	const before = await editor(two).textContent();
+	await editor(two).click();
+	await two.keyboard.type('x');
+	for (const key of ['Backspace', 'Delete', 'Enter', 'Tab', 'ControlOrMeta+x', 'ControlOrMeta+v', 'ControlOrMeta+z', 'ControlOrMeta+Shift+i', 'Alt+ArrowDown']) {
+		await editor(two).focus();
+		await two.keyboard.press('ControlOrMeta+a');
+		await two.keyboard.press(key);
+	}
+	expect(await editor(two).textContent()).toBe(before);
+	for (const name of ['Neue Klasse', 'Formatieren', 'Importieren']) await expect(two.getByRole('button', { name })).toHaveCount(0);
+	await two.getByRole('button', { name: 'Übersetzen' }).click();
+	await expect(two.getByRole('status').filter({ hasText: 'Nur zum Ansehen' })).toBeVisible({ timeout: 40_000 });
+	await two.getByRole('button', { name: /^Konto (nicht )?übersetzt$/ }).click({ button: 'right' });
+	await expect(two.getByRole('menuitem', { name: 'new Konto()' })).toBeVisible();
+	await expect(two.getByRole('menuitem', { name: 'Umbenennen' })).toHaveCount(0);
+	await two.getByRole('menuitem', { name: 'new Konto()' }).click();
+	await two.getByRole('dialog').getByRole('button', { name: 'Erzeugen' }).click();
+	await expect(two.getByRole('dialog')).toHaveCount(0);
+	await two.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(two.getByRole('button', { name: 'Aufgabe beginnen' })).toBeVisible();
 	for (const page of [teacher, student, two]) await page.context().close();
 });
 
@@ -368,6 +397,46 @@ test('a project becomes the solution of another one, and the last course is reme
 	await page.context().close();
 });
 
+test('the text of a task cannot run anything', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const mira = await school.person('Mira');
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `X ${lena.login}`, year: '' });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	const { task } = await school.project('Böse');
+	await school.assign(task, course, null);
+	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	const run = 'window.hacked=1';
+	const text = [
+		`<script>${run}</script>`,
+		`<img src=x onerror="${run}">`,
+		`<svg onload="${run}"><iframe srcdoc="<script>parent.${run}</script>">`,
+		`[a](javascript:${run})`,
+		`[b](java&#115;cript:${run})`,
+		`<javascript:${run}>`,
+		`[c](data:text/html,<script>${run}</script>)`,
+		`![d](x"onerror="${run})`,
+		`[e](https://example.org/"onmouseover="${run} "f\" onclick=\"${run}")`,
+		`\`\`\`"><img src=x onerror=${run}>\n</code></pre><img src=x onerror=${run}>\n\`\`\``,
+		'Ende'
+	].join('\n\n');
+	await school.api('PATCH', `tasks/${task}`, { text });
+	const page = await school.open(browser, mira.login);
+	const shown = page.locator('.markdown');
+	await expect(shown).toContainText('Ende');
+	const found = await shown.evaluate((root) => {
+		const all = [...root.querySelectorAll('*')];
+		return {
+			tags: all.map((e) => e.tagName).filter((tag) => !['P', 'A', 'PRE', 'CODE', 'BR'].includes(tag)),
+			handlers: all.flatMap((e) => e.getAttributeNames()).filter((name) => name.startsWith('on')),
+			links: all.filter((e) => e.tagName === 'A').map((e) => new URL((e as HTMLAnchorElement).href).protocol)
+		};
+	});
+	expect(found).toEqual({ tags: [], handlers: [], links: found.links.map(() => 'https:') });
+	for (const link of await shown.locator('a').all()) await link.hover();
+	expect(await page.evaluate(() => 'hacked' in window)).toBe(false);
+	await page.context().close();
+});
+
 test('a task belongs to one course, and its text is Markdown', async ({ browser, school }) => {
 	const [lena, mira] = [await school.person('Lena', 'teacher'), await school.person('Mira')];
 	const courses = await Promise.all(['A', 'B'].map((name) => school.api<{ id: string }>('POST', 'courses', { name: `${name} ${lena.login}`, year: '' })));
@@ -444,6 +513,16 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await expect(page.locator('strong', { hasText: 'zwei' })).toBeVisible();
 	await expect(page.getByText('Nur für B')).toHaveCount(0);
 
+	// Back to a draft, and published again.
+	await page.getByRole('button', { name: 'Zurück zum Entwurf' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Zurück zum Entwurf' }).click();
+	await expect(page.getByText('Diese Aufgabe ist noch ein Entwurf')).toBeVisible();
+	await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
+	const again = page.getByRole('dialog').getByRole('button', { name: /eröffentlichen$/ });
+	await expect(again.or(page.getByRole('button', { name: 'Zurück zum Entwurf' }))).toBeVisible();
+	if (await again.isVisible()) await again.click();
+	await expect(page.getByRole('button', { name: 'Zurück zum Entwurf' })).toBeVisible();
+
 	// Only the time can be changed there.
 	await page.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
 	await expect(page.getByLabel('Bearbeitungszeit bis')).toBeVisible();
@@ -461,4 +540,69 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
 	for (const each of [page, student]) await each.context().close();
+});
+
+test('running tasks and those opened last come first, and a teacher works along', async ({ browser, school }) => {
+	const mira = await school.person('Mira');
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}` });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	const { id: folder } = await school.api<{ id: string }>('POST', `courses/${course}/folders`, { name: 'Thema' });
+	const tasks: Record<string, string> = {};
+	const hour = 3_600_000;
+	for (const [name, due] of [['A', null], ['B', null], ['C', -hour], ['D', null], ['E', null], ['Morgen', 24 * hour], ['Jetzt', hour]] as const) {
+		const { task } = await school.project(name);
+		tasks[name] = task;
+		await school.assign(task, course, due && Date.now() + due);
+		await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	}
+	await school.api('PUT', `tasks/${tasks.A}/courses/${course}`, { folder });
+	const lists = (page: Page) => page.locator('main section ul').evaluateAll((all) => all.map((ul) => `${ul.previousElementSibling!.textContent}: ${[...ul.querySelectorAll('h3')].map((h) => h.textContent!.trim()).join(' ')}`));
+
+	const student = await school.open(browser, mira.login);
+	const card = (page: Page, name: string) => page.locator('main li').filter({ has: page.getByRole('heading', { name, exact: true }) });
+	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Weitere Aufgaben: A B C D E']);
+	for (const name of ['E', 'B', 'D', 'C', 'Morgen']) {
+		await card(student, name).getByRole('button', { name: 'Aufgabe beginnen' }).click();
+		await expect(student.getByRole('heading', { name, exact: true }).first()).toBeVisible();
+		await saved(student);
+		await student.getByRole('link', { name: 'Zurück' }).click();
+		await expect(card(student, name).getByRole('button', { name: 'Weiter bearbeiten' })).toBeVisible();
+	}
+	expect(await lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Zuletzt geöffnet: C D B', 'Weitere Aufgaben: A E']);
+	await student.getByRole('button', { name: 'Thema 1' }).click();
+	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'In diesem Ordner: A']);
+
+	// The teacher begins like a student. The class doesn't see that, nor does the table.
+	const teacher = await school.open(browser, 'lea');
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await teacher.getByRole('combobox', { name: 'Kurs' }).selectOption(course);
+	await card(teacher, 'Jetzt').getByRole('button', { name: 'Selbst beginnen' }).click();
+	await expect(teacher.getByText('Das ist dein eigener Stand')).toBeVisible();
+	await teacher.getByRole('button', { name: 'Neue Klasse' }).click();
+	await teacher.getByRole('dialog').getByRole('textbox').fill('Vorgemacht');
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await saved(teacher);
+	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(card(teacher, 'Jetzt').getByText('0 von 1 haben begonnen.')).toBeVisible();
+	// On the page of the task as well.
+	await teacher.getByRole('link', { name: 'Jetzt', exact: true }).click();
+	await expect(teacher.getByRole('rowheader')).toHaveCount(1);
+	await teacher.getByRole('button', { name: 'Selbst weiterarbeiten' }).click();
+	await expect(files(teacher).getByRole('button', { name: 'Vorgemacht' })).toBeVisible();
+
+	// Removing a student warns first.
+	await teacher.goto(`/#/courses/${course}`);
+	const remove = teacher.getByRole('button', { name: `${mira.name} aus dem Kurs entfernen` });
+	await remove.click();
+	const dialog = teacher.getByRole('dialog');
+	await expect(dialog.getByText('Bereits begonnene Aufgaben bleiben vollständig erhalten')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+	await expect(remove).toBeVisible();
+	await remove.click();
+	await dialog.getByRole('button', { name: 'Aus dem Kurs entfernen' }).click();
+	await expect(remove).toHaveCount(0);
+	await student.goto('/#/projects');
+	await expect(student.getByRole('link', { name: 'Morgen' })).toBeVisible();
+	await teacher.context().close();
+	await student.context().close();
 });

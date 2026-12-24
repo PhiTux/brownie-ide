@@ -160,7 +160,8 @@ func (s *Server) projectRoutes() {
 			FROM projects p LEFT JOIN placements l ON l.project_id = p.id AND l.user_id = p.owner_id LEFT JOIN tasks t ON t.template_id = p.id
 			WHERE p.owner_id = ?1 AND (p.kind = 'private' OR p.kind = 'copy' AND NOT EXISTS (
 				-- Copies are with the tasks of a course, as long as there is one.
-				SELECT 1 FROM copies cp JOIN task_courses tc ON tc.task_id = cp.task_id AND tc.published JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
+				SELECT 1 FROM copies cp JOIN task_courses tc ON tc.task_id = cp.task_id AND tc.published
+				JOIN `+places+` cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
 				JOIN courses c ON c.id = tc.course_id AND NOT c.archived WHERE cp.project_id = p.id))
 			ORDER BY p.changed DESC`, c.user.ID)
 		return fields{"folders": folders, "projects": projects}, err
@@ -212,7 +213,11 @@ func (s *Server) projectRoutes() {
 		if err := s.need(c, mayRead); err != nil {
 			return nil, err
 		}
-		return s.projectInfo(c.PathValue("id"), c.user)
+		id := c.PathValue("id")
+		if err := s.noteOpened(c.user.ID, `SELECT task_id FROM copies WHERE project_id = ?1 UNION SELECT id FROM tasks WHERE ?1 IN (template_id, solution_id)`, id); err != nil {
+			return nil, err
+		}
+		return s.projectInfo(id, c.user)
 	})
 
 	s.handle("GET /api/projects/{id}/files", loggedIn, func(c *call) (any, error) {
@@ -299,7 +304,7 @@ func (s *Server) removeTask(project string) error {
 		if err := tx.QueryRow(`SELECT solution_id FROM tasks WHERE template_id = ?`, project).Scan(&solution); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		const copies = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.template_id = ?1)`
+		const copies = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.template_id IN (?1, ?2))`
 		for _, query := range []string{
 			`UPDATE projects SET kind = 'private' WHERE id IN ` + copies,
 			`DELETE FROM results WHERE project_id IN ` + copies,
@@ -320,7 +325,12 @@ func (s *Server) removeTask(project string) error {
 	if solution != nil {
 		err = s.removeProject(*solution)
 	}
-	return errors.Join(err, s.removeProject(project))
+	if err = errors.Join(err, s.removeProject(project)); err != nil {
+		return err
+	}
+	// The copies of teachers are now projects like their others.
+	_, err = s.db.Exec(missingTasks)
+	return err
 }
 
 func (s *Server) renameProject(id, name string) error {

@@ -436,3 +436,43 @@ func TestSavingRegularly(t *testing.T) {
 		t.Fatal("still waiting to be saved")
 	}
 }
+
+func TestNotesAndFirstPassword(t *testing.T) {
+	s := newSchool(t)
+	admin := s.admin()
+	tom, _ := s.person(admin, "Tom Test", "teacher")
+	mira, miraID := s.person(admin, "Mira", "student")
+	noteOf := func(b *browser) any {
+		for _, u := range b.do("GET", "/api/users", nil).([]any) {
+			if obj(u)["id"] == miraID {
+				return obj(u)["note"]
+			}
+		}
+		t.Fatal("not listed")
+		return nil
+	}
+	path := "/api/users/" + miraID + "/note"
+	tom.do("PUT", path, fields{"text": " Abi 2028 "})
+	tom.do("PUT", path, fields{"text": "Abi 2029"})
+	// Not even an administrator sees the note of somebody else.
+	if his, hers := noteOf(tom), noteOf(admin); his != "Abi 2029" || hers != "" {
+		t.Fatal(his, hers)
+	}
+	admin.do("PUT", path, fields{"text": "x"})
+	tom.do("PUT", path, fields{"text": ""})
+	if his, hers := noteOf(tom), noteOf(admin); his != "" || hers != "x" {
+		t.Fatal(his, hers)
+	}
+	mira.refused("denied", "PUT", path, fields{"text": "x"})
+	tom.refused("invalid", "PUT", path, fields{"text": strings.Repeat("x", 2001)})
+	tom.refused("not-found", "PUT", "/api/users/nobody/note", fields{"text": "x"})
+	admin.do("DELETE", "/api/users/"+miraID, nil)
+
+	// One password for all holds for the first login only.
+	made := tom.do("POST", "/api/users", []any{fields{"name": "Eins", "password": "kirschbaum", "temporary": true}, fields{"name": "Zwei", "password": "kirschbaum", "temporary": true}}).([]any)
+	for _, u := range made {
+		b := s.browser()
+		b.do("POST", "/api/login", fields{"login": obj(u)["login"], "password": "kirschbaum"})
+		b.refused("change-password", "GET", "/api/projects", nil)
+	}
+}

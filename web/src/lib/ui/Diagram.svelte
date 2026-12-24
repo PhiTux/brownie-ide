@@ -19,6 +19,8 @@
 
 	interface Props {
 		workspace: Workspace;
+		/** Whether it can only be looked at. */
+		fixed?: boolean;
 		openMenu: (menu: MenuContent) => void;
 		call: (call: Call) => void;
 		rename: (path: string) => void;
@@ -28,7 +30,7 @@
 		/** While an arrow for inheritance is drawn: from which class, once that is chosen. */
 		linking: { from: string | null; problem?: InheritProblem; mouse?: Position } | null;
 	}
-	let { workspace, openMenu, call, rename, remove, create, linking = $bindable() }: Props = $props();
+	let { workspace, fixed = false, openMenu, call, rename, remove, create, linking = $bindable() }: Props = $props();
 	let area = $state<HTMLElement>()!;
 	let tools = $state<DiagramTools>();
 
@@ -64,7 +66,7 @@
 	const step = $derived(!linking ? '' : linking.problem ? problems[linking.problem]() : linking.from === null ? m.inherit_first() : m.inherit_second());
 
 	function oncontextmenu(e: MouseEvent & { currentTarget: HTMLElement }) {
-		if ((e.target as Element).closest('button')) return;
+		if (fixed || (e.target as Element).closest('button')) return;
 		const at = { x: e.clientX, y: e.clientY };
 		onContextMenu(e, (anchor) => openMenu({ label: m.diagram_title(), anchor, at, main: [{ text: m.class_new(), run: () => create(at) }] }));
 	}
@@ -119,10 +121,12 @@
 				...(!info && workspace.ready && !workspace.running ? [{ text: m.action_compile(), run: () => void workspace.compile() }] : [])
 			],
 			empty: workspace.running ? m.runtime_running() : info ? m.class_no_constructors() : undefined,
-			more: [
-				{ text: m.action_rename(), run: () => rename(path) },
-				{ text: m.action_delete(), danger: true, run: () => remove(path) }
-			]
+			more: fixed
+				? undefined
+				: [
+						{ text: m.action_rename(), run: () => rename(path) },
+						{ text: m.action_delete(), danger: true, run: () => remove(path) }
+					]
 		});
 	}
 </script>
@@ -145,7 +149,7 @@
 				minZoom={0.3}
 				maxZoom={2}
 				nodesConnectable={false}
-				nodesDraggable={!linking}
+				nodesDraggable={!linking && !fixed}
 				onpaneclick={() => (linking = null)}
 				nodesFocusable={false}
 				edgesFocusable={false}
@@ -159,7 +163,7 @@
 			<DiagramTools bind:this={tools} />
 		</SvelteFlowProvider>
 		<p class={['hint', { step: linking, problem: linking?.problem }]} aria-live="polite">
-			{linking ? `${step} ${m.inherit_cancel()}` : m.diagram_hint()}
+			{linking ? `${step} ${m.inherit_cancel()}` : fixed ? m.diagram_hint_fixed() : m.diagram_hint()}
 		</p>
 		{#if linking?.mouse}<LinkArrow {area} from={linking.from} mouse={linking.mouse} text={step} problem={!!linking.problem} />{/if}
 	{/if}

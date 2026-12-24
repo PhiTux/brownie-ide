@@ -364,9 +364,19 @@ func TestWorkingTime(t *testing.T) {
 	if info := obj(l.mira.do("GET", project+"/task", nil)); info["solution"] != true || info["over"] != true {
 		t.Fatal(info)
 	}
-	if seen := obj(l.ben.do("GET", task+"/solution", nil)); len(seen) != 2 { // without a copy
-		t.Fatal(seen)
+	for _, who := range []struct {
+		b    *browser
+		copy any
+	}{{l.ben, nil}, {l.mira, id}, {l.teacher, nil}} {
+		seen := obj(who.b.do("GET", task+"/solution", nil))
+		state, _ := base64.StdEncoding.DecodeString(seen["state"].(string))
+		content, err := contentOf(state)
+		if err != nil || seen["copy"] != who.copy || seen["title"] != "Konto" || content.texts["Konto.java"] != "class Konto { int stand; }" || strings.Contains(string(state), "KontoTest") {
+			t.Fatal(err, seen)
+		}
 	}
+	l.other.refused("not-found", "GET", task+"/solution", nil)
+	l.mira.refused("not-found", "GET", "/api/projects/"+l.solution, nil)
 	solution := obj(l.mira.do("GET", project+"/solution", nil))
 	if len(solution) != 2 || solution["KontoTest.java"] != nil {
 		t.Fatal(solution)
@@ -467,6 +477,24 @@ func TestProjectsAndTasks(t *testing.T) {
 		t.Fatal(list)
 	}
 
+	// Back to a draft: whoever has begun has the project among their own, until it is published again.
+	begun := obj(l.mira.do("POST", task+"/open", nil))["project"]
+	among := func() (found bool) {
+		for _, p := range obj(l.mira.do("GET", "/api/projects", nil))["projects"].([]any) {
+			found = found || obj(p)["id"] == begun
+		}
+		return
+	}
+	l.teacher.do("PUT", task+"/courses/"+l.course, fields{"published": false})
+	if list := l.tasks(l.mira); len(list) != 0 || !among() {
+		t.Fatal(list, among())
+	}
+	l.mira.refused("not-found", "POST", task+"/open", nil)
+	l.teacher.do("PUT", task+"/courses/"+l.course, fields{"published": true})
+	if list := l.tasks(l.mira); len(list) != 1 || obj(list[0])["project"] != begun || among() {
+		t.Fatal(list, among())
+	}
+
 	// The folders of the course: students see them and can't change them.
 	folders := "/api/courses/" + l.course + "/folders"
 	l.mira.refused("denied", "POST", folders, fields{"name": "X"})
@@ -556,5 +584,144 @@ func TestProjectsAndTasks(t *testing.T) {
 	stranger.do("PUT", "/api/me/course", fields{"course": l.course})
 	if me := obj(stranger.do("GET", "/api/me", nil)); me["course"] != nil {
 		t.Fatal(me)
+	}
+}
+
+// copyOf opens the task and returns the project.
+func (b *browser) copyOf(task string) string {
+	b.t.Helper()
+	return obj(b.do("POST", "/api/tasks/"+task+"/open", nil))["project"].(string)
+}
+
+// Teachers can work on a task like the class, without being one of it.
+func TestTeacherWorksAlong(t *testing.T) {
+	l := newLesson(t)
+	task := "/api/tasks/" + l.task
+	l.teacher.refused("not-found", "POST", task+"/open", nil) // not published
+	l.teacher.do("POST", task+"/publish", l.tests())
+	l.other.refused("not-found", "POST", task+"/open", nil)
+
+	if entry := obj(l.tasks(l.teacher)[0]); entry["begun"] != false || entry["opened"] != 0.0 {
+		t.Fatal(entry)
+	}
+	id := l.teacher.copyOf(l.task)
+	if again := l.teacher.copyOf(l.task); again != id {
+		t.Fatal("a second copy")
+	}
+	project := "/api/projects/" + id
+	info := obj(l.teacher.do("GET", project, nil))
+	if info["kind"] != "copy" || info["mine"] != true || info["mayWrite"] != true {
+		t.Fatal(info)
+	}
+	// The solution is not offered in front of the class before it is released.
+	if info := obj(l.teacher.do("GET", project+"/task", nil)); info["due"] == nil || info["course"] != "10b" || info["solution"] != false {
+		t.Fatal(info)
+	}
+	entry := obj(l.tasks(l.teacher)[0])
+	if entry["begun"] != true || entry["started"] != 0.0 || entry["opened"].(float64) < 1 || entry["project"] != l.template {
+		t.Fatal(entry)
+	}
+	if rows := l.teacher.do("GET", task+"/courses/"+l.course, nil).([]any); len(rows) != 2 {
+		t.Fatal(rows)
+	}
+	l.mira.refused("not-found", "GET", project, nil)
+	mine := func() int { return len(obj(l.teacher.do("GET", "/api/projects", nil))["projects"].([]any)) }
+	if mine() != 1 {
+		t.Fatal("the copy is listed twice")
+	}
+	// The same task can go back to its course, it is nobody else's.
+	l.teacher.do("DELETE", task+"/courses/"+l.course, nil)
+	if mine() != 2 {
+		t.Fatal("the copy is not to be found")
+	}
+	if id := obj(l.teacher.do("POST", task+"/courses", fields{"course": l.course}))["task"]; id != l.task {
+		t.Fatal("a copy of the task")
+	}
+
+	// It stays when the task is deleted, as a project like any other.
+	l.teacher.do("DELETE", "/api/projects/"+l.template, nil)
+	if info := obj(l.teacher.do("GET", project, nil)); info["kind"] != "private" || info["task"] == nil {
+		t.Fatal(info)
+	}
+}
+
+func TestDeletedTeacherHadCopies(t *testing.T) {
+	l := newLesson(t)
+	task := "/api/tasks/" + l.task
+	l.teacher.do("POST", task+"/publish", l.tests())
+	l.teacher.do("POST", task+"/open", nil)
+	l.teacher.do("DELETE", task+"/courses/"+l.course, nil)
+	admin, _ := l.person(l.teacher, "Ada Admin", "admin")
+	lea := obj(obj(l.teacher.do("GET", "/api/me", nil))["user"])["id"].(string)
+	admin.do("DELETE", "/api/users/"+lea, nil) // nobody has to take over the task
+}
+
+func TestLastOpened(t *testing.T) {
+	l := newLesson(t)
+	l.teacher.do("POST", "/api/tasks/"+l.task+"/publish", l.tests())
+	opened := func(b *browser) float64 { return obj(l.tasks(b)[0])["opened"].(float64) }
+	id := l.mira.copyOf(l.task)
+	l.mira.do("GET", "/api/projects/"+id, nil)
+	if opened(l.mira) == 0 || opened(l.ben) != 0 || opened(l.teacher) != 0 {
+		t.Fatal(opened(l.mira), opened(l.ben), opened(l.teacher))
+	}
+	l.teacher.do("PUT", "/api/tasks/"+l.task+"/opened", nil)
+	first := opened(l.teacher)
+	time.Sleep(5 * time.Millisecond)
+	l.teacher.do("GET", "/api/projects/"+l.solution, nil)
+	if first == 0 || opened(l.teacher) <= first {
+		t.Fatal(first, opened(l.teacher))
+	}
+	l.mira.refused("denied", "PUT", "/api/tasks/"+l.task+"/opened", nil)
+}
+
+func TestNewAccountsComeIntoCourses(t *testing.T) {
+	l := newLesson(t)
+	second := l.teacher.id("POST", "/api/courses", fields{"name": "11a"})
+	members := func(course string) int {
+		return len(obj(l.teacher.do("GET", "/api/courses/"+course, nil))["members"].([]any))
+	}
+	l.teacher.do("POST", "/api/users?course="+l.course+"&course="+second, []any{fields{"name": "Eins"}, fields{"name": "Zwei"}})
+	if members(l.course) != 4 || members(second) != 2 {
+		t.Fatal(members(l.course), members(second))
+	}
+	l.teacher.do("POST", "/api/users?course="+second, []any{fields{"name": "Drei", "role": "teacher"}})
+	if list := obj(l.teacher.do("GET", "/api/courses/"+second, nil))["teachers"].([]any); len(list) != 2 {
+		t.Fatal(list)
+	}
+	// Not into the course of somebody else, and then there is no account either.
+	before := len(l.teacher.do("GET", "/api/users", nil).([]any))
+	l.other.refused("denied", "POST", "/api/users?course="+second, []any{fields{"name": "Vier"}})
+	l.other.refused("not-found", "POST", "/api/users?course=nothing", []any{fields{"name": "Vier"}})
+	if after := len(l.teacher.do("GET", "/api/users", nil).([]any)); after != before {
+		t.Fatal("made in spite of that")
+	}
+}
+
+// What the warning before it says.
+func TestLeavingACourse(t *testing.T) {
+	l := newLesson(t)
+	task := "/api/tasks/" + l.task
+	l.teacher.do("POST", task+"/publish", l.tests())
+	id := l.mira.copyOf(l.task)
+	l.due(time.Now().Add(-time.Hour))
+	l.teacher.do("GET", "/api/projects/"+id+"/files", nil)
+	member := "/api/courses/" + l.course + "/members"
+	l.teacher.do("DELETE", member+"/"+l.miraID, nil)
+
+	l.mira.refused("not-found", "GET", "/api/courses/"+l.course+"/tasks", nil)
+	if list := obj(l.mira.do("GET", "/api/projects", nil))["projects"].([]any); len(list) != 1 || obj(list[0])["id"] != id {
+		t.Fatal(list)
+	}
+	if info := obj(l.mira.do("GET", "/api/projects/"+id, nil)); info["mayWrite"] != true {
+		t.Fatal(info)
+	}
+	l.mira.do("GET", "/api/projects/"+id+"/task", nil)
+	l.teacher.refused("not-found", "GET", "/api/projects/"+id+"/files", nil)
+
+	l.teacher.do("POST", member, fields{"users": []string{l.miraID}})
+	l.teacher.do("GET", "/api/projects/"+id+"/files", nil)
+	if entry := obj(l.tasks(l.mira)[0]); entry["project"] != id {
+		t.Fatal(entry)
 	}
 }

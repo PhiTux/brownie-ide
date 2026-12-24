@@ -4,17 +4,26 @@ import { choose, expect, password, test } from './accounts';
 const status = { saved: 'Im Konto gespeichert' };
 
 test('log in with a given password, choose an own one, log out', async ({ page, school }) => {
-	const [user] = await school.api<[{ login: string; password: string }]>('POST', 'users', [{ name: 'Neu Hier' }]);
+	// Given by the teacher, so it holds for the first login only.
+	const [user] = await school.api<[{ login: string; password: string }]>('POST', 'users', [{ name: 'Neu Hier', password: 'fuer alle gleich', temporary: true }]);
 	await page.goto(`${school.url}/#/s/gibtesnicht`);
 	await page.getByLabel('Benutzername').fill(user.login);
 	await page.getByLabel('Passwort').fill('falsch');
+	await expect(page.getByLabel('Passwort')).toHaveAttribute('type', 'password');
+	await page.getByRole('button', { name: 'Eingabe anzeigen' }).click();
+	await expect(page.getByLabel('Passwort')).toHaveAttribute('type', 'text');
+	await expect(page.getByLabel('Passwort')).toHaveValue('falsch');
+	await expect(page.getByLabel('Passwort')).toHaveAttribute('type', 'password', { timeout: 15_000 });
 	await page.getByRole('button', { name: 'Anmelden' }).click();
 	await expect(page.getByRole('alert')).toContainText('stimmt nicht');
 	await page.getByLabel('Passwort').fill(user.password);
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Neues Passwort' })).toBeVisible();
 	await page.getByLabel('Neues Passwort (').fill(password);
-	await page.getByLabel('wiederholen').fill('anders');
+	// Tab doesn't stop at the button that shows the password.
+	await page.keyboard.press('Tab');
+	await expect(page.getByLabel('wiederholen')).toBeFocused();
+	await page.keyboard.type('anders');
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('alert')).toContainText('verschieden');
 	await page.getByLabel('wiederholen').fill(password);
@@ -203,11 +212,13 @@ test('manage accounts', async ({ browser, school }) => {
 	await page.getByRole('link', { name: 'Konten' }).click();
 	await page.getByRole('button', { name: 'Konten anlegen' }).click();
 	const unique = Math.random().toString(36).slice(2, 8);
-	await page.getByLabel('Eine Person pro Zeile').fill(`Elif ${unique}\n${unique}, Finn\n`);
+	await page.getByLabel('Eine Person pro Zeile').fill(`Elif ${unique}\nFinn ${unique}\n`);
 	await page.getByRole('button', { name: '2 Konten anlegen' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Zugangsdaten' });
 	await expect(dialog.getByRole('row')).toHaveCount(3);
 	await expect(dialog).toContainText(`finn.${unique}`);
+	await expect(dialog.getByRole('row').last()).toContainText('••••••••');
+	await dialog.getByLabel('Passwörter anzeigen').check();
 	await expect(dialog.getByRole('row').last()).toContainText(/[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}/);
 	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
 
@@ -232,6 +243,7 @@ test('manage accounts', async ({ browser, school }) => {
 	await more.click();
 	await page.getByRole('menuitem', { name: 'Neues Passwort vergeben' }).click();
 	await setting.getByRole('button', { name: 'Passwort vergeben' }).click();
+	await dialog.getByLabel('Passwörter anzeigen').check();
 	await expect(dialog.getByRole('row').last()).toContainText(/[a-z0-9]{3}-[a-z0-9]{3}-[a-z0-9]{3}/);
 	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
 	await more.click();
@@ -239,13 +251,184 @@ test('manage accounts', async ({ browser, school }) => {
 	await setting.getByLabel('Selbst eins eintippen').check();
 	await setting.getByLabel('Neues Passwort (mindestens').fill('sonnenblume');
 	await setting.getByRole('button', { name: 'Passwort vergeben' }).click();
+	await dialog.getByLabel('Passwörter anzeigen').check();
 	await expect(dialog.getByRole('row').last()).toContainText('sonnenblume');
 	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
+
+	// A note, which can be searched for.
+	await more.click();
+	await page.getByRole('menuitem', { name: 'Notiz' }).click();
+	await page.getByRole('dialog').getByLabel('Notiz', { exact: true }).fill(`Abi 2028 ${unique}`);
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await page.getByLabel('Suchen').fill(`abi 2028 ${unique}`);
+	await expect(page.getByRole('row')).toHaveCount(2);
+	await page.getByRole('button', { name: `Notiz zu Finn ${unique}` }).click();
+	await expect(page.getByRole('dialog').getByLabel('Notiz', { exact: true })).toHaveValue(`Abi 2028 ${unique}`);
+	await page.getByRole('button', { name: 'Abbrechen' }).click();
+
+	// The same password for all, to be changed at the first login.
+	await page.getByRole('button', { name: 'Konten anlegen' }).click();
+	await page.getByLabel('Eine Person pro Zeile').fill(`Gina ${unique}, gina-${unique}\nHugo ${unique}`);
+	await page.getByLabel('Für alle dasselbe').check();
+	await page.getByLabel('Neues Passwort (mindestens').fill('kirschbaum');
+	const [made] = await Promise.all([page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/users')), page.getByRole('button', { name: '2 Konten anlegen' }).click()]);
+	expect(made.postDataJSON()).toEqual([
+		{ name: `Gina ${unique}`, login: `gina-${unique}`, role: 'student', temporary: true, password: 'kirschbaum' },
+		{ name: `Hugo ${unique}`, login: '', role: 'student', temporary: true, password: 'kirschbaum' }
+	]);
+	await expect(dialog.getByRole('row')).toHaveCount(3);
+	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
+
+	// Teachers with administrator rights are among the administrators.
+	const boss = await school.person('Ida', 'teacher');
+	await page.reload();
+	await page.getByLabel('Suchen').fill(boss.name);
+	await page.getByRole('button', { name: `Mehr zu „${boss.name}“` }).click();
+	await page.getByRole('menuitem', { name: 'Konto bearbeiten' }).click();
+	await page.getByLabel('Adminrechte').check();
+	await page.getByRole('button', { name: 'Speichern' }).click();
+	await page.getByLabel('Rolle', { exact: true }).selectOption('admin');
+	await expect(page.getByRole('row', { name: boss.name })).toBeVisible();
+	await page.getByLabel('Rolle', { exact: true }).selectOption('teacher');
+	await expect(page.getByRole('row', { name: boss.name })).toBeVisible();
+	await page.getByLabel('Rolle', { exact: true }).selectOption('');
+	await page.getByLabel('Suchen').fill(`finn ${unique}`);
 
 	await more.click();
 	await page.getByRole('menuitem', { name: 'Löschen' }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
 	await expect(page.getByRole('row')).toHaveCount(1);
+	await page.context().close();
+});
+
+test('the list of accounts is sorted, and only it scrolls', async ({ browser, school }) => {
+	const unique = Math.random().toString(36).slice(2, 8);
+	await school.api('POST', 'users', Array.from({ length: 40 }, (_, i) => ({ name: `Person ${i + 1} ${unique}`, login: `z${99 - i}.${unique}` })));
+	const page = await school.open(browser, 'lea');
+	await page.getByRole('link', { name: 'Konten' }).click();
+	const search = page.getByLabel('Suchen');
+	const table = page.locator('.table');
+	const first = page.getByRole('rowheader').first();
+	const head = (name: string) => page.getByRole('columnheader', { name });
+	const scrolls = (what: 'page' | 'list') => (what === 'page' ? page.locator('html') : table).evaluate((e) => e.scrollHeight > e.clientHeight);
+	await expect(search).toHaveAttribute('data-1p-ignore', 'true');
+	await expect(head('Erstellt')).toHaveAttribute('aria-sort', 'descending');
+
+	await search.fill(unique);
+	await expect(page.getByRole('row')).toHaveCount(41);
+	await head('Name').getByRole('button').first().click();
+	await expect(first).toHaveText(`Person 1 ${unique}`);
+	await expect(page.getByRole('rowheader').nth(1)).toHaveText(`Person 2 ${unique}`);
+	await head('Name').getByRole('button').first().click();
+	await expect(first).toHaveText(`Person 40 ${unique}`);
+	await head('Benutzername').getByRole('button').click();
+	await expect(first).toHaveText(`Person 40 ${unique}`);
+	await expect(page.getByRole('row').nth(1)).toContainText(new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+
+	// The search and the names of the columns stay.
+	expect([await scrolls('page'), await scrolls('list')]).toEqual([false, true]);
+	await table.evaluate((e) => (e.scrollTop = e.scrollHeight));
+	await expect(page.getByRole('rowheader').last()).toBeInViewport();
+	await expect(search).toBeInViewport();
+	await expect(head('Erstellt')).toBeInViewport();
+	// In a low window, half of it is for the list, and the page scrolls.
+	await page.setViewportSize({ width: 1000, height: 400 });
+	await expect.poll(async () => (await table.boundingBox())!.height).toBeGreaterThanOrEqual(199);
+	expect(await scrolls('page')).toBe(true);
+	await page.setViewportSize({ width: 1280, height: 720 });
+	// Few accounts: nothing scrolls.
+	await search.fill(`Person 7 ${unique}`);
+	await expect(page.getByRole('row')).toHaveCount(2);
+	expect([await scrolls('page'), await scrolls('list')]).toEqual([false, false]);
+	await page.context().close();
+});
+
+test('several accounts at once: notes, passwords, deleting', async ({ browser, school }) => {
+	const unique = Math.random().toString(36).slice(2, 8);
+	const [ada, bob] = await school.api<{ id: string }[]>('POST', 'users', ['Ada', 'Bob', 'Cem'].map((name) => ({ name: `${name} ${unique}` })));
+	await school.api('PUT', `users/${bob.id}/note`, { text: 'Nachteilsausgleich' });
+	const page = await school.open(browser, 'lea');
+	await page.getByRole('link', { name: 'Konten' }).click();
+	const search = page.getByLabel('Suchen');
+	const bar = page.getByRole('group', { name: 'Aktionen für die Auswahl' });
+	const dialog = page.getByRole('dialog');
+	const row = (name: string) => page.getByRole('row', { name: `${name} ${unique}` });
+	await expect(page.getByRole('heading', { name: 'Konten' })).toBeVisible();
+	await search.fill(unique);
+	await expect(page.getByRole('checkbox')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Auswählen' }).click();
+	await expect(bar.getByRole('button', { name: 'Löschen' })).toBeDisabled();
+	await page.getByRole('checkbox', { name: 'Alle angezeigten auswählen' }).check();
+	await expect(bar.getByRole('status')).toHaveText('3 ausgewählt');
+
+	// What is noted already stays.
+	await bar.getByRole('button', { name: 'Notiz' }).click();
+	await dialog.getByLabel('Notiz', { exact: true }).fill('Abi 2028');
+	await expect(dialog).toContainText('1 Konto hat schon eine Notiz');
+	await dialog.getByRole('button', { name: 'Speichern' }).click();
+	await expect(row('Cem')).toContainText('Abi 2028');
+	await expect(row('Bob')).toContainText(/Nachteilsausgleich\s+Abi 2028/);
+
+	// Hidden ones stay selected, and are named.
+	await search.fill(`Cem ${unique}`);
+	await page.getByRole('checkbox', { name: `Cem ${unique}` }).uncheck();
+	await expect(bar.getByRole('status')).toHaveText('2 ausgewählt (2 davon gerade ausgeblendet)');
+	await bar.getByRole('button', { name: 'Neues Passwort vergeben' }).click();
+	await expect(dialog).toContainText(`Ada ${unique}, Bob ${unique}`);
+	await dialog.getByLabel('Für alle dasselbe').check();
+	await dialog.getByLabel('Neues Passwort (mindestens').fill('kirschbaum');
+	await dialog.getByRole('button', { name: 'Passwort vergeben' }).click();
+	const given = page.getByRole('dialog', { name: 'Zugangsdaten' });
+	await expect(given.getByRole('row')).toHaveCount(3);
+	await given.getByLabel('Passwörter anzeigen').check();
+	await expect(given.getByText('kirschbaum')).toHaveCount(2);
+	await given.getByRole('button', { name: 'Schließen' }).last().click();
+
+	// One that is gone already keeps nobody else from being deleted, and one's own account can't be.
+	await search.fill('');
+	await page.getByRole('checkbox', { name: 'Lea Lehrkraft' }).check();
+	await expect(bar).toContainText('Nur mit Notiz möglich: Lea Lehrkraft');
+	await school.api('DELETE', `users/${ada.id}`);
+	await bar.getByRole('button', { name: 'Löschen' }).click();
+	await expect(dialog).toContainText(`Ada ${unique}, Bob ${unique}`);
+	await expect(dialog).not.toContainText('Lea Lehrkraft');
+	await dialog.getByRole('button', { name: 'Löschen' }).click();
+	await expect(page.getByRole('alert')).toContainText(`Ada ${unique}:`);
+	await search.fill(unique);
+	await expect(page.getByRole('row')).toHaveCount(2);
+	await expect(row('Cem')).toBeVisible();
+	await page.getByRole('button', { name: 'Auswahl beenden' }).click();
+	await expect(page.getByRole('checkbox')).toHaveCount(0);
+	await page.context().close();
+});
+
+test('the path of a folder is one line, cut off on the left', async ({ browser, school }) => {
+	const { login } = await school.person('Ben');
+	const page = await school.open(browser, login);
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByRole('heading', { name: 'Alle Projekte' })).toBeVisible();
+	const make = async (name: string, parent: string | null) => (await (await page.request.post('/api/folders', { data: { name, parent }, headers: { origin: school.url } })).json()).id as string;
+	let parent: string | null = null;
+	const names = ['Schule', 'Informatik in der Oberstufe', 'Objektorientierte Modellierung', 'Vererbung und Polymorphie', 'Übungen für die Klausur im Januar'];
+	for (const name of names) parent = await make(name, parent);
+	await page.reload();
+	const tree = page.getByRole('navigation', { name: 'Ordner' });
+	const path = page.locator('.path');
+	await tree.getByRole('button', { name: new RegExp(`^${names[2]}`) }).click();
+	await expect(path).toHaveText(/^Schule\s→\s*Informatik in der Oberstufe\s→\s*Objektorientierte Modellierung$/);
+	await tree.getByRole('button', { name: new RegExp(`^${names[4]}`) }).click();
+	const last = page.getByRole('heading', { name: names[4] });
+	for (const width of [1280, 800, 420]) {
+		await page.setViewportSize({ width, height: 720 });
+		await expect(last).toBeVisible();
+		const [box, whole] = [(await last.boundingBox())!, (await path.boundingBox())!];
+		expect(box.x + box.width).toBeLessThanOrEqual(width);
+		if (width > 420) expect(whole.height).toBeLessThan(50); // one line
+		expect(await last.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+	}
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await path.getByRole('link', { name: names[3] }).click();
+	await expect(page.getByRole('heading', { name: names[3] })).toBeVisible();
 	await page.context().close();
 });
 
@@ -300,5 +483,30 @@ test('a network without WebSockets is told', async ({ browser, school }) => {
 	// It goes on trying.
 	await page.evaluate(() => sessionStorage.setItem('open', '1'));
 	await expect(page.getByRole('button', { name: 'Übersetzen' })).toBeVisible();
+	await page.context().close();
+});
+
+test('new accounts come into courses right away', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const page = await school.open(browser, lena.login);
+	const names = [`Eins ${lena.login}`, `Zwei ${lena.login}`];
+	for (const name of names) {
+		const answer = await page.request.post(`${school.url}/api/courses`, { data: { name, year: '' }, headers: { origin: school.url } });
+		expect(answer.ok()).toBe(true);
+	}
+	await page.getByRole('link', { name: 'Konten' }).click();
+	// The course that is looked at is proposed.
+	await page.getByRole('combobox', { name: 'Kurs' }).selectOption(names[0]);
+	await page.getByRole('button', { name: 'Konten anlegen' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('listitem')).toHaveText([/Eins/]);
+	// The filter behind the dialog has the same options.
+	await dialog.getByRole('combobox', { name: 'In Kurse aufnehmen' }).fill(names[1]);
+	await dialog.getByRole('option', { name: names[1] }).click();
+	await expect(dialog.getByRole('listitem')).toHaveCount(2);
+	await dialog.getByRole('textbox').first().fill(`Neu ${lena.login}`);
+	await page.getByRole('button', { name: '1 Konto anlegen' }).click();
+	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
+	await expect(page.getByRole('row').filter({ hasText: `Neu ${lena.login}` })).toContainText(`${names[0]}, ${names[1]}`);
 	await page.context().close();
 });

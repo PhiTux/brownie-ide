@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import Markdown from './Markdown.svelte';
 	import { code, link, prefix, wrap, type Change } from './markdown';
+	import { noFill } from './noFill';
 
 	/** A field for text in Markdown, with buttons for those who don't know it. */
 	let { value = $bindable(), label, placeholder, autofocus = false, oninput }: { value: string; label: string; placeholder?: string; autofocus?: boolean; oninput?: () => void } = $props();
@@ -70,7 +71,7 @@
 		<div class="input shown">{#if value.trim()}<Markdown text={value} />{:else}<p class="muted">{m.format_nothing()}</p>{/if}</div>
 	{:else}
 		<!-- svelte-ignore a11y_autofocus -->
-		<textarea {id} class="input" maxlength="20000" {placeholder} {autofocus} bind:this={field} {@attach atTop} bind:value {oninput} onkeydown={keydown}></textarea>
+		<textarea {...noFill} {id} class="input" maxlength="20000" {placeholder} {autofocus} bind:this={field} {@attach atTop} bind:value {oninput} onkeydown={keydown}></textarea>
 	{/if}
 </div>
 

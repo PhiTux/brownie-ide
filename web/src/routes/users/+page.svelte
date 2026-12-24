@@ -2,20 +2,24 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { account, type User } from '#lib/account/user.svelte.js';
 	import { api, explain } from '#lib/account/api.js';
-	import type { Course } from '#lib/account/teaching.js';
+	import { byName, type Course } from '#lib/account/teaching.js';
 	import Combobox from '#lib/ui/Combobox.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
-	import { dayOf } from '#lib/ui/dates.js';
+	import { dateOf, dayOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
 	import Menu, { type MenuContent } from '#lib/ui/Menu.svelte';
 	import More from '#lib/ui/icons/More.svelte';
+	import Names from '#lib/ui/Names.svelte';
 	import NewUsersDialog from '#lib/ui/NewUsersDialog.svelte';
+	import NoteDialog from '#lib/ui/NoteDialog.svelte';
 	import PasswordDialog from '#lib/ui/PasswordDialog.svelte';
 	import Passwords, { type Credentials } from '#lib/ui/Passwords.svelte';
 	import UserDialog from '#lib/ui/UserDialog.svelte';
+	import { noFill } from '#lib/ui/noFill.js';
 
-	/** With the ids of the courses they learn or teach in. */
-	let users = $state.raw<(User & { courses: string[] })[]>([]);
+	/** courses: the ids of those they learn or teach in. note: what I have written down about them. */
+	type Listed = User & { courses: string[]; note: string };
+	let users = $state.raw<Listed[]>([]);
 	/** Those of now, without the archived ones. */
 	let courses = $state.raw<Course[]>([]);
 	let problem = $state('');
@@ -25,23 +29,56 @@
 	let role = $state('');
 	let course = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
-	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit' | 'delete' | 'password'; user: User } | { kind: 'passwords'; people: Credentials[] } | null>(null);
+	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit'; user: User } | { kind: 'note' | 'password' | 'delete'; people: Listed[] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
 	const close = () => (dialog = null);
 	const me = $derived(account.user!);
 
-	async function run(what: () => Promise<unknown>) {
+	/** With checkboxes, to do something with several at once. */
+	let selecting = $state(false);
+	let selected = $state<string[]>([]);
+	/** They stay selected when a search hides them. */
+	const picked = $derived(users.filter((u) => selected.includes(u.id)));
+	const managed = $derived(picked.filter((u) => manages(u)));
+	let progress = $state.raw<{ done: number; all: number } | null>(null);
+
+	/** One after the other. Who fails does not keep the others from it, and stays selected. */
+	async function forEach(people: Listed[], what: (person: Listed) => Promise<unknown>) {
 		problem = '';
-		try {
-			await what();
-		} catch (error) {
-			problem = explain(error);
+		const failed: string[] = [];
+		const problems: string[] = [];
+		progress = { done: 0, all: people.length };
+		for (const person of people) {
+			try {
+				await what(person);
+			} catch (error) {
+				failed.push(person.id);
+				problems.push(people.length > 1 ? `${person.name}: ${explain(error)}` : explain(error));
+			}
+			progress = { done: progress.done + 1, all: people.length };
 		}
+		progress = null;
 		await refresh();
+		if (failed.length && selecting) selected = failed;
+		if (problems.length) problem = problems.join(' ');
+	}
+	async function setPasswords(people: Listed[], password?: string) {
+		close();
+		const made: Credentials[] = [];
+		await forEach(people, async ({ id, name, login }) => {
+			const answer = await api<{ password: string }>('POST', `users/${id}/password`, { password });
+			made.push({ name, login, password: answer.password });
+		});
+		if (made.length) dialog = { kind: 'passwords', people: made };
+	}
+	function askDelete(people: Listed[]) {
+		heir = users.find((u) => u.role === 'teacher' && !people.includes(u))?.id ?? '';
+		dialog = { kind: 'delete', people };
 	}
 	async function refresh() {
 		try {
 			const [people, all] = await Promise.all([api<typeof users>('GET', 'users'), api<Course[]>('GET', 'courses')]);
 			users = people;
+			selected = selected.filter((id) => people.some((u) => u.id === id));
 			courses = all.filter((c) => !c.archived);
 		} catch (error) {
 			problem = explain(error);
@@ -50,72 +87,148 @@
 	void refresh();
 
 	const roles = { admin: m.role_admin, teacher: m.role_teacher, student: m.role_student };
-	const shown = $derived(users.filter((u) => (!role || u.role === role) && (!course || u.courses.includes(course)) && `${u.name} ${u.login}`.toLowerCase().includes(search.trim().toLowerCase())));
+	const shown = $derived(users.filter((u) => (!role || u.role === role || (role === 'admin' && u.admin)) && (!course || u.courses.includes(course)) && `${u.name} ${u.login} ${u.note}`.toLowerCase().includes(search.trim().toLowerCase())));
+
+	// Those made together go by their names.
+	const minute = (time: number) => Math.floor(time / 60_000);
+	const coursesOf = (user: Listed) => courses.filter((c) => user.courses.includes(c.id));
+	const rank = (user: User) => (user.role === 'admin' ? 0 : user.role === 'student' ? 3 : user.admin ? 1 : 2);
+	const placesOf = (user: Listed) => coursesOf(user).map((c) => c.name).join(', ');
+	/** down: the largest comes first, when the column is chosen. */
+	const columns: { id: string; text: () => string; down?: boolean; compare: (a: Listed, b: Listed) => number }[] = [
+		{ id: 'name', text: m.user_name, compare: () => 0 },
+		{ id: 'login', text: m.login_name, compare: (a, b) => byName(a.login, b.login) },
+		{ id: 'role', text: m.user_role, compare: (a, b) => rank(a) - rank(b) },
+		{ id: 'courses', text: m.nav_courses, compare: (a, b) => byName(placesOf(a), placesOf(b)) },
+		{ id: 'created', text: m.user_created, down: true, compare: (a, b) => minute(a.created) - minute(b.created) },
+		{ id: 'seen', text: m.user_seen, down: true, compare: (a, b) => a.seen - b.seen }
+	];
+	let order = $state({ by: 'created', down: true });
+	const sorted = $derived.by(() => {
+		const { compare } = columns.find((column) => column.id === order.by)!;
+		const direction = order.down ? -1 : 1;
+		const names = order.by === 'name' ? direction : 1;
+		return shown.toSorted((a, b) => direction * compare(a, b) || names * byName(a.name, b.name));
+	});
+
 	const manages = (user: User) => user.id !== me.id && (me.admin || user.role === 'student');
 
-	function openMenu(user: User, anchor: HTMLElement) {
+	function openMenu(user: Listed, anchor: HTMLElement) {
 		menu = {
 			label: user.name,
 			anchor,
 			main: [
-				{ text: m.user_edit(), run: () => (dialog = { kind: 'edit', user }) },
-				{ text: m.user_new_password(), run: () => (dialog = { kind: 'password', user }) },
-				{ text: user.disabled ? m.user_enable() : m.user_disable(), run: () => void run(() => api('PATCH', `users/${user.id}`, { disabled: !user.disabled })) },
-				{ text: m.action_delete(), danger: true, run: () => {
-						heir = users.find((u) => u.role === 'teacher' && u.id !== user.id)?.id ?? '';
-						dialog = { kind: 'delete', user };
-					} }
+				{ text: m.note(), run: () => (dialog = { kind: 'note', people: [user] }) },
+				...(manages(user) ? managing(user) : [])
 			]
 		};
 	}
+	const managing = (user: Listed): MenuContent['main'] => [
+		{ text: m.user_edit(), run: () => (dialog = { kind: 'edit', user }) },
+		{ text: m.user_new_password(), run: () => (dialog = { kind: 'password', people: [user] }) },
+		{ text: user.disabled ? m.user_enable() : m.user_disable(), run: () => void forEach([user], () => api('PATCH', `users/${user.id}`, { disabled: !user.disabled })) },
+		{ text: m.action_delete(), danger: true, run: () => askDelete([user]) }
+	];
 </script>
 
 <svelte:head><title>{m.nav_users()} – Brownie</title></svelte:head>
-<Header />
-<main class="page-main">
-	<div class="page-head">
-		<h1>{m.nav_users()}</h1>
-		<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.user_new()}</button>
-	</div>
-	<div class="filter">
-		<input class="input" type="search" placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
-		<select class="input" aria-label={m.user_role()} bind:value={role}>
-			<option value="">{m.role_all()}</option>
-			{#each Object.entries(roles) as [id, text] (id)}<option value={id}>{text()}</option>{/each}
-		</select>
-		<select class="input" aria-label={m.course_name()} bind:value={course}>
-			<option value="">{m.course_all()}</option>
-			{#each courses as c (c.id)}<option value={c.id}>{c.name}{c.year && ` (${c.year})`}</option>{/each}
-		</select>
-	</div>
-	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
-	<div class="table">
-		<table>
-			<thead>
-				<tr><th scope="col">{m.user_name()}</th><th scope="col">{m.login_name()}</th><th scope="col">{m.user_role()}</th><th scope="col">{m.nav_courses()}</th><th scope="col">{m.user_seen()}</th><th scope="col"><span class="sr-only">{m.user_actions()}</span></th></tr>
-			</thead>
-			<tbody>
-				{#each shown as user (user.id)}
-					<tr class={{ disabled: user.disabled }}>
-						<th scope="row">{user.name}</th>
-						<td>{user.login}</td>
-						<td>{roles[user.role]()}{user.admin && user.role !== 'admin' ? `, ${m.role_admin()}` : ''}{user.disabled ? ` (${m.user_disabled()})` : ''}</td>
-						<td>{#each courses.filter((c) => user.courses.includes(c.id)) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}</td>
-						<td class="muted">{user.seen ? dayOf(user.seen) : m.user_never()}</td>
-						<td class="more">{#if manages(user)}<button type="button" class="button plain small" aria-label={m.project_more({ name: user.name })} aria-haspopup="menu" onclick={(e) => openMenu(user, e.currentTarget)}><More /></button>{/if}</td>
-					</tr>
-				{/each}
-			</tbody>
-		</table>
-	</div>
-</main>
+<div class="screen">
+	<Header />
+	<main class="page-main">
+		<div class="page-head">
+			<h1>{m.nav_users()}</h1>
+			<div class="filter">
+				<button
+					type="button"
+					class="button"
+					disabled={!!progress}
+					onclick={() => {
+						selecting = !selecting;
+						selected = [];
+					}}>{selecting ? m.select_end() : m.select_begin()}</button
+				>
+				<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.user_new()}</button>
+			</div>
+		</div>
+		<div class="filter">
+			<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
+			<select class="input" aria-label={m.user_role()} bind:value={role}>
+				<option value="">{m.role_all()}</option>
+				{#each Object.entries(roles) as [id, text] (id)}<option value={id}>{text()}</option>{/each}
+			</select>
+			<select class="input" aria-label={m.course_name()} bind:value={course}>
+				<option value="">{m.course_all()}</option>
+				{#each courses as c (c.id)}<option value={c.id}>{c.name}{c.year && ` (${c.year})`}</option>{/each}
+			</select>
+		</div>
+		{#if selecting}
+			{const hidden = $derived(picked.filter((u) => !shown.includes(u)).length)}
+			<div class="filter bar" role="group" aria-label={m.select_actions()}>
+				<span role="status">{progress ? m.select_progress(progress) : m.select_count({ count: picked.length })}{!progress && hidden ? ` ${m.select_hidden({ count: hidden })}` : ''}</span>
+				<button type="button" class="button" disabled={!picked.length || !!progress} onclick={() => (dialog = { kind: 'note', people: picked })}>{m.note()}</button>
+				<button type="button" class="button" disabled={!managed.length || !!progress} onclick={() => (dialog = { kind: 'password', people: managed })}>{m.user_new_password()}</button>
+				<button type="button" class="button danger" disabled={!managed.length || !!progress} onclick={() => askDelete(managed)}>{m.action_delete()}</button>
+				{#if picked.length > managed.length}<span class="muted">{m.select_not_managed({ names: picked.filter((u) => !manages(u)).map((u) => u.name).join(', ') })}</span>{/if}
+			</div>
+		{/if}
+		{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
+		<div class="list"><div class="table">
+			<table>
+				<thead>
+					<tr>
+						{#if selecting}
+							{const all = $derived(shown.length > 0 && shown.every((u) => selected.includes(u.id)))}
+							<th scope="col" class="select">
+								<label><input
+									type="checkbox"
+									aria-label={m.select_all()}
+									disabled={!!progress}
+									checked={all}
+									indeterminate={!all && shown.some((u) => selected.includes(u.id))}
+									onchange={() => {
+										const ids = shown.map((u) => u.id);
+										const others = selected.filter((id) => !ids.includes(id));
+										selected = all ? others : [...others, ...ids];
+									}}
+								/></label>
+							</th>
+						{/if}
+						{#each columns as { id, text, down } (id)}
+							{const on = $derived(order.by === id)}
+							<th scope="col" aria-sort={on ? (order.down ? 'descending' : 'ascending') : undefined}><button type="button" onclick={() => (order = { by: id, down: on ? !order.down : !!down })}>{text()}{#if on}<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"><path d={order.down ? 'M2 4 6 8 10 4' : 'M2 8 6 4 10 8'} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}</button></th>
+						{/each}
+						<th scope="col"><span class="sr-only">{m.user_actions()}</span></th></tr>
+				</thead>
+				<tbody>
+					{#each sorted as user (user.id)}
+						<tr class={{ disabled: user.disabled }}>
+							{#if selecting}<td class="select"><label><input type="checkbox" aria-label={user.name} disabled={!!progress} checked={selected.includes(user.id)} onchange={(e) => (selected = e.currentTarget.checked ? [...selected, user.id] : selected.filter((id) => id !== user.id))} /></label></td>{/if}
+							<th scope="row">
+								{user.name}
+								{#if user.note}<button type="button" class="note" title={user.note} aria-label={`${m.note_for({ name: user.name })}: ${user.note}`} onclick={() => (dialog = { kind: 'note', people: [user] })}>{user.note}</button>{/if}
+							</th>
+							<td>{user.login}</td>
+							<td>{roles[user.role]()}{user.admin && user.role !== 'admin' ? `, ${m.role_admin()}` : ''}{user.disabled ? ` (${m.user_disabled()})` : ''}</td>
+							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}</td>
+							<td class="muted">{dateOf(user.created)}</td>
+							<td class="muted">{user.seen ? dayOf(user.seen) : m.user_never()}</td>
+							<td class="more"><button type="button" class="button plain small" aria-label={m.project_more({ name: user.name })} aria-haspopup="menu" onclick={(e) => openMenu(user, e.currentTarget)}><More /></button></td>
+						</tr>
+					{/each}
+				</tbody>
+			</table>
+		</div></div>
+	</main>
+</div>
 
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new'}
 	<NewUsersDialog
 		roles={me.admin ? ['student', 'teacher', 'admin'] : ['student']}
-		create={async (list) => {
-			const people = await api<Credentials[]>('POST', 'users', list);
+		courses={courses.filter((c) => c.mine || me.admin)}
+		{course}
+		create={async (list, courses) => {
+			const people = await api<Credentials[]>('POST', `users${courses.length ? `?${new URLSearchParams(courses.map((id) => ['course', id]))}` : ''}`, list);
 			await refresh();
 			dialog = { kind: 'passwords', people };
 		}}
@@ -123,13 +236,27 @@
 	/>
 {:else if dialog?.kind === 'edit'}
 	<UserDialog user={dialog.user} onsaved={refresh} onclose={close} />
+{:else if dialog?.kind === 'note'}
+	{const { people } = $derived(dialog)}
+	<NoteDialog {people} ondone={(noteOf) => void forEach(people, (person) => api('PUT', `users/${person.id}/note`, { text: noteOf(person) }))} onclose={close} />
 {:else if dialog?.kind === 'password'}
-	<PasswordDialog user={dialog.user} onset={(person) => (dialog = { kind: 'passwords', people: [person] })} onclose={close} />
+	{const { people } = $derived(dialog)}
+	<PasswordDialog {people} ondone={(password) => void setPasswords(people, password)} onclose={close} />
 {:else if dialog?.kind === 'delete'}
-	{const { user } = $derived(dialog)}
-	<ConfirmDialog title={m.user_delete()} text={m.user_delete_text({ name: user.name })} onconfirm={() => run(() => api('DELETE', `users/${user.id}${user.role === 'teacher' ? `?tasks=${heir}` : ''}`))} onclose={close}>
-		{#if user.role === 'teacher'}
-			<Combobox label={m.user_heir()} options={users.filter((u) => u.role === 'teacher' && u.id !== user.id).map((u) => ({ value: u.id, text: u.name, hint: u.login }))} bind:value={heir} />
+	{const { people } = $derived(dialog)}
+	{const single = $derived(people.length === 1)}
+	<ConfirmDialog
+		title={single ? m.user_delete() : m.user_delete_many({ count: people.length })}
+		text={single ? m.user_delete_text({ name: people[0].name }) : m.user_delete_many_text()}
+		onconfirm={() => {
+			const to = heir;
+			void forEach(people, (person) => api('DELETE', `users/${person.id}${person.role === 'teacher' ? `?tasks=${to}` : ''}`));
+		}}
+		onclose={close}
+	>
+		{#if !single}<Names {people} />{/if}
+		{#if people.some((u) => u.role === 'teacher')}
+			<Combobox label={m.user_heir()} options={users.filter((u) => u.role === 'teacher' && !people.includes(u)).map((u) => ({ value: u.id, text: u.name, hint: u.login }))} bind:value={heir} />
 		{/if}
 	</ConfirmDialog>
 {:else if dialog?.kind === 'passwords'}
@@ -137,13 +264,101 @@
 {/if}
 
 <style>
+	/* Only the list scrolls. It gets what is left of the window, but at least half. */
+	.screen {
+		display: flex;
+		min-height: 100dvh;
+		flex-direction: column;
+	}
+	.screen main {
+		width: 100%;
+		flex: 1 0 auto;
+		padding-bottom: 24px;
+	}
+	.list {
+		position: relative;
+		flex: 1 0 50dvh;
+	}
+	/* No higher than its rows. */
+	.list .table {
+		position: absolute;
+		inset: 0 0 auto;
+		overflow: auto;
+		max-height: 100%;
+	}
+	thead th {
+		position: sticky;
+		z-index: 1;
+		top: 0;
+		background: var(--surface);
+	}
+	thead button {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+		font-weight: 600;
+		white-space: nowrap;
+	}
+	thead button:hover,
+	[aria-sort] button {
+		color: var(--ink);
+	}
 	.filter {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 10px;
 	}
+	.bar {
+		align-items: center;
+		padding: 10px 16px;
+		border-radius: 16px;
+		background: var(--surface);
+	}
+	.select {
+		width: 44px;
+		padding: 0;
+	}
+	/* The whole cell can be clicked. */
+	.select label {
+		display: flex;
+		min-height: 40px;
+		align-items: center;
+		justify-content: center;
+		padding-left: 8px;
+		cursor: pointer;
+	}
+	.select input {
+		width: 20px;
+		height: 20px;
+		margin: 0;
+		accent-color: var(--accent);
+	}
 	.disabled {
 		color: var(--muted);
+	}
+	.note {
+		display: -webkit-box;
+		overflow: hidden;
+		max-width: 320px;
+		padding: 2px 0;
+		border: 0;
+		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+		font-size: 14px;
+		font-weight: 400;
+		text-align: left;
+		overflow-wrap: anywhere;
+		-webkit-box-orient: vertical;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+	}
+	.note:hover {
+		text-decoration: underline;
 	}
 	.more {
 		width: 60px;

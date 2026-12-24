@@ -20,6 +20,7 @@ export interface User {
 	/** Has a password that somebody else has set. */
 	temporary: boolean;
 	seen: number;
+	created: number;
 }
 
 /** Who uses the app. Without a server, or without logging in, nobody. */

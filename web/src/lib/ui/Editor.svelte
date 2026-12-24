@@ -9,7 +9,7 @@
 	import Zoom from './Zoom.svelte';
 	import { zoom, zoomable } from './zoom.svelte';
 
-	let { workspace, awareness }: { workspace: Workspace; awareness?: Awareness } = $props();
+	let { workspace, awareness, fixed }: { workspace: Workspace; awareness?: Awareness; fixed?: boolean } = $props();
 	let host: HTMLElement;
 	let editor: Editor | null = null;
 	const undo = new Map<Y.Text, Y.UndoManager>();
@@ -22,7 +22,7 @@
 		}
 		let manager = undo.get(text);
 		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
-		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint, awareness });
+		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint, awareness, fixed });
 		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {

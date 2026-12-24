@@ -1,5 +1,6 @@
 // Courses and tasks, as teachers see them.
 
+import { goto } from '$app/navigation';
 import { analyse, binaryName } from '../java/source';
 import { readFiles, type Imported } from '../project/bluej';
 import { getRuntime, type ClassFiles, type Diagnostic, type Session } from '../runtime/runtime';
@@ -50,6 +51,8 @@ export interface CourseTask {
 	/** The copy of the student, or the project of the teacher. */
 	project: string | null;
 	showSolution: boolean;
+	/** When the user has last opened it, 0: never. */
+	opened: number;
 	/** For students. */
 	tests: number;
 	passed: number | null;
@@ -60,6 +63,8 @@ export interface CourseTask {
 	/** Whether the course sees it. */
 	published: boolean;
 	started: number;
+	/** Whether the teacher has a copy, too, to work along with the class. */
+	begun: boolean;
 }
 
 export interface TaskDetails {
@@ -75,6 +80,8 @@ export interface TaskDetails {
 	/** The one it belongs to. */
 	course: TaskCourse | null;
 	published: { time: number; tests: Test[]; hidden: string[]; solution: boolean } | null;
+	/** Whether the teacher has a copy, too. */
+	begun: boolean;
 }
 
 export interface CopyRow {
@@ -93,6 +100,12 @@ export interface CopyRow {
 }
 
 export const titleOf = (course: { name: string; year: string }) => (course.year ? `${course.name}, ${course.year}` : course.name);
+
+/** Opens the user's own copy of a task, or that of somebody they work with. */
+export async function openCopy(task: string, shared?: string): Promise<void> {
+	const { project } = await api<{ project: string }>('POST', `tasks/${task}/open${shared ? `?project=${shared}` : ''}`);
+	await goto(`#/s/${project}`);
+}
 
 /** 2 comes before 10. */
 export const byName = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true });

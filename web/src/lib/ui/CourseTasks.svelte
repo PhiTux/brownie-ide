@@ -4,11 +4,12 @@
 	import { api, explain } from '../account/api';
 	import { listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import { sharing } from '../account/sharing.svelte';
-	import { byName, titleOf, type Course, type CourseTask } from '../account/teaching';
+	import { byName, openCopy, titleOf, type Course, type CourseTask } from '../account/teaching';
 	import { account } from '../account/user.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import { momentOf } from './dates';
 	import FolderDialog from './FolderDialog.svelte';
+	import FolderPath from './FolderPath.svelte';
 	import FolderTree, { isIn } from './FolderTree.svelte';
 	import Header from './Header.svelte';
 	import FolderIcon from './icons/Folder.svelte';
@@ -18,9 +19,9 @@
 	import { movable } from './move';
 	import NameDialog from './NameDialog.svelte';
 	import PickProjectDialog from './PickProjectDialog.svelte';
-	import SolutionView from './SolutionView.svelte';
 	import TakeOver from './TakeOver.svelte';
 	import TaskFlow from './TaskFlow.svelte';
+	import { noFill } from './noFill';
 
 	/** The tasks of one course, for its teachers and its students. */
 	const teaching = account.isTeacher;
@@ -35,10 +36,14 @@
 	let problem = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'join' } | { kind: 'solution'; texts: Record<string, string> } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'remove'; entry: CourseTask } | null
+		{ kind: 'join' } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove'; entry: CourseTask } | null
 	>(null);
 	const close = () => (dialog = null);
-	const now = Date.now();
+	let now = $state(Date.now());
+	$effect(() => {
+		const timer = setInterval(() => (now = Date.now()), 20_000);
+		return () => clearInterval(timer);
+	});
 
 	async function loadCourses() {
 		try {
@@ -79,7 +84,22 @@
 	$effect(() => sharing.listen(refresh));
 
 	const nameOf = (folder: string | null) => folders.find((f) => f.id === folder)?.name;
-	const shown = $derived((tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && t.title.toLowerCase().includes(search.trim().toLowerCase())));
+	const running = $derived((tasks ?? []).filter((t) => t.published && t.due && t.due > now).sort((a, b) => a.due! - b.due!));
+	/** What was opened last, but only where all tasks are shown. */
+	const recent = $derived(chosen ? [] : (tasks ?? []).filter((t) => t.opened && !running.includes(t)).sort((a, b) => b.opened - a.opened).slice(0, 3));
+	const others = $derived((tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && !running.includes(t) && !recent.includes(t)));
+	/** Those that are running are always there, also when they are in another folder. */
+	const groups = $derived(
+		[
+			{ id: 'running', title: m.tasks_running(), list: running },
+			{ id: 'recent', title: m.tasks_recent(), list: recent },
+			{ id: 'others', title: chosen ? m.tasks_in_folder() : m.tasks_others(), list: others }
+		]
+			.map((group) => ({ ...group, list: group.list.filter((t) => t.title.toLowerCase().includes(search.trim().toLowerCase())) }))
+			.filter((group) => group.list.length)
+	);
+	/** Of the chosen folder, there may be nothing below those that are running. */
+	const empty = $derived(search ? !groups.length : !(tasks ?? []).some((t) => isIn(folders, t.folder, chosen)));
 
 	async function run(what: () => Promise<unknown>) {
 		problem = '';
@@ -101,21 +121,10 @@
 			if (joined) show(joined.id);
 		});
 
-	/** For students: opens their copy, or that of somebody they work with. */
 	async function open(task: string, shared?: string) {
 		problem = '';
 		try {
-			const { project } = await api<{ project: string }>('POST', `tasks/${task}/open${shared ? `?project=${shared}` : ''}`);
-			await goto(`#/s/${project}`);
-		} catch (error) {
-			problem = explain(error);
-		}
-	}
-
-	async function showSolution(task: string) {
-		problem = '';
-		try {
-			dialog = { kind: 'solution', texts: await api<Record<string, string>>('GET', `tasks/${task}/solution`) };
+			await openCopy(task, shared);
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -145,6 +154,7 @@
 						: []),
 				{ text: m.task_edit_time(), run: () => (dialog = { kind: 'time', entry }) },
 				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move', entry }) }] : []),
+				...(entry.published ? [{ text: m.publish_withdraw(), run: () => (dialog = { kind: 'withdraw', entry }) }] : []),
 				{ text: m.task_unassign(), danger: true, run: () => (dialog = { kind: 'remove', entry }) }
 			]
 		};
@@ -163,23 +173,22 @@
 		<p class="muted">{dueText(t.due)}</p>
 		{#if teaching}
 			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
-			{#if t.solution || !t.published}
-				<div class="buttons">
-					{#if !t.published}<button type="button" class="button primary" onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
-					{#if t.solution}
-						<div class="solution">
-							<a class="button" href="#/s/{t.solution}">{m.task_solution()}</a>
-							{#if t.showSolution}<span class="released">✓ {m.solution_is_released()}</span>
-							{:else}
-								<span class="muted">
-									{m.solution_is_locked()}
-									{#if t.published}<button type="button" class="link-button" onclick={() => (dialog = { kind: 'release', entry: t })}>{m.solution_release_now()}</button>{/if}
-								</span>
-							{/if}
-						</div>
-					{/if}
-				</div>
-			{/if}
+			<div class="buttons">
+				{#if t.published}<button type="button" class="button" title={m.task_own_title()} onclick={() => open(t.task)}>{t.begun ? m.task_own_continue() : m.task_own_begin()}</button>
+				{:else}<button type="button" class="button primary" onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
+				{#if t.solution}
+					<div class="solution">
+						<a class="button" href="#/s/{t.solution}">{m.task_solution()}</a>
+						{#if t.showSolution}<span class="released">✓ {m.solution_is_released()}</span>
+						{:else}
+							<span class="muted">
+								{m.solution_is_locked()}
+								{#if t.published}<button type="button" class="link-button" onclick={() => (dialog = { kind: 'release', entry: t })}>{m.solution_release_now()}</button>{/if}
+							</span>
+						{/if}
+					</div>
+				{/if}
+			</div>
 			<button type="button" class="more" aria-label={m.task_more({ name: t.title })} aria-haspopup="menu" onclick={(e) => openMenu(t, e.currentTarget)}><More /></button>
 		{:else}
 			{#if t.passed !== null && t.tests}
@@ -191,7 +200,7 @@
 			{/each}
 			<div class="buttons">
 				<button type="button" class={['button', (!t.due || t.due > now) && (t.project || !t.shared.length) && 'primary']} onclick={() => open(t.task)}>{t.project ? m.task_continue() : t.shared.length ? m.task_begin_own() : m.task_begin()}</button>
-				{#if t.showSolution}<button type="button" class="button" onclick={() => showSolution(t.task)}>{m.task_solution()}</button>{/if}
+				{#if t.showSolution}<a class="button" href="#/tasks/{t.task}/solution">{m.task_solution()}</a>{/if}
 			</div>
 		{/if}
 	</li>
@@ -219,10 +228,10 @@
 		{#if !teaching}<TakeOver ondone={() => void goto('#/projects')} />{/if}
 		<section>
 			<div class="page-head">
-				<h1>{chosen ? nameOf(chosen) : course ? m.tasks_of({ course: course.name }) : m.nav_tasks()}</h1>
+				<FolderPath {folders} bind:chosen all={course ? m.tasks_of({ course: course.name }) : m.nav_tasks()} />
 				{#if course}
 					<div class="actions">
-						<input class="input" type="search" placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
+						<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
 						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>{/if}
 					</div>
 				{/if}
@@ -231,8 +240,11 @@
 			{#if courses && !courses.length}
 				<p>{teaching ? m.tasks_no_course_teacher() : m.tasks_no_course()}</p>
 			{:else if tasks}
-				{#if shown.length}<ul>{#each shown as t (t.task)}{@render card(t)}{/each}</ul>
-				{:else}<p>{search ? m.home_nothing_found() : tasks.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
+				{#each groups as group (group.id)}
+					{#if groups.length > 1 || group.id !== 'others'}<h2>{group.title}</h2>{/if}
+					<ul>{#each group.list as t (t.task)}{@render card(t)}{/each}</ul>
+				{/each}
+				{#if empty}<p>{search ? m.home_nothing_found() : tasks.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
 			{/if}
 		</section>
 	</div>
@@ -241,8 +253,6 @@
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'join'}
 	<NameDialog title={joinText} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
-{:else if dialog?.kind === 'solution'}
-	<SolutionView texts={dialog.texts} onclose={close} />
 {:else if dialog?.kind === 'pick'}
 	<PickProjectDialog title={m.task_add()} text={m.task_add_text()} action={m.task_add_next()} projects={dialog.projects} folders={dialog.folders} ondone={(project) => (dialog = { kind: 'assign', task: project.task! })} onclose={() => dialog?.kind === 'pick' && close()} />
 {:else if dialog?.kind === 'assign'}
@@ -254,6 +264,9 @@
 {:else if dialog?.kind === 'move'}
 	{const { entry } = $derived(dialog)}
 	<FolderDialog {folders} current={entry.folder} ondone={(folder) => void set(entry, { folder })} onclose={close} />
+{:else if dialog?.kind === 'withdraw'}
+	{const { entry } = $derived(dialog)}
+	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: entry.title })} action={m.publish_withdraw()} onconfirm={() => set(entry, { published: false })} onclose={close} />
 {:else if dialog?.kind === 'remove'}
 	{const { entry } = $derived(dialog)}
 	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
@@ -300,10 +313,6 @@
 		flex-wrap: wrap;
 		gap: 10px;
 	}
-	h1 {
-		font-size: 28px;
-		letter-spacing: -0.01em;
-	}
 	ul {
 		display: grid;
 		grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
@@ -323,6 +332,12 @@
 	}
 	li:has(a):hover {
 		box-shadow: var(--shadow);
+	}
+	h2 {
+		font-size: 20px;
+	}
+	ul + h2 {
+		margin-top: 14px;
 	}
 	h3 {
 		padding-right: 36px;

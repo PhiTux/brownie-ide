@@ -176,6 +176,11 @@ select {
 	content: '';
 }
 
+/* The rows of a table are not that high, and it would scroll. */
+.table .button.small::after {
+	inset-block: -2px;
+}
+
 .button:disabled {
 	border-color: var(--line);
 	background: transparent;

@@ -146,7 +146,7 @@ export function readOnly(label: string): Extension {
 	];
 }
 
-export function createEditor(parent: HTMLElement, { compile, completions, callHint, awareness }: { compile: () => void; awareness?: Awareness } & Help): Editor {
+export function createEditor(parent: HTMLElement, { compile, completions, callHint, awareness, fixed }: { compile: () => void; awareness?: Awareness; /** Whether it can only be looked at. */ fixed?: boolean } & Help): Editor {
 	const view = new EditorView({ parent });
 	const scopes = new Compartment();
 	let colored = false;
@@ -169,6 +169,8 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		syntaxHighlighting(highlighting),
 		look,
 		marks,
+		// With the keyboard, one can still select and copy.
+		fixed ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: '0' })] : [],
 		keymap.of([
 			{ key: 'Mod-s', run: () => (compile(), true), preventDefault: true },
 			...closeBracketsKeymap,
@@ -194,7 +196,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, path.endsWith('.java') ? [java(), help(path, { completions, callHint }), scopes.of(colored ? scopeColors : [])] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [base, path.endsWith('.java') ? [java(), fixed ? [] : help(path, { completions, callHint }), scopes.of(colored ? scopeColors : [])] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;
@@ -228,7 +230,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 			view.dispatch({ effects: scopes.reconfigure(on ? scopeColors : []) });
 		},
 		format() {
-			if (!current?.isJava) return;
+			if (!current?.isJava || fixed) return;
 			const changes = format(view.state.doc.toString());
 			if (changes.length === 0) return;
 			current.undo.stopCapturing();

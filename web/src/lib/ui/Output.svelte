@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import TestList from './TestList.svelte';
 	import type { Workspace } from '../workspace.svelte';
+	import { noFill } from './noFill';
 
 	let { workspace, hiddenTests = 0 }: { workspace: Workspace; hiddenTests?: number } = $props();
 	let tab = $state<'output' | 'tests'>('output');
@@ -127,7 +128,7 @@
 		}}
 	>
 		<label for="program-input">{m.output_input()}</label>
-		<input id="program-input" class="input" autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={line} disabled={!workspace.running} />
+		<input id="program-input" class="input" {...noFill} autocapitalize="off" spellcheck="false" bind:value={line} disabled={!workspace.running} />
 		<button class="button" disabled={!workspace.running}>{m.output_send()}</button>
 	</form>
 	{/if}

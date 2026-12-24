@@ -8,6 +8,7 @@
 	import { createProject, listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import FolderDialog from './FolderDialog.svelte';
+	import FolderPath from './FolderPath.svelte';
 	import FolderTree, { isIn } from './FolderTree.svelte';
 	import Header from './Header.svelte';
 	import ImportArea from './ImportArea.svelte';
@@ -18,6 +19,7 @@
 	import SolutionDialog from './SolutionDialog.svelte';
 	import TakeOver from './TakeOver.svelte';
 	import TaskFlow from './TaskFlow.svelte';
+	import { noFill } from './noFill';
 
 	let folders = $state.raw<Folder[]>([]);
 	let projects = $state.raw<ServerEntry[] | null>(null);
@@ -56,7 +58,6 @@
 	}
 	void refresh();
 	const nameOf = (id: string | null) => folders.find((folder) => folder.id === id)?.name;
-	const parentOf = (id: string | null) => folders.find((folder) => folder.id === id)?.parent ?? null;
 	const shown = $derived.by(() => {
 		const words = search.trim().toLowerCase();
 		return (projects ?? []).filter((p) => isIn(folders, p.folder, chosen) && p.name.toLowerCase().includes(words));
@@ -120,12 +121,9 @@
 		<TakeOver ondone={refresh} />
 		<section>
 			<div class="page-head">
-				<div>
-					{#if parentOf(chosen)}<p class="muted">{nameOf(parentOf(chosen))}</p>{/if}
-					<h1>{chosen ? nameOf(chosen) : m.folder_all()}</h1>
-				</div>
+				<FolderPath {folders} bind:chosen all={m.folder_all()} />
 				<div class="actions">
-					<input class="input" type="search" placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
+					<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
 					<button type="button" class="button" onclick={() => files.pick()}>{m.home_open()}</button>
 					<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.home_new()}</button>
 				</div>
@@ -212,10 +210,6 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 10px;
-	}
-	h1 {
-		font-size: 28px;
-		letter-spacing: -0.01em;
 	}
 	ul {
 		display: grid;

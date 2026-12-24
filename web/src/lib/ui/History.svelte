@@ -6,6 +6,7 @@
 	import Compare from './Compare.svelte';
 	import { momentOf } from './dates';
 	import Dialog from './Dialog.svelte';
+	import { noFill } from './noFill';
 
 	interface Version {
 		id: string;
@@ -85,7 +86,7 @@
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#if connection.info.mayWrite}
 		<div class="save">
-			<input class="input" aria-label={m.history_name()} placeholder={m.history_name()} maxlength="100" autocomplete="off" bind:value={label} />
+			<input class="input" aria-label={m.history_name()} placeholder={m.history_name()} maxlength="100" {...noFill} bind:value={label} />
 			<button
 				type="button"
 				class="button"

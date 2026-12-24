@@ -311,6 +311,25 @@ CREATE UNIQUE INDEX task_courses_task ON task_courses(task_id);
 -- Codes hold for a while only. Those from before, which had no end, are gone.
 ALTER TABLE courses ADD COLUMN code_until INTEGER;
 UPDATE courses SET code = NULL;
+`, `
+-- What somebody has written down about a user. Only the author sees it.
+CREATE TABLE notes (
+	author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	text TEXT NOT NULL,
+	PRIMARY KEY (author_id, user_id)
+);
+CREATE INDEX notes_user ON notes(user_id);
+`, `
+-- When a user has last opened a task: its page or one of its projects.
+CREATE TABLE opened (
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+	time INTEGER NOT NULL,
+	PRIMARY KEY (user_id, task_id)
+);
+CREATE INDEX opened_task ON opened(task_id);
+INSERT INTO opened (user_id, task_id, time) SELECT c.user_id, c.task_id, p.changed FROM copies c JOIN projects p ON p.id = c.project_id;
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

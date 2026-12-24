@@ -38,13 +38,24 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
 - Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
+- Notizen zu Konten (`notes`) sieht nur, wer sie geschrieben hat, auch Admins sehen fremde nicht.
+- Vorgegebene Passwörter muss man beim ersten Anmelden ändern (`temporary`). Passwortfelder immer mit `ui/PasswordField.svelte`.
 - Updates: neues Image ziehen und starten genügt, auch über mehrere Versionen hinweg. Eine neue Fassung
   muss deshalb alle Daten älterer lesen können. Vor jeder Änderung der Datenbank legt der Server eine
   Kopie in `backups` an (`backUp` in `db.go`).
 - Das Docker-Image entsteht nur aus einem Git-Tag wie `v1.2.0` (`ci.yml`), nicht bei jedem Push.
 - Ob Änderungen einer Aufgabe zu veröffentlichen sind, sagt der Vergleich des Inhalts (`changesSince`).
 - Die Ausgabe zeigt von Hand Aufgerufenes als gültiges Java (`writeArgument` in `java/values.ts`).
-- Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`).
+- Lehrkräfte können eine veröffentlichte Aufgabe wie Schüler bearbeiten („Selbst beginnen“): eine eigene Kopie in `copies`, die
+  in keiner Auswertung steht, weil diese über `course_members` gehen. Die Lösung zeigt sie erst nach der Freigabe.
+- Eine freigeschaltete Lösung öffnen Schüler als eigenes Projekt in der IDE (`routes/tasks/[id]/solution`): ausprobieren ja, ändern
+  nein (`fixed`, `mayChange`), ohne Verbindung zum Server. Den Vergleich mit dem eigenen Code gibt es dort als Knopf.
+- Konten anlegen: Das erste Feld einer Zeile ist immer der ganze Name, das zweite der Benutzername. Nichts wird umgestellt.
+- Im Kurs stehen laufende Aufgaben (veröffentlicht, Ende in der Zukunft) immer oben, auch in Ordnern. Unter „Alle Aufgaben“
+  folgen die drei zuletzt geöffneten (Tabelle `opened`, `noteOpened` in `tasks.go`).
+- Wer aus einem Kurs entfernt wird, behält begonnene Aufgaben unter „Meine Projekte“. Davor erscheint eine Warnung, die das erklärt.
+- Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`) und lässt sich wieder dazu machen.
+- Eingabefelder außerhalb der Anmeldung bekommen `{...noFill}` (`ui/noFill.ts`), damit Passwortmanager sie in Ruhe lassen. Wo „Benutzername“ in der Nähe steht, zusätzlich `type="search"`.
 - Auswahl aus langen Listen (Projekte, Personen, Ordner, Kurse) in Dialogen über `ui/Combobox.svelte`.
 - Tests laufen nur im Browser, verschleiert. Testklassen erstellen und sehen nur Lehrkräfte.
   Schüler sehen Testname, bestanden oder nicht, und den Hinweis der Lehrkraft.

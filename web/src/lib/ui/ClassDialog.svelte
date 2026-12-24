@@ -2,6 +2,7 @@
 	import type { Kind } from '../java/source';
 	import { m } from '../paraglide/messages';
 	import Dialog from './Dialog.svelte';
+	import { noFill } from './noFill';
 
 	interface Props {
 		/** The present name when renaming; otherwise a class is created. */
@@ -44,7 +45,7 @@
 	<div class="field">
 		<label for="{id}-name">{m.class_name()}</label>
 		<!-- svelte-ignore a11y_autofocus (a dialog the user opened to type here) -->
-		<input id="{id}-name" class="input" autofocus autocomplete="off" spellcheck="false" bind:value={name} aria-invalid={!!problem} aria-describedby="{id}-problem" />
+		<input id="{id}-name" class="input" autofocus {...noFill} spellcheck="false" bind:value={name} aria-invalid={!!problem} aria-describedby="{id}-problem" />
 		<span id="{id}-problem" class="error-text" role="status">{problem}</span>
 	</div>
 	{#if !current}

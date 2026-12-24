@@ -37,17 +37,21 @@
 	import TaskPanel from './TaskPanel.svelte';
 	import TeachPanel from './TeachPanel.svelte';
 
-	/** connection: for a project on the server; task: if it is a copy of one. */
-	let { project, connection, task }: { project: Project; connection?: Connection; task?: CopyTask } = $props();
+	/**
+	 * connection: for a project on the server; task: if it is a copy of one.
+	 * solution: that of a task, which can be tried out, but not changed.
+	 */
+	let { project, connection, task, solution }: { project: Project; connection?: Connection; task?: CopyTask; solution?: { copy: string | null; compare: () => Promise<void> } } = $props();
 	// svelte-ignore state_referenced_locally
 	const workspace = new Workspace(project, {
 		// Students see the tests of a task, but never write any.
-		mayTest: account.isTeacher && (!connection || (!!connection.info.task && connection.info.kind !== 'copy')),
+		mayTest: account.isTeacher && !solution && (!connection || (!!connection.info.task && connection.info.kind !== 'copy')),
 		assigned: task,
 		// Without a connection, the server makes a version later.
 		oncompiled: () => void saveVersion('compiled').catch(console.warn)
 	});
-	const canRename = $derived(!connection || (connection.info.kind === 'private' && connection.info.mine));
+	const canRename = $derived(connection ? connection.info.kind === 'private' && connection.info.mine : !solution);
+	const mayChange = $derived(connection ? connection.info.mayWrite : !solution);
 	const mine = $derived(!connection || connection.info.mine);
 	/** In a software project, all who work on it test it. */
 	const team = $derived(!!task?.info.team);
@@ -56,8 +60,11 @@
 	const teaches = $derived(account.isTeacher && connection && connection.info.kind !== 'copy' ? connection.info.task : null);
 	const isSolution = $derived(connection?.info.kind === 'solution');
 	const back = $derived.by(() => {
+		if (solution) return account.isTeacher ? '#/tasks' : '#/';
 		if (!connection) return '#/';
 		const { kind, task, mine } = connection.info;
+		// From their own copy, teachers go back to the course, as students do.
+		if (account.isTeacher && kind === 'copy' && mine) return '#/tasks';
 		if (account.isTeacher) return task && (kind === 'copy' || !mine) ? `#/tasks/${task}` : '#/';
 		return kind === 'copy' ? '#/' : '#/projects';
 	});
@@ -113,6 +120,7 @@
 			return;
 		}
 		if (dialog) return;
+		if (key === 'i' && e.shiftKey && !mayChange) return;
 		if (key === 'k' && !e.shiftKey) void workspace.compile();
 		else if (key === 'i' && e.shiftKey) editor.format();
 		else return;
@@ -120,7 +128,6 @@
 		e.preventDefault();
 	}
 
-	const mayChangeFiles = $derived(!connection || connection.info.mayWrite);
 	/** For what is no class; those have theirs in the diagram. */
 	function openFileMenu(path: string, anchor: HTMLElement) {
 		menu = {
@@ -198,7 +205,9 @@
 		versionTimer = setTimeout(() => (versionSaved = false), 3000);
 	}
 
+	/** As a project to try out. Only who looks at the copy of somebody else, as teachers do, stays there. */
 	async function viewSolution() {
+		if (mine || !account.isTeacher) return void goto(`#/tasks/${task!.info.task}/solution`);
 		try {
 			dialog = { kind: 'view-solution', texts: await api<Record<string, string>>('GET', `projects/${connection!.id}/solution`) };
 		} catch (error) {
@@ -238,6 +247,7 @@
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.runtime_failed() : m.runtime_unsupported();
 		if (workspace.compiling) return m.runtime_compiling();
 		if (workspace.running) return m.runtime_running();
+		if (solution) return m.solution_look();
 		if (!connection) return m.project_saved();
 		if (connection.state === 'connecting') return connection.blocked ? m.project_blocked_open() : m.project_offline();
 		return connection.pending ? m.project_saving() : m.project_saved_account();
@@ -257,7 +267,7 @@
 <svelte:head><title>{workspace.name} – Brownie</title></svelte:head>
 <svelte:window {onpagehide} {onpageshow} {onkeydown} {onbeforeunload} />
 
-<DropArea text={m.project_drop()} ondropped={(files) => void dropped(files)} />
+{#if mayChange}<DropArea text={m.project_drop()} ondropped={(files) => void dropped(files)} />{/if}
 <input
 	type="file"
 	accept=".zip,.jar,.java,.bluej,.txt"
@@ -273,9 +283,11 @@
 	<header>
 		<div class="card project">
 			<a href={back} aria-label={back.startsWith('#/tasks/') ? m.task_back() : m.app_overview()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
+			<a class="back" href={back} aria-label={m.action_back()} title={m.action_back()}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M15.5 9H3M8 3.5 2.5 9 8 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
 			<div>
 				<h1>
 					{#if canRename}<button type="button" title={m.project_rename()} onclick={() => (dialog = { kind: 'rename-project' })}>{workspace.name}</button>
+					{:else if solution}{workspace.name} ({m.task_solution()})
 					{:else if isSolution}{connection!.info.name} ({m.task_solution()})
 					{:else if mine}{workspace.name}
 					{:else}{connection!.info.owner}: {workspace.name}{/if}
@@ -299,7 +311,11 @@
 				{:else if connection!.info.solution}<a class="button plain" href="#/s/{connection!.info.solution}">{m.task_solution()}</a>
 				{:else}<button type="button" class="button plain" onclick={newSolution}>{m.solution_new()}</button>{/if}
 			{/if}
-			{#if !connection || connection.info.mayWrite}<button type="button" class="button plain" title={m.project_import_title()} onclick={() => picker.click()}>{m.project_import()}</button>{/if}
+			{#if solution?.copy}
+				<button type="button" class="button plain" onclick={() => solution.compare().catch((error) => workspace.note('error', explain(error)))}>{m.solution_compare()}</button>
+				<a class="button plain" href="#/s/{solution.copy}">{m.solution_to_mine()}</a>
+			{/if}
+			{#if mayChange}<button type="button" class="button plain" title={m.project_import_title()} onclick={() => picker.click()}>{m.project_import()}</button>{/if}
 			{#if !account.user}
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
@@ -321,7 +337,7 @@
 						<button type="button" aria-current={left === 'diagram' ? 'true' : undefined} onclick={() => (left = 'diagram')}>{m.diagram_title()}</button>
 					</nav>
 				{:else}<h2>{m.diagram_title()}</h2>{/if}
-				<span class="actions">
+				{#if mayChange}<span class="actions">
 					<button type="button" class="button plain small new" onclick={() => (dialog = { kind: 'new-class' })}>{m.class_new()}</button>
 					<button
 						type="button"
@@ -338,7 +354,7 @@
 					>
 						<svg width="30" height="16" viewBox="0 0 30 16" aria-hidden="true"><path d="M1 8H16M16 1.500 28 8 16 14.500Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" /></svg>
 					</button>
-				</span>
+				</span>{/if}
 			</div>
 			{#if task && left === 'task'}
 				<TaskPanel {task} />
@@ -348,6 +364,7 @@
 				<Diagram
 					bind:this={diagram}
 					bind:linking
+					fixed={!mayChange}
 					create={(near) => (dialog = { kind: 'new-class', near })}
 					{workspace}
 					{call}
@@ -355,7 +372,7 @@
 					rename={(path) => (dialog = { kind: 'rename-class', path })}
 					remove={(path) => (dialog = { kind: 'delete-class', path })}
 				/>
-				<ProjectFiles {workspace} open={mayChangeFiles ? openFileMenu : undefined} remove={mayChangeFiles ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
+				<ProjectFiles {workspace} open={mayChange ? openFileMenu : undefined} remove={mayChange ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
 			{/if}
 			<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />
 		</div>
@@ -365,12 +382,12 @@
 				<div class="files">
 					<nav aria-label={m.editor_files()}>
 					{#each tabs as path (path)}
-						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)} {@attach !path.endsWith('.java') && mayChangeFiles && contextMenu((anchor) => openFileMenu(path, anchor))}>{path.endsWith('.java') ? className(path) : path}</button>
+						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)} {@attach !path.endsWith('.java') && mayChange && contextMenu((anchor) => openFileMenu(path, anchor))}>{path.endsWith('.java') ? className(path) : path}</button>
 					{/each}
 					</nav>
-					<button type="button" class="button plain small" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>
+					{#if mayChange}<button type="button" class="button plain small" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>{/if}
 				</div>
-				<Editor {workspace} awareness={connection?.awareness} bind:this={editor} />
+				<Editor {workspace} fixed={!mayChange} awareness={connection?.awareness} bind:this={editor} />
 			</div>
 			<Splitter name="code" label={m.split_code()} bind:share={codeShare} min={[130, 150]} />
 			<Output {workspace} hiddenTests={task?.info.hidden} />
@@ -458,6 +475,16 @@
 		flex: none;
 		align-items: center;
 		justify-content: center;
+	}
+	.project > .back {
+		width: 38px;
+		margin-right: 4px;
+		border-radius: 10px;
+		color: var(--muted);
+	}
+	.project > .back:hover {
+		background: var(--hover);
+		color: var(--ink);
 	}
 	.project > div {
 		min-width: 190px;
