@@ -11,6 +11,7 @@
 	/** What went wrong on the way to IServ and back, which ends here. */
 	const code = new URLSearchParams(location.hash.split('?')[1]).get('problem');
 	const problem = code && explain(new ApiError(code));
+	const iserv = $derived(account.external.includes('iserv'));
 
 	function goOn() {
 		const next = sessionStorage.getItem('after-login') ?? '#/';
@@ -20,25 +21,29 @@
 	if (account.user && !problem) goOn();
 
 	async function submit() {
-		await account.logIn(login, password, stay);
-		goOn();
+		if (await account.logIn(login, password, stay)) goOn();
+		else location.replace('#/connect');
 	}
 </script>
+
+{#snippet first()}
+	<button type="button" class="button primary" onclick={() => location.assign(`api/signin/iserv${stay ? '?stay=1' : ''}`)}>{m.login_iserv()}</button>
+{/snippet}
 
 {#if account.user && problem}
 	<FormPage title={m.iserv_connect()} action={m.app_overview()} submit={async () => location.replace('#/')}><p class="error-text" role="alert">{problem}</p></FormPage>
 {:else}
-	<FormPage title={m.login_title()} text={account.school} action={m.action_login()} {submit}>
+	<FormPage title={m.login_title()} text={account.school} action={m.action_login()} {submit} first={iserv ? first : undefined}>
 		{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
+		{#if account.external.includes('ldap')}<p>{m.login_ldap()}</p>{/if}
 		<label class="field">
 			{m.login_name()}
-			<!-- svelte-ignore a11y_autofocus (the page is for nothing else) -->
-			<input class="input" autofocus required autocomplete="username" autocapitalize="none" spellcheck="false" bind:value={login} />
+			<!-- svelte-ignore a11y_autofocus (the page is for nothing else, unless there is another way) -->
+			<input class="input" autofocus={!iserv} required autocomplete="username" autocapitalize="none" spellcheck="false" bind:value={login} />
 		</label>
 		<PasswordField label={m.login_password()} required autocomplete="current-password" bind:value={password} />
 		<label class="check"><input type="checkbox" bind:checked={stay} />{m.login_stay()}</label>
 		{#snippet more()}
-			{#if account.external.includes('iserv')}<button type="button" class="button" onclick={() => location.assign(`api/signin/iserv${stay ? '?stay=1' : ''}`)}>{m.login_iserv()}</button>{/if}
 			<a href="#/register">{m.register_link()}</a><a href="#/">{m.login_without()}</a>
 		{/snippet}
 	</FormPage>

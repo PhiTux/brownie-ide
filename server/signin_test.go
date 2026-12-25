@@ -206,7 +206,7 @@ func TestIServ(t *testing.T) {
 	goes(s.browser(), start, "/#/login?problem=signin-disabled")
 
 	// Separated from IServ, the password still holds.
-	admin.do("DELETE", "/api/users/"+teacher.me()["id"].(string)+"/identities", nil)
+	admin.do("DELETE", "/api/users/"+teacher.me()["id"].(string)+"/identities?kind=iserv", nil)
 	teacher.refused("login", "GET", "/api/users", nil)
 	teacher.do("POST", "/api/login", fields{"login": "tom.test", "password": secret})
 	if external := teacher.me()["external"].([]any); len(external) != 0 {

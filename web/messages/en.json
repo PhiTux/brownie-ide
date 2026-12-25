@@ -12,7 +12,21 @@
 	"home_source": "Source code (AGPLv3)",
 	"home_runtime": "Java runtime (OpenJDK, GPLv2 with Classpath Exception)",
 	"home_drop": "Drop a BlueJ project here: a ZIP, a folder or single files",
-	"home_classes": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "1 class", "countPlural=other": "{count} classes" } }],
+	"home_classes": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 class",
+				"countPlural=other": "{count} classes"
+			}
+		}
+	],
 	"home_storage_failed": "This browser does not allow saving. It is often turned off in private mode.",
 	"example_ampel_name": "Traffic light",
 	"example_ampel_text": "Three classes and a window with a button (German names)",
@@ -39,7 +53,21 @@
 	"inherit_cycle": "This class already inherits from the subclass. Click another one.",
 	"inherit_unfinished": "The code of the subclass is not complete. Check the line with the class name.",
 	"inherit_package": "A class in a package can't inherit from one without a package. Click another one.",
-	"import_added": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "1 class added", "countPlural=other": "{count} classes added" } }],
+	"import_added": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 class added",
+				"countPlural=other": "{count} classes added"
+			}
+		}
+	],
 	"import_no_sources": "There is no Java source code in it.",
 	"import_unusable": "These files do not run in a browser and were left out: {files}",
 	"project_untitled": "New project",
@@ -148,8 +176,36 @@
 	"output_clear": "Clear",
 	"output_input": "Input",
 	"output_send": "Send",
-	"output_compiled": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Compiled: 1 class, no errors", "countPlural=other": "Compiled: {count} classes, no errors" } }],
-	"output_compile_failed": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Not compiled: 1 error", "countPlural=other": "Not compiled: {count} errors" } }],
+	"output_compiled": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Compiled: 1 class, no errors",
+				"countPlural=other": "Compiled: {count} classes, no errors"
+			}
+		}
+	],
+	"output_compile_failed": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Not compiled: 1 error",
+				"countPlural=other": "Not compiled: {count} errors"
+			}
+		}
+	],
 	"output_no_classes": "The project has no classes yet.",
 	"output_no_main": "No class has a main method. Right-click a class to create an object.",
 	"output_finished": "Program finished",
@@ -210,7 +266,22 @@
 	"home_search": "Search",
 	"home_nothing_found": "There is no such project here.",
 	"home_empty": "There is no project here yet.",
-	"takeover_text": [{ "declarations": ["input count", "input names", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "This browser has a project that was started without logging in: {names}.", "countPlural=other": "This browser has {count} projects that were started without logging in: {names}."}}],
+	"takeover_text": [
+		{
+			"declarations": [
+				"input count",
+				"input names",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "This browser has a project that was started without logging in: {names}.",
+				"countPlural=other": "This browser has {count} projects that were started without logging in: {names}."
+			}
+		}
+	],
 	"takeover_action": "Move to my account",
 	"takeover_later": "Not now",
 	"folder_title": "Folders",
@@ -265,7 +336,21 @@
 	"user_list_example": "Mira Example\nBen Example\nCem Example, cem.b",
 	"user_list_hint": "The user name is made from the name. To choose it yourself, add it after a comma or semicolon.",
 	"user_list_file": "Read a CSV file",
-	"user_create": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Create 1 account", "countPlural=other": "Create {count} accounts"}}],
+	"user_create": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Create 1 account",
+				"countPlural=other": "Create {count} accounts"
+			}
+		}
+	],
 	"password_first": "Password for the first login",
 	"password_each": "A random one for each account",
 	"password_same": "The same for all",
@@ -274,20 +359,90 @@
 	"password_hide": "Hide what is typed",
 	"passwords_show": "Show passwords",
 	"note": "Note",
-	"select_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 selected", "countPlural=other": "{count} selected"}}],
+	"select_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 selected",
+				"countPlural=other": "{count} selected"
+			}
+		}
+	],
 	"select_begin": "Select",
 	"select_end": "End selection",
 	"select_all": "Select all that are shown",
 	"select_actions": "Actions for the selection",
 	"select_progress": "{done} of {all} …",
 	"select_hidden": "({count} of them hidden at the moment)",
-	"select_not_managed": "Only a note is possible for: {names}",
-	"note_for_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Note about 1 account", "countPlural=other": "Note about {count} accounts"}}],
-	"note_existing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 account already has a note", "countPlural=other": "{count} accounts already have a note"}}],
+	"select_not_managed": "Password and deleting not possible for: {names}",
+	"note_for_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Note about 1 account",
+				"countPlural=other": "Note about {count} accounts"
+			}
+		}
+	],
+	"note_existing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 account already has a note",
+				"countPlural=other": "{count} accounts already have a note"
+			}
+		}
+	],
 	"note_add": "Add it below",
 	"note_replace": "Replace",
-	"password_for_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "New password for 1 account", "countPlural=other": "New passwords for {count} accounts"}}],
-	"user_delete_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Delete 1 account", "countPlural=other": "Delete {count} accounts"}}],
+	"password_for_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "New password for 1 account",
+				"countPlural=other": "New passwords for {count} accounts"
+			}
+		}
+	],
+	"user_delete_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Delete 1 account",
+				"countPlural=other": "Delete {count} accounts"
+			}
+		}
+	],
 	"user_delete_many_text": "These accounts will be deleted with all their projects. This cannot be undone.",
 	"note_for": "Note about {name}",
 	"note_example": "e.g. final exams in 2028",
@@ -331,7 +486,21 @@
 	"tests_running": "The tests are running …",
 	"tests_none_yet": "Not tested yet. Click Test at the top.",
 	"tests_none_short": "Not tested yet",
-	"tests_hidden": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "One more test runs when the teacher checks.", "countPlural=other": "{count} more tests run when the teacher checks."}}],
+	"tests_hidden": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "One more test runs when the teacher checks.",
+				"countPlural=other": "{count} more tests run when the teacher checks."
+			}
+		}
+	],
 	"test_passed": "Passed",
 	"test_open": "Open",
 	"test_skipped": "Skipped",
@@ -379,8 +548,36 @@
 	"publish_preparing": "Compiling and testing the solution …",
 	"publish_errors": "The solution and the tests don't compile:",
 	"publish_no_tests": "This assignment has no tests.",
-	"publish_failing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "One test fails with your solution.", "countPlural=other": "{count} tests fail with your solution."}}],
-	"publish_passing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "The test passes with your solution.", "countPlural=other": "All {count} tests pass with your solution."}}],
+	"publish_failing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "One test fails with your solution.",
+				"countPlural=other": "{count} tests fail with your solution."
+			}
+		}
+	],
+	"publish_passing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "The test passes with your solution.",
+				"countPlural=other": "All {count} tests pass with your solution."
+			}
+		}
+	],
 	"publish_hidden": "Only when I check, not shown to the class",
 	"publish_text": "Whoever has started gets the changes when they open it next. Classes they have edited stay, with a note to compare them.",
 	"publish_not_yet": "This assignment is still a draft. The course sees it only when you publish it.",
@@ -413,7 +610,21 @@
 	"course_year": "School year",
 	"course_teachers": "Teachers",
 	"course_members": "Members",
-	"course_members_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 member", "countPlural=other": "{count} members"}}],
+	"course_members_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 member",
+				"countPlural=other": "{count} members"
+			}
+		}
+	],
 	"courses_none": "No course yet.",
 	"courses_others": "Other courses of the school",
 	"courses_archived": "Archived",
@@ -594,17 +805,13 @@
 	"action_back": "Back",
 	"login_iserv": "Log in with IServ",
 	"connect_title": "Do you have an account here already?",
-	"connect_text": "This is your first time here from IServ, and there already is an account with the name or user name of {name}. If it is yours, log in once with its Brownie password (not the one for IServ). After that, IServ is enough.",
+	"connect_text": "This is your first time here from {from}, and there already is an account with the name or user name of {name}. If it is yours, log in once with its Brownie password (not the one for {from}). After that, {from} is enough.",
 	"connect_action": "Connect account",
 	"connect_new_text": "Does the account belong to somebody else?",
 	"connect_new": "Start a new account",
 	"iserv_connect": "Connect with IServ",
-	"iserv_separate": "Disconnect from IServ",
-	"iserv_separate_action": "Disconnect",
-	"iserv_separate_text": "{name} can then only log in with the Brownie password, until the account is connected again.",
-	"iserv_separate_only": "{name} has no password here and can't get into this account any more until you set one. Logging in with IServ after that starts a new account.",
 	"signin_title": "Set up login",
-	"signin_text": "Logging in with a Brownie user name and password always works. In addition, you can use your school's IServ. Whoever logs in with it for the first time gets an account automatically.",
+	"signin_text": "Logging in with a Brownie user name and password always works. In addition, the accounts of your school can be used. Whoever logs in with one for the first time gets an account in Brownie automatically.",
 	"iserv_step_there": "1. In IServ",
 	"iserv_there": "In IServ, open “Verwaltung → System → Single-Sign-On” and add an entry:",
 	"iserv_there_trusted": "Vertrauenswürdig (trusted): Ja",
@@ -623,20 +830,88 @@
 	"iserv_teachers": "These IServ roles become teachers",
 	"iserv_students": "These IServ roles become students",
 	"iserv_roles_hint": "Separate several with commas. Whoever has none of these roles gets no account. If the second field is empty, everybody else becomes a student. The role only counts at the first login, after that you change it under “Accounts”. Administrators are always appointed there.",
-	"iserv_name_hint": "Every login with IServ takes over the name and user name from there, so they are best changed in IServ.",
 	"iserv_active": "Allow login with IServ",
-	"iserv_last_problem": "Last login that failed ({time}):",
+	"iserv_last_problem": "Last problem ({time}):",
 	"iserv_saved": "Saved. Login with IServ is off.",
 	"iserv_saved_active": "Saved, IServ can be reached. To try it, log in from a private window.",
-	"error_signin_off": "Login with IServ is not turned on.",
+	"error_signin_off": "This way to log in is not turned on.",
 	"error_signin_expired": "The login took too long or was started elsewhere. Try again.",
 	"error_signin_denied": "IServ did not allow the login. You may lack the privilege for it there.",
-	"error_signin_failed": "The login with IServ did not work. Administrators see the reason under “Set up login”.",
-	"error_signin_role": "Your role in IServ is not admitted here. Ask an administrator.",
+	"error_signin_failed": "The login did not work. Administrators see the reason under “Set up login”.",
+	"error_signin_role": "With your role at school you get no account here. Ask an administrator.",
 	"error_signin_disabled": "This account is locked.",
-	"error_signin_other_account": "This IServ account already belongs to another account here.",
-	"error_signin_other_person": "This account is already connected with another IServ account.",
+	"error_signin_other_account": "This school account already belongs to another account here.",
+	"error_signin_other_person": "This account is already connected with another school account.",
 	"error_iserv_address": "The address of IServ is not right. It looks like this: mein-iserv.de",
 	"error_iserv_unreachable": "There is no IServ answering at this address.",
-	"error_iserv_secret": "The client ID or the client secret is missing. After a new address, the secret has to be entered again."
+	"error_iserv_secret": "The client ID or the client secret is missing. After a new address, the secret has to be entered again.",
+	"login_or": "or",
+	"login_ldap": "Your user name and password from school work here too.",
+	"external_separate": "Disconnect from {from}",
+	"external_separate_action": "Disconnect",
+	"external_separate_text": "{name} can then no longer log in with {from}, until the account is connected again.",
+	"external_separate_only": "{name} has no password here and can't get into this account any more until you set one. Logging in with {from} after that starts a new account.",
+	"external_name_hint": "Every login with {from} takes over the name and user name from there, so they are best changed there.",
+	"ldap_name": "School directory (LDAP)",
+	"ldap_short": "LDAP",
+	"ldap_text": "For schools with a directory such as Active Directory (Windows) or OpenLDAP. The school password goes into the usual login form, and Brownie has the directory check it. It is not stored. If your school has IServ, better use that, above.",
+	"ldap_step_server": "1. Server",
+	"ldap_address": "Address of the server",
+	"ldap_security": "Encryption",
+	"ldap_tls": "LDAPS (usual, port 636)",
+	"ldap_starttls": "StartTLS (port 389)",
+	"ldap_none": "None (port 389)",
+	"ldap_none_warning": "Without encryption, others in the network can read the passwords. Only for trying it out.",
+	"ldap_certificate": "Certificate (only for one that the school has issued itself)",
+	"ldap_certificate_get": "Get the server's certificate",
+	"ldap_certificate_seen": "The server shows this certificate. Before you trust it, best compare the fingerprint with the one on the server. When it is renewed there, you have to get it again here.",
+	"ldap_certificate_for": "For: {name}",
+	"ldap_certificate_from": "Issued by: {name}",
+	"ldap_certificate_until": "Valid until: {date}",
+	"ldap_certificate_print": "Fingerprint (SHA-256):",
+	"ldap_certificate_trust": "Trust this certificate",
+	"ldap_step_account": "2. Account for searching",
+	"ldap_account_text": "Brownie uses it to look for the person who logs in. Make an account of its own for that in the directory, one that may only read.",
+	"ldap_user": "Account, such as brownie@school.local or cn=brownie,dc=school,dc=org (empty: without logging in)",
+	"ldap_secret": "Password of this account",
+	"ldap_secret_keep": "Password of this account (leave empty to keep the saved one)",
+	"ldap_step_people": "3. People",
+	"ldap_teachers": "These groups become teachers (one per line)",
+	"ldap_students": "These groups become students (one per line)",
+	"ldap_groups_hint": "Use the name of a group, such as Staff, or an organizational unit, such as OU=Students. Whoever is in none of them gets no account. If the second field is empty, everybody else becomes a student. The role only counts at the first login, after that you change it under “Accounts”. Administrators are always appointed there.",
+	"ldap_more": "More settings, mostly not needed",
+	"ldap_base": "Only look for people here, such as ou=people,dc=school,dc=org",
+	"ldap_attribute": "Attribute with the user name (otherwise sAMAccountName for Active Directory, uid for others)",
+	"ldap_try": "Try it",
+	"ldap_try_text": "Enter the user name of somebody at the school. You see what Brownie finds in the directory. This does not make an account.",
+	"ldap_try_action": "Look up",
+	"ldap_try_becomes": "Becomes: {role}",
+	"ldap_try_nothing": "Gets no account, because no group fits.",
+	"ldap_try_groups": "Groups and units that you can enter above:",
+	"ldap_active": "Allow login with the school directory",
+	"ldap_saved": "Saved. Login with the school directory is off.",
+	"ldap_saved_active": "Saved, the directory can be reached.",
+	"ldap_connect": "Connect with school account",
+	"ldap_connect_text": "Log in once with your user name and password from school. After that, they get you into this account.",
+	"error_ldap_address": "The address of the server is not right. It looks like this: dc1.school.local",
+	"error_ldap_unreachable": "The school directory can't be reached right now.",
+	"error_ldap_certificate": "Brownie does not trust the server's certificate.",
+	"error_ldap_user": "The directory refuses the account for searching. Are its name and password right?",
+	"error_ldap_encryption": "The directory demands an encrypted connection.",
+	"error_ldap_base": "The directory can't be searched. May the account read, and is the place under “More settings” right?",
+	"error_ldap_empty": "The connection works, but there are no people to be found. May the account read them, and are the other settings right?",
+	"error_ldap_secret": "The password of the account for searching is missing. After changes to the server or account it has to be entered again.",
+	"error_ldap_attribute": "The name of the attribute is not right. It looks like this: uid",
+	"error_ldap_nobody": "There is nobody with this user name in the directory.",
+	"error_ldap_expired": "Your school password has expired or has to be changed first. Do that on a computer at school, then try again.",
+	"courses_of": "Courses of {name}",
+	"courses_of_many": "Courses of {count} accounts",
+	"courses_change": "Change the courses of {name}",
+	"courses_add": "Add to courses",
+	"courses_remove": "Remove from courses",
+	"courses_take_out": "Remove from {name}",
+	"courses_keep": "Keep in {name} after all",
+	"courses_remove_tasks": "Whoever is removed from a course no longer sees its assignments and solutions. Assignments already begun stay under “{projects}”; writing together on software projects of the course ends.",
+	"courses_remove_access": "The teachers of the course no longer see this person's results and can only open their projects when invited. If you add the person again later, everything is as before.",
+	"courses_not_admins": "Not for accounts that are only administrators: {names}"
 }

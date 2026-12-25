@@ -2,6 +2,7 @@
 	import { asset } from '$app/paths';
 	import type { Snippet } from 'svelte';
 	import { explain } from '../account/api';
+	import { m } from '../paraglide/messages';
 
 	interface Props {
 		title: string;
@@ -10,8 +11,10 @@
 		submit: () => Promise<void>;
 		children: Snippet;
 		more?: Snippet;
+		/** Another way, which comes first and is the more important one. */
+		first?: Snippet;
 	}
-	let { title, text, action, submit, children, more }: Props = $props();
+	let { title, text, action, submit, children, more, first }: Props = $props();
 	let problem = $state('');
 	let busy = $state(false);
 
@@ -37,9 +40,13 @@
 	<form class="card" {onsubmit}>
 		<h1>{title}</h1>
 		{#if text}<p>{text}</p>{/if}
+		{#if first}
+			{@render first()}
+			<div class="or">{m.login_or()}</div>
+		{/if}
 		{@render children()}
 		{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
-		<button class="button primary" disabled={busy}>{action}</button>
+		<button class={['button', { primary: !first }]} disabled={busy}>{action}</button>
 		{@render more?.()}
 	</form>
 </main>
@@ -64,6 +71,18 @@
 	h1 {
 		font-size: 26px;
 		letter-spacing: -0.01em;
+	}
+	.or {
+		display: flex;
+		align-items: center;
+		gap: 14px;
+		color: var(--muted);
+	}
+	.or::before,
+	.or::after {
+		content: '';
+		flex: 1;
+		border-top: 1px solid var(--strong);
 	}
 	p:not(.error-text) {
 		color: var(--muted);

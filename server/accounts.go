@@ -413,12 +413,24 @@ type userSettings struct {
 	Scopes   *bool   `json:"scopes"`
 }
 
-// checkLogin returns whose login and password these are.
+func normalLogin(login string) string {
+	return strings.ToLower(norm.NFC.String(strings.TrimSpace(login)))
+}
+
+// checkLogin returns whose login and password these are. Only the passwords
+// that Brownie keeps itself count.
 func (s *Server) checkLogin(login, password string) (id string, err error) {
-	login = strings.ToLower(norm.NFC.String(strings.TrimSpace(login)))
+	login = normalLogin(login)
 	if !s.attempts.allowed(login) {
 		return "", refuse(http.StatusTooManyRequests, "slow-down")
 	}
+	id, err = s.ownLogin(login, password)
+	s.attempts.record(login, id != "")
+	return id, err
+}
+
+// ownLogin is checkLogin without counting the attempts.
+func (s *Server) ownLogin(login, password string) (id string, err error) {
 	var hash string
 	var disabled bool
 	err = s.db.QueryRow(`SELECT u.id, p.hash, u.disabled FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.school_id = 1 AND u.login = ?`, login).Scan(&id, &hash, &disabled)
@@ -429,7 +441,6 @@ func (s *Server) checkLogin(login, password string) (id string, err error) {
 	if err != nil {
 		s.hash(password, make([]byte, 16)) // so that it takes as long as for an account that exists
 	}
-	s.attempts.record(login, right)
 	if !right || disabled {
 		return "", refuse(http.StatusForbidden, "login-wrong")
 	}
@@ -532,14 +543,25 @@ func (s *Server) accountRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		id, err := s.checkLogin(in.Login, in.Password)
-		if err != nil {
-			return nil, err
-		}
 		if _, err := s.db.Exec(`DELETE FROM sessions WHERE seen < ?`, now()-longSessionTime.Milliseconds()); err != nil {
 			return nil, err
 		}
-		return ok, s.startSession(c, id, in.Stay)
+		id, person, err := s.checkAnywhere(c.Context(), in.Login, in.Password)
+		if err != nil {
+			return nil, err
+		}
+		if person == nil {
+			return ok, s.startSession(c, id, in.Stay)
+		}
+		id, pending, err := s.arrive(person)
+		if err != nil {
+			return nil, s.explained(err)
+		}
+		if pending {
+			setShortCookie(c.w, c.Request, pendingCookie, s.signIns.wait(*person, in.Stay))
+			return fields{"pending": true}, nil
+		}
+		return ok, s.enter(c, id, in.Stay)
 	})
 
 	s.handle("POST /api/logout", anyone, func(c *call) (any, error) {

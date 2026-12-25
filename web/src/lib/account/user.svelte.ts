@@ -1,3 +1,4 @@
+import { m } from '../paraglide/messages';
 import type { Locale } from '../paraglide/runtime';
 import { scopes, setLanguage, theme, type Theme } from '../ui/theme.svelte';
 import { api, ApiError } from './api';
@@ -9,6 +10,9 @@ interface Settings {
 	/** Whether the code is coloured by its braces. */
 	scopes: boolean | null;
 }
+
+export type External = 'iserv' | 'ldap';
+export const externalNames: Record<External, () => string> = { iserv: () => 'IServ', ldap: m.ldap_short };
 
 export interface User {
 	id: string;
@@ -24,7 +28,7 @@ export interface User {
 	/** Without one, the account is only for logging in from elsewhere. */
 	hasPassword: boolean;
 	/** Where else one can log in for this account. */
-	external: 'iserv'[];
+	external: External[];
 }
 
 /** Who uses the app. Without a server, or without logging in, nobody. */
@@ -36,7 +40,7 @@ class Account {
 	setup = $state(false);
 	school = $state('');
 	/** Where one can log in besides the passwords of this server. */
-	external = $state.raw<string[]>([]);
+	external = $state.raw<External[]>([]);
 	user = $state.raw<User | null>(null);
 	/** Whose tasks the user has looked at last. */
 	course: string | null = null;
@@ -46,7 +50,7 @@ class Account {
 	async refresh(): Promise<void> {
 		if (__ACCOUNTS__) {
 			try {
-				const { user, setup, school, external, course, settings } = await api<{ user: User | null; setup: boolean; school: string; external: string[]; course: string | null; settings: Settings | null }>('GET', 'me');
+				const { user, setup, school, external, course, settings } = await api<{ user: User | null; setup: boolean; school: string; external: External[]; course: string | null; settings: Settings | null }>('GET', 'me');
 				Object.assign(this, { server: true, user, setup, school, external, course });
 				if (settings?.theme) theme.set(settings.theme);
 				if (settings && settings.scopes !== null) scopes.set(settings.scopes);
@@ -72,9 +76,11 @@ class Account {
 		if (this.user) await api('PUT', 'me/settings', change).catch(() => {});
 	}
 
-	async logIn(login: string, password: string, stay: boolean): Promise<void> {
-		await api('POST', 'login', { login, password, stay });
-		await this.refresh();
+	/** false: it is somebody from the school's directory who may have an account here already, see routes/connect. */
+	async logIn(login: string, password: string, stay: boolean): Promise<boolean> {
+		const { pending } = await api<{ pending?: boolean }>('POST', 'login', { login, password, stay });
+		if (!pending) await this.refresh();
+		return !pending;
 	}
 
 	async logOut(): Promise<void> {

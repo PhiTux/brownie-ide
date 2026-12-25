@@ -1,17 +1,21 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import { account } from '#lib/account/user.svelte.js';
+	import { account, externalNames, type External } from '#lib/account/user.svelte.js';
 	import { api, explain } from '#lib/account/api.js';
 	import FormPage from '#lib/ui/FormPage.svelte';
 	import PasswordField from '#lib/ui/PasswordField.svelte';
 
-	// Somebody has come from IServ for the first time, and there is an account of that name.
+	// Somebody has come from elsewhere for the first time, and there is an account of that name.
 	let name = $state('');
+	let from = $state('');
 	let login = $state('');
 	let password = $state('');
 	let problem = $state('');
-	api<{ name: string; login: string }>('GET', 'signin/pending').then(
-		(person) => ({ name, login } = person),
+	api<{ kind: External; name: string; login: string }>('GET', 'signin/pending').then(
+		(person) => {
+			({ name, login } = person);
+			from = externalNames[person.kind]();
+		},
 		(error) => (problem = explain(error))
 	);
 
@@ -30,7 +34,7 @@
 </script>
 
 {#if name}
-	<FormPage title={m.connect_title()} text={m.connect_text({ name })} action={m.connect_action()} submit={() => enter({ login, password })}>
+	<FormPage title={m.connect_title()} text={m.connect_text({ name, from })} action={m.connect_action()} submit={() => enter({ login, password })}>
 		<label class="field">{m.login_name()}<input class="input" required autocomplete="username" autocapitalize="none" spellcheck="false" bind:value={login} /></label>
 		<PasswordField label={m.login_password()} required autocomplete="current-password" bind:value={password} />
 		{#snippet more()}

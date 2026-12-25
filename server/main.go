@@ -1,3 +1,7 @@
+// Samba makes such certificates for its Active Directory, see ldap.go.
+//
+//go:debug x509negativeserial=1
+
 // Brownie's server. It delivers the web app and, with a data directory, keeps
 // accounts and their projects. It never runs anybody's Java code.
 package main

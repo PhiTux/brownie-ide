@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { m } from '../paraglide/messages';
-	import { account, type User } from '../account/user.svelte';
+	import { account, externalNames, type User } from '../account/user.svelte';
 	import { api, explain } from '../account/api';
 	import Dialog from './Dialog.svelte';
 	import { noFill } from './noFill';
@@ -23,7 +23,7 @@
 
 <Dialog title={m.user_edit()} {onclose} onsubmit={submit}>
 	<label class="field">{m.user_name()}<input class="input" required maxlength="100" {...noFill} bind:value={data.name} /></label>
-	{#if user.external.includes('iserv')}<p class="muted">{m.iserv_name_hint()}</p>{/if}
+	{#if user.external.length}<p class="muted">{m.external_name_hint({ from: user.external.map((kind) => externalNames[kind]()).join(' / ') })}</p>{/if}
 	<label class="field">{m.login_name()}<!-- Password managers take a text field with this name for a login. --><input class="input" type="search" required {...noFill} autocapitalize="none" spellcheck="false" bind:value={data.login} /></label>
 	{#if account.user!.admin}
 		<label class="field">

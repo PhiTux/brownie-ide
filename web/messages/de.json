@@ -12,7 +12,21 @@
 	"home_source": "Quelltext (AGPLv3)",
 	"home_runtime": "Java-Laufzeit (OpenJDK, GPLv2 mit Classpath Exception)",
 	"home_drop": "BlueJ-Projekt hier ablegen: ZIP, Ordner oder einzelne Dateien",
-	"home_classes": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "1 Klasse", "countPlural=other": "{count} Klassen" } }],
+	"home_classes": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Klasse",
+				"countPlural=other": "{count} Klassen"
+			}
+		}
+	],
 	"home_storage_failed": "Dieser Browser erlaubt keine Speicherung. Im privaten Modus ist sie oft abgeschaltet.",
 	"example_ampel_name": "Ampel",
 	"example_ampel_text": "Drei Klassen und ein Fenster mit einem Knopf",
@@ -39,7 +53,21 @@
 	"inherit_cycle": "Diese Klasse erbt selbst schon von der abgeleiteten Klasse. Wähle eine andere aus.",
 	"inherit_unfinished": "Der Quelltext der abgeleiteten Klasse ist unvollständig. Prüfe die Zeile mit dem Klassennamen.",
 	"inherit_package": "Von einer Klasse ohne Paket kann eine Klasse in einem Paket nicht erben. Wähle eine andere aus.",
-	"import_added": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "1 Klasse eingefügt", "countPlural=other": "{count} Klassen eingefügt" } }],
+	"import_added": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Klasse eingefügt",
+				"countPlural=other": "{count} Klassen eingefügt"
+			}
+		}
+	],
 	"import_no_sources": "Darin sind keine Java-Quelltexte.",
 	"import_unusable": "Diese Dateien laufen nicht im Browser und wurden weggelassen: {files}",
 	"project_untitled": "Neues Projekt",
@@ -148,8 +176,36 @@
 	"output_clear": "Leeren",
 	"output_input": "Eingabe",
 	"output_send": "Senden",
-	"output_compiled": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Übersetzt: 1 Klasse, keine Fehler", "countPlural=other": "Übersetzt: {count} Klassen, keine Fehler" } }],
-	"output_compile_failed": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": { "countPlural=one": "Nicht übersetzt: 1 Fehler", "countPlural=other": "Nicht übersetzt: {count} Fehler" } }],
+	"output_compiled": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Übersetzt: 1 Klasse, keine Fehler",
+				"countPlural=other": "Übersetzt: {count} Klassen, keine Fehler"
+			}
+		}
+	],
+	"output_compile_failed": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Nicht übersetzt: 1 Fehler",
+				"countPlural=other": "Nicht übersetzt: {count} Fehler"
+			}
+		}
+	],
 	"output_no_classes": "Das Projekt hat noch keine Klassen.",
 	"output_no_main": "Keine Klasse hat eine Methode main. Klicke mit der rechten Maustaste auf eine Klasse, um ein Objekt zu erzeugen.",
 	"output_finished": "Programm beendet",
@@ -210,7 +266,22 @@
 	"home_search": "Suchen",
 	"home_nothing_found": "Hier ist kein passendes Projekt.",
 	"home_empty": "Hier ist noch kein Projekt.",
-	"takeover_text": [{ "declarations": ["input count", "input names", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "In diesem Browser liegt ein Projekt, das ohne Anmeldung begonnen wurde: {names}.", "countPlural=other": "In diesem Browser liegen {count} Projekte, die ohne Anmeldung begonnen wurden: {names}."}}],
+	"takeover_text": [
+		{
+			"declarations": [
+				"input count",
+				"input names",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "In diesem Browser liegt ein Projekt, das ohne Anmeldung begonnen wurde: {names}.",
+				"countPlural=other": "In diesem Browser liegen {count} Projekte, die ohne Anmeldung begonnen wurden: {names}."
+			}
+		}
+	],
 	"takeover_action": "In mein Konto verschieben",
 	"takeover_later": "Nicht jetzt",
 	"folder_title": "Ordner",
@@ -265,7 +336,21 @@
 	"user_list_example": "Mira Beispiel\nBen Beispiel\nCem Beispiel, cem.b",
 	"user_list_hint": "Der Benutzername entsteht aus dem Namen. Wenn du ihn selbst festlegen willst, schreib ihn nach einem Komma oder Semikolon dahinter.",
 	"user_list_file": "Aus CSV-Datei einlesen",
-	"user_create": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 Konto anlegen", "countPlural=other": "{count} Konten anlegen"}}],
+	"user_create": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Konto anlegen",
+				"countPlural=other": "{count} Konten anlegen"
+			}
+		}
+	],
 	"password_first": "Passwort für die erste Anmeldung",
 	"password_each": "Für jedes Konto ein zufälliges",
 	"password_same": "Für alle dasselbe",
@@ -274,20 +359,90 @@
 	"password_hide": "Eingabe verbergen",
 	"passwords_show": "Passwörter anzeigen",
 	"note": "Notiz",
-	"select_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 ausgewählt", "countPlural=other": "{count} ausgewählt"}}],
+	"select_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 ausgewählt",
+				"countPlural=other": "{count} ausgewählt"
+			}
+		}
+	],
 	"select_begin": "Auswählen",
 	"select_end": "Auswahl beenden",
 	"select_all": "Alle angezeigten auswählen",
 	"select_actions": "Aktionen für die Auswahl",
 	"select_progress": "{done} von {all} …",
 	"select_hidden": "({count} davon gerade ausgeblendet)",
-	"select_not_managed": "Nur mit Notiz möglich: {names}",
-	"note_for_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Notiz zu 1 Konto", "countPlural=other": "Notiz zu {count} Konten"}}],
-	"note_existing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 Konto hat schon eine Notiz", "countPlural=other": "{count} Konten haben schon eine Notiz"}}],
+	"select_not_managed": "Passwort und Löschen nicht möglich bei: {names}",
+	"note_for_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Notiz zu 1 Konto",
+				"countPlural=other": "Notiz zu {count} Konten"
+			}
+		}
+	],
+	"note_existing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Konto hat schon eine Notiz",
+				"countPlural=other": "{count} Konten haben schon eine Notiz"
+			}
+		}
+	],
 	"note_add": "Darunter ergänzen",
 	"note_replace": "Ersetzen",
-	"password_for_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Neues Passwort für 1 Konto", "countPlural=other": "Neue Passwörter für {count} Konten"}}],
-	"user_delete_many": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 Konto löschen", "countPlural=other": "{count} Konten löschen"}}],
+	"password_for_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Neues Passwort für 1 Konto",
+				"countPlural=other": "Neue Passwörter für {count} Konten"
+			}
+		}
+	],
+	"user_delete_many": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Konto löschen",
+				"countPlural=other": "{count} Konten löschen"
+			}
+		}
+	],
 	"user_delete_many_text": "Diese Konten werden mit allen Projekten gelöscht. Das lässt sich nicht rückgängig machen.",
 	"note_for": "Notiz zu {name}",
 	"note_example": "z. B. Abi 2028",
@@ -331,7 +486,21 @@
 	"tests_running": "Die Tests laufen …",
 	"tests_none_yet": "Noch nicht getestet. Klicke oben auf Testen.",
 	"tests_none_short": "Noch nicht getestet",
-	"tests_hidden": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Beim Nachprüfen durch die Lehrkraft läuft noch ein weiterer Test.", "countPlural=other": "Beim Nachprüfen durch die Lehrkraft laufen noch {count} weitere Tests."}}],
+	"tests_hidden": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Beim Nachprüfen durch die Lehrkraft läuft noch ein weiterer Test.",
+				"countPlural=other": "Beim Nachprüfen durch die Lehrkraft laufen noch {count} weitere Tests."
+			}
+		}
+	],
 	"test_passed": "Bestanden",
 	"test_open": "Offen",
 	"test_skipped": "Übersprungen",
@@ -379,8 +548,36 @@
 	"publish_preparing": "Die Lösung wird übersetzt und getestet …",
 	"publish_errors": "Die Lösung und die Tests lassen sich nicht übersetzen:",
 	"publish_no_tests": "Diese Aufgabe hat keine Tests.",
-	"publish_failing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Mit deiner Lösung schlägt ein Test fehl.", "countPlural=other": "Mit deiner Lösung schlagen {count} Tests fehl."}}],
-	"publish_passing": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "Der Test besteht mit deiner Lösung.", "countPlural=other": "Alle {count} Tests bestehen mit deiner Lösung."}}],
+	"publish_failing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Mit deiner Lösung schlägt ein Test fehl.",
+				"countPlural=other": "Mit deiner Lösung schlagen {count} Tests fehl."
+			}
+		}
+	],
+	"publish_passing": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Der Test besteht mit deiner Lösung.",
+				"countPlural=other": "Alle {count} Tests bestehen mit deiner Lösung."
+			}
+		}
+	],
 	"publish_hidden": "Erst beim Nachprüfen, für die Klasse nicht sichtbar",
 	"publish_text": "Wer schon begonnen hat, bekommt die Änderungen beim nächsten Öffnen. Selbst bearbeitete Klassen bleiben, mit einem Hinweis zum Vergleichen.",
 	"publish_not_yet": "Diese Aufgabe ist noch ein Entwurf. Der Kurs sieht sie erst, wenn du sie veröffentlichst.",
@@ -413,7 +610,21 @@
 	"course_year": "Schuljahr",
 	"course_teachers": "Lehrkräfte",
 	"course_members": "Mitglieder",
-	"course_members_count": [{ "declarations": ["input count", "local countPlural = count: plural"], "selectors": ["countPlural"], "match": {"countPlural=one": "1 Mitglied", "countPlural=other": "{count} Mitglieder"}}],
+	"course_members_count": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Mitglied",
+				"countPlural=other": "{count} Mitglieder"
+			}
+		}
+	],
 	"courses_none": "Noch kein Kurs.",
 	"courses_others": "Weitere Kurse der Schule",
 	"courses_archived": "Archiviert",
@@ -594,17 +805,13 @@
 	"action_back": "Zurück",
 	"login_iserv": "Mit IServ anmelden",
 	"connect_title": "Hast du hier schon ein Konto?",
-	"connect_text": "Du kommst zum ersten Mal über IServ, und es gibt schon ein Konto mit dem Namen oder Benutzernamen von {name}. Ist es deins, dann melde dich einmal mit dem Passwort von Brownie an (nicht dem von IServ). Danach genügt IServ.",
+	"connect_text": "Du kommst zum ersten Mal über {from}, und es gibt schon ein Konto mit dem Namen oder Benutzernamen von {name}. Ist es deins, dann melde dich einmal mit dem Passwort von Brownie an (nicht dem von {from}). Danach genügt {from}.",
 	"connect_action": "Konto verbinden",
 	"connect_new_text": "Das Konto gehört jemand anderem?",
 	"connect_new": "Neues Konto beginnen",
 	"iserv_connect": "Mit IServ verbinden",
-	"iserv_separate": "Verbindung mit IServ lösen",
-	"iserv_separate_action": "Verbindung lösen",
-	"iserv_separate_text": "{name} kann sich dann nur noch mit dem Passwort von Brownie anmelden, bis das Konto neu verbunden wird.",
-	"iserv_separate_only": "{name} hat hier kein Passwort und kommt dann nicht mehr in dieses Konto, bis du eins vergibst. Wer sich danach über IServ anmeldet, beginnt ein neues Konto.",
 	"signin_title": "Anmeldung einrichten",
-	"signin_text": "Mit Benutzername und Passwort von Brownie kann man sich immer anmelden. Zusätzlich lässt sich das IServ der Schule nutzen. Wer sich darüber zum ersten Mal anmeldet, bekommt automatisch ein Konto.",
+	"signin_text": "Mit Benutzername und Passwort von Brownie kann man sich immer anmelden. Zusätzlich lassen sich die Konten der Schule nutzen. Wer sich damit zum ersten Mal anmeldet, bekommt automatisch ein Konto in Brownie.",
 	"iserv_step_there": "1. In IServ",
 	"iserv_there": "Öffne in IServ „Verwaltung → System → Single-Sign-On“ und füge dort einen Eintrag hinzu:",
 	"iserv_there_trusted": "Vertrauenswürdig: Ja",
@@ -623,20 +830,88 @@
 	"iserv_teachers": "Diese IServ-Rollen werden Lehrkräfte",
 	"iserv_students": "Diese IServ-Rollen werden Schülerinnen und Schüler",
 	"iserv_roles_hint": "Mehrere mit Komma trennen. Wer keine dieser Rollen hat, bekommt kein Konto. Ist das zweite Feld leer, werden alle Übrigen Schülerinnen und Schüler. Die Rolle zählt nur beim ersten Anmelden, danach änderst du sie unter „Konten“. Adminrechte vergibst du immer dort.",
-	"iserv_name_hint": "Bei jeder Anmeldung über IServ werden Name und Benutzername von dort übernommen. Ändere sie deshalb am besten in IServ.",
 	"iserv_active": "Anmeldung mit IServ einschalten",
-	"iserv_last_problem": "Letzte gescheiterte Anmeldung ({time}):",
+	"iserv_last_problem": "Letzter Fehler ({time}):",
 	"iserv_saved": "Gespeichert. Die Anmeldung mit IServ ist aus.",
 	"iserv_saved_active": "Gespeichert, IServ ist erreichbar. Melde dich zum Ausprobieren in einem privaten Fenster an.",
-	"error_signin_off": "Die Anmeldung mit IServ ist nicht eingeschaltet.",
+	"error_signin_off": "Diese Anmeldung ist nicht eingeschaltet.",
 	"error_signin_expired": "Die Anmeldung hat zu lange gedauert oder wurde woanders begonnen. Versuche es noch einmal.",
 	"error_signin_denied": "IServ hat die Anmeldung nicht erlaubt. Vielleicht fehlt dir dort das Recht dazu.",
-	"error_signin_failed": "Die Anmeldung mit IServ hat nicht geklappt. Den Grund sieht die Administration unter „Anmeldung einrichten“.",
-	"error_signin_role": "Deine Rolle in IServ ist hier nicht zugelassen. Wende dich an die Administration.",
+	"error_signin_failed": "Die Anmeldung hat nicht geklappt. Den Grund sieht die Administration unter „Anmeldung einrichten“.",
+	"error_signin_role": "Mit deiner Rolle in der Schule bekommst du hier kein Konto. Wende dich an die Administration.",
 	"error_signin_disabled": "Dieses Konto ist gesperrt.",
-	"error_signin_other_account": "Dieses IServ-Konto gehört hier schon zu einem anderen Konto.",
-	"error_signin_other_person": "Dieses Konto ist schon mit einem anderen IServ-Konto verbunden.",
+	"error_signin_other_account": "Dieses Schulkonto gehört hier schon zu einem anderen Konto.",
+	"error_signin_other_person": "Dieses Konto ist schon mit einem anderen Schulkonto verbunden.",
 	"error_iserv_address": "Die Adresse von IServ stimmt nicht. Sie sieht so aus: mein-iserv.de",
 	"error_iserv_unreachable": "Unter dieser Adresse antwortet kein IServ.",
-	"error_iserv_secret": "Client-ID oder Client-Geheimnis fehlt. Nach einer neuen Adresse muss das Geheimnis neu eingegeben werden."
+	"error_iserv_secret": "Client-ID oder Client-Geheimnis fehlt. Nach einer neuen Adresse muss das Geheimnis neu eingegeben werden.",
+	"login_or": "oder",
+	"login_ldap": "Benutzername und Passwort aus der Schule gelten auch hier.",
+	"external_separate": "Verbindung mit {from} lösen",
+	"external_separate_action": "Verbindung lösen",
+	"external_separate_text": "{name} kann sich dann nicht mehr über {from} anmelden, bis das Konto neu verbunden wird.",
+	"external_separate_only": "{name} hat hier kein Passwort und kommt dann nicht mehr in dieses Konto, bis du eins vergibst. Wer sich danach über {from} anmeldet, beginnt ein neues Konto.",
+	"external_name_hint": "Bei jeder Anmeldung über {from} werden Name und Benutzername von dort übernommen. Ändere sie deshalb am besten dort.",
+	"ldap_name": "Schulverzeichnis (LDAP)",
+	"ldap_short": "LDAP",
+	"ldap_text": "Für Schulen mit einem Verzeichnis wie Active Directory (Windows) oder OpenLDAP. Man gibt das Schulpasswort im normalen Anmeldeformular ein, und Brownie lässt es vom Verzeichnis prüfen. Gespeichert wird es nicht. Hat deine Schule IServ, nimm besser den Weg oben.",
+	"ldap_step_server": "1. Server",
+	"ldap_address": "Adresse des Servers",
+	"ldap_security": "Verschlüsselung",
+	"ldap_tls": "LDAPS (üblich, Port 636)",
+	"ldap_starttls": "StartTLS (Port 389)",
+	"ldap_none": "Keine (Port 389)",
+	"ldap_none_warning": "Ohne Verschlüsselung können andere im Netz die Passwörter mitlesen. Nur zum Ausprobieren.",
+	"ldap_certificate": "Zertifikat (nur bei einem, das die Schule selbst ausgestellt hat)",
+	"ldap_certificate_get": "Zertifikat des Servers holen",
+	"ldap_certificate_seen": "Der Server zeigt dieses Zertifikat. Vergleiche den Fingerabdruck am besten mit dem auf dem Server, bevor du ihm vertraust. Wird es dort erneuert, musst du es hier neu holen.",
+	"ldap_certificate_for": "Für: {name}",
+	"ldap_certificate_from": "Ausgestellt von: {name}",
+	"ldap_certificate_until": "Gültig bis: {date}",
+	"ldap_certificate_print": "Fingerabdruck (SHA-256):",
+	"ldap_certificate_trust": "Diesem Zertifikat vertrauen",
+	"ldap_step_account": "2. Konto zum Suchen",
+	"ldap_account_text": "Damit sucht Brownie nach der Person, die sich anmeldet. Lege dafür im Verzeichnis ein eigenes Konto an, das nur lesen darf.",
+	"ldap_user": "Konto, zum Beispiel brownie@schule.local oder cn=brownie,dc=schule,dc=de (leer: ohne Anmeldung)",
+	"ldap_secret": "Passwort dieses Kontos",
+	"ldap_secret_keep": "Passwort dieses Kontos (leer lassen, um das gespeicherte zu behalten)",
+	"ldap_step_people": "3. Personen",
+	"ldap_teachers": "Diese Gruppen werden Lehrkräfte (eine pro Zeile)",
+	"ldap_students": "Diese Gruppen werden Schülerinnen und Schüler (eine pro Zeile)",
+	"ldap_groups_hint": "Es gilt der Name einer Gruppe, wie Kollegium, oder eine Organisationseinheit, wie OU=Schueler. Wer nirgends dabei ist, bekommt kein Konto. Ist das zweite Feld leer, werden alle Übrigen Schülerinnen und Schüler. Die Rolle zählt nur beim ersten Anmelden, danach änderst du sie unter „Konten“. Adminrechte vergibst du immer dort.",
+	"ldap_more": "Weitere Einstellungen, meist nicht nötig",
+	"ldap_base": "Nur hier nach Personen suchen, zum Beispiel ou=people,dc=schule,dc=de",
+	"ldap_attribute": "Attribut mit dem Benutzernamen (sonst sAMAccountName bei Active Directory, uid bei anderen)",
+	"ldap_try": "Ausprobieren",
+	"ldap_try_text": "Gib den Benutzernamen von jemandem aus der Schule ein. Du siehst, was Brownie im Verzeichnis findet, ein Konto entsteht dabei nicht.",
+	"ldap_try_action": "Nachsehen",
+	"ldap_try_becomes": "Wird: {role}",
+	"ldap_try_nothing": "Bekommt kein Konto, weil keine Gruppe passt.",
+	"ldap_try_groups": "Gruppen und Einheiten, die du oben eintragen kannst:",
+	"ldap_active": "Anmeldung mit dem Schulverzeichnis einschalten",
+	"ldap_saved": "Gespeichert. Die Anmeldung mit dem Schulverzeichnis ist aus.",
+	"ldap_saved_active": "Gespeichert, das Verzeichnis ist erreichbar.",
+	"ldap_connect": "Mit Schulkonto verbinden",
+	"ldap_connect_text": "Melde dich einmal mit Benutzername und Passwort aus der Schule an. Danach kommst du damit in dieses Konto.",
+	"error_ldap_address": "Die Adresse des Servers stimmt nicht. Sie sieht so aus: dc1.schule.local",
+	"error_ldap_unreachable": "Das Schulverzeichnis ist gerade nicht erreichbar.",
+	"error_ldap_certificate": "Brownie vertraut dem Zertifikat des Servers nicht.",
+	"error_ldap_user": "Das Verzeichnis lehnt das Konto zum Suchen ab. Stimmen Name und Passwort?",
+	"error_ldap_encryption": "Das Verzeichnis verlangt eine verschlüsselte Verbindung.",
+	"error_ldap_base": "Im Verzeichnis lässt sich nicht suchen. Darf das Konto lesen, und stimmt der Ort unter „Weitere Einstellungen“?",
+	"error_ldap_empty": "Die Verbindung klappt, aber es sind keine Personen zu finden. Darf das Konto sie lesen, und stimmen die weiteren Einstellungen?",
+	"error_ldap_secret": "Das Passwort für das Konto zum Suchen fehlt. Nach Änderungen an Server oder Konto muss es neu eingegeben werden.",
+	"error_ldap_attribute": "Der Name des Attributs stimmt nicht. Er sieht so aus: uid",
+	"error_ldap_nobody": "Im Verzeichnis gibt es niemanden mit diesem Benutzernamen.",
+	"error_ldap_expired": "Dein Schulpasswort ist abgelaufen oder muss zuerst geändert werden. Mach das an einem Rechner der Schule und versuche es dann noch einmal.",
+	"courses_of": "Kurse von {name}",
+	"courses_of_many": "Kurse von {count} Konten",
+	"courses_change": "Kurse von {name} ändern",
+	"courses_add": "In Kurse aufnehmen",
+	"courses_remove": "Aus Kursen entfernen",
+	"courses_take_out": "Aus {name} entfernen",
+	"courses_keep": "Doch in {name} lassen",
+	"courses_remove_tasks": "Wer aus einem Kurs entfernt wird, sieht dessen Aufgaben und Lösungen nicht mehr. Begonnene Aufgaben bleiben unter „{projects}“ erhalten, gemeinsames Schreiben an Softwareprojekten des Kurses endet.",
+	"courses_remove_access": "Die Lehrkräfte des Kurses sehen keine Ergebnisse dieser Person mehr und können ihre Projekte nur noch auf Einladung öffnen. Nimmst du sie später wieder auf, ist alles wie vorher.",
+	"courses_not_admins": "Nicht für reine Admin-Konten: {names}"
 }

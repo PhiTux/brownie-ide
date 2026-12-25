@@ -67,6 +67,7 @@
 								}
 							]
 						: []),
+					...(account.external.includes('ldap') && !account.user.external.includes('ldap') ? [{ text: m.ldap_connect(), run: () => (location.hash = '#/connect/ldap') }] : []),
 					{
 						text: m.action_logout(),
 						run: async () => {

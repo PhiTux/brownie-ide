@@ -23,8 +23,8 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - With an account they are on the server: in folders, open on several devices at once, and
   with a history to compare and to go back to
 - Teachers create the pupils' accounts, one by one or from a list
-- Logging in with the school's IServ, in addition to the accounts with a password. Administrators
-  set it up in the app, under Accounts (Konten)
+- Logging in with the school's IServ or directory (LDAP: Active Directory, OpenLDAP and others), in
+  addition to the accounts with a password. Administrators set it up in the app, under Accounts (Konten)
 - Courses with a code to join, and assignments made of a template, a solution and JUnit tests
   (JUnit 6 and 4). Students see which tests pass and the teacher's hints, never the tests.
   All tests run in the browser; teachers can run them again after the working time

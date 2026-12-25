@@ -1,14 +1,16 @@
 <script lang="ts">
 	import { m } from '#lib/paraglide/messages.js';
-	import { account, type User } from '#lib/account/user.svelte.js';
+	import { account, type User, externalNames, type External } from '#lib/account/user.svelte.js';
 	import { api, explain } from '#lib/account/api.js';
 	import { byName, type Course } from '#lib/account/teaching.js';
 	import Combobox from '#lib/ui/Combobox.svelte';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
+	import CoursesDialog from '#lib/ui/CoursesDialog.svelte';
 	import { dateOf, dayOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
 	import Menu, { type MenuContent } from '#lib/ui/Menu.svelte';
 	import More from '#lib/ui/icons/More.svelte';
+	import Plus from '#lib/ui/icons/Plus.svelte';
 	import Names from '#lib/ui/Names.svelte';
 	import NewUsersDialog from '#lib/ui/NewUsersDialog.svelte';
 	import NoteDialog from '#lib/ui/NoteDialog.svelte';
@@ -29,7 +31,7 @@
 	let role = $state('');
 	let course = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
-	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit'; user: User } | { kind: 'separate'; user: User } | { kind: 'note' | 'password' | 'delete'; people: Listed[] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
+	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit'; user: User } | { kind: 'separate'; user: User; from: External } | { kind: 'note' | 'password' | 'delete' | 'courses'; people: Listed[] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
 	const close = () => (dialog = null);
 	const me = $derived(account.user!);
 
@@ -39,6 +41,10 @@
 	/** They stay selected when a search hides them. */
 	const picked = $derived(users.filter((u) => selected.includes(u.id)));
 	const managed = $derived(picked.filter((u) => manages(u)));
+	/** Accounts that are only for administrators are in no courses. */
+	const inCourses = (user: User) => user.role !== 'admin';
+	const learners = $derived(picked.filter(inCourses));
+	const editable = $derived(courses.filter((c) => c.mine || me.admin));
 	let progress = $state.raw<{ done: number; all: number } | null>(null);
 
 	/** One after the other. Who fails does not keep the others from it, and stays selected. */
@@ -69,6 +75,14 @@
 			made.push({ name, login, password: answer.password });
 		});
 		if (made.length) dialog = { kind: 'passwords', people: made };
+	}
+	async function changeCourses(person: Listed, add: string[], remove: string[]) {
+		for (const id of add) {
+			if (person.courses.includes(id)) continue; // a substitute stays one
+			if (person.role === 'teacher') await api('PUT', `courses/${id}/teachers/${person.id}`, { substitute: false });
+			else await api('POST', `courses/${id}/members`, { users: [person.id] });
+		}
+		for (const id of remove) if (person.courses.includes(id)) await api('DELETE', `courses/${id}/${person.role === 'teacher' ? 'teachers' : 'members'}/${person.id}`);
 	}
 	function askDelete(people: Listed[]) {
 		heir = users.find((u) => u.role === 'teacher' && !people.includes(u))?.id ?? '';
@@ -126,7 +140,7 @@
 	const managing = (user: Listed): MenuContent['main'] => [
 		{ text: m.user_edit(), run: () => (dialog = { kind: 'edit', user }) },
 		{ text: m.user_new_password(), run: () => (dialog = { kind: 'password', people: [user] }) },
-		...(user.external.length ? [{ text: m.iserv_separate(), run: () => void (dialog = { kind: 'separate', user }) }] : []),
+		...user.external.map((from) => ({ text: m.external_separate({ from: externalNames[from]() }), run: () => void (dialog = { kind: 'separate', user, from }) })),
 		{ text: user.disabled ? m.user_enable() : m.user_disable(), run: () => void forEach([user], () => api('PATCH', `users/${user.id}`, { disabled: !user.disabled })) },
 		{ text: m.action_delete(), danger: true, run: () => askDelete([user]) }
 	];
@@ -168,9 +182,11 @@
 			<div class="filter bar" role="group" aria-label={m.select_actions()}>
 				<span role="status">{progress ? m.select_progress(progress) : m.select_count({ count: picked.length })}{!progress && hidden ? ` ${m.select_hidden({ count: hidden })}` : ''}</span>
 				<button type="button" class="button" disabled={!picked.length || !!progress} onclick={() => (dialog = { kind: 'note', people: picked })}>{m.note()}</button>
+				{#if editable.length}<button type="button" class="button" disabled={!learners.length || !!progress} onclick={() => (dialog = { kind: 'courses', people: learners })}>{m.nav_courses()}</button>{/if}
 				<button type="button" class="button" disabled={!managed.length || !!progress} onclick={() => (dialog = { kind: 'password', people: managed })}>{m.user_new_password()}</button>
 				<button type="button" class="button danger" disabled={!managed.length || !!progress} onclick={() => askDelete(managed)}>{m.action_delete()}</button>
 				{#if picked.length > managed.length}<span class="muted">{m.select_not_managed({ names: picked.filter((u) => !manages(u)).map((u) => u.name).join(', ') })}</span>{/if}
+				{#if editable.length && picked.length > learners.length}<span class="muted">{m.courses_not_admins({ names: picked.filter((u) => !inCourses(u)).map((u) => u.name).join(', ') })}</span>{/if}
 			</div>
 		{/if}
 		{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
@@ -209,9 +225,9 @@
 								{user.name}
 								{#if user.note}<button type="button" class="note" title={user.note} aria-label={`${m.note_for({ name: user.name })}: ${user.note}`} onclick={() => (dialog = { kind: 'note', people: [user] })}>{user.note}</button>{/if}
 							</th>
-							<td>{user.login}{#if user.external.includes('iserv')} <span class="muted">(IServ)</span>{/if}</td>
+							<td>{user.login}{#if user.external.length} <span class="muted">({user.external.map((kind) => externalNames[kind]()).join(', ')})</span>{/if}</td>
 							<td>{roles[user.role]()}{user.admin && user.role !== 'admin' ? `, ${m.role_admin()}` : ''}{user.disabled ? ` (${m.user_disabled()})` : ''}</td>
-							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}</td>
+							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}{#if editable.length && inCourses(user)}<button type="button" class="plus" disabled={!!progress} aria-label={m.courses_change({ name: user.name })} title={m.courses_change({ name: user.name })} onclick={() => (dialog = { kind: 'courses', people: [user] })}><Plus /></button>{/if}</td>
 							<td class="muted">{dateOf(user.created)}</td>
 							<td class="muted">{user.seen ? dayOf(user.seen) : m.user_never()}</td>
 							<td class="more"><button type="button" class="button plain small" aria-label={m.project_more({ name: user.name })} aria-haspopup="menu" onclick={(e) => openMenu(user, e.currentTarget)}><More /></button></td>
@@ -227,7 +243,7 @@
 {#if dialog?.kind === 'new'}
 	<NewUsersDialog
 		roles={me.admin ? ['student', 'teacher', 'admin'] : ['student']}
-		courses={courses.filter((c) => c.mine || me.admin)}
+		courses={editable}
 		{course}
 		create={async (list, courses) => {
 			const people = await api<Credentials[]>('POST', `users${courses.length ? `?${new URLSearchParams(courses.map((id) => ['course', id]))}` : ''}`, list);
@@ -239,17 +255,21 @@
 {:else if dialog?.kind === 'edit'}
 	<UserDialog user={dialog.user} onsaved={refresh} onclose={close} />
 {:else if dialog?.kind === 'separate'}
-	{const { user } = $derived(dialog)}
+	{const { user, from: kind } = $derived(dialog)}
+	{const from = $derived(externalNames[kind]())}
 	<ConfirmDialog
-		title={m.iserv_separate()}
-		text={user.hasPassword ? m.iserv_separate_text({ name: user.name }) : m.iserv_separate_only({ name: user.name })}
-		action={m.iserv_separate_action()}
-		onconfirm={() => void api('DELETE', `users/${user.id}/identities`).then(refresh, (error) => (problem = explain(error)))}
+		title={m.external_separate({ from })}
+		text={user.hasPassword ? m.external_separate_text({ name: user.name, from }) : m.external_separate_only({ name: user.name, from })}
+		action={m.external_separate_action()}
+		onconfirm={() => void api('DELETE', `users/${user.id}/identities?kind=${kind}`).then(refresh, (error) => (problem = explain(error)))}
 		onclose={close}
 	/>
 {:else if dialog?.kind === 'note'}
 	{const { people } = $derived(dialog)}
 	<NoteDialog {people} ondone={(noteOf) => void forEach(people, (person) => api('PUT', `users/${person.id}/note`, { text: noteOf(person) }))} onclose={close} />
+{:else if dialog?.kind === 'courses'}
+	{const { people } = $derived(dialog)}
+	<CoursesDialog {people} courses={editable} ondone={(add, remove) => void forEach(people, (person) => changeCourses(person, add, remove))} onclose={close} />
 {:else if dialog?.kind === 'password'}
 	{const { people } = $derived(dialog)}
 	<PasswordDialog {people} ondone={(password) => void setPasswords(people, password)} onclose={close} />
@@ -370,6 +390,24 @@
 	}
 	.note:hover {
 		text-decoration: underline;
+	}
+	.plus {
+		display: inline-flex;
+		width: 32px;
+		height: 32px;
+		margin: -4px 0 -4px 4px;
+		align-items: center;
+		justify-content: center;
+		border: 0;
+		border-radius: 10px;
+		background: transparent;
+		color: var(--muted);
+		cursor: pointer;
+		vertical-align: middle;
+	}
+	.plus:hover {
+		background: var(--hover);
+		color: var(--ink);
 	}
 	.more {
 		width: 60px;

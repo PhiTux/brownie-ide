@@ -54,7 +54,18 @@ export function explain(error: unknown): string {
 		'signin-other-person': m.error_signin_other_person,
 		'iserv-address': m.error_iserv_address,
 		'iserv-unreachable': m.error_iserv_unreachable,
-		'iserv-secret': m.error_iserv_secret
+		'iserv-secret': m.error_iserv_secret,
+		'ldap-address': m.error_ldap_address,
+		'ldap-unreachable': m.error_ldap_unreachable,
+		'ldap-certificate': m.error_ldap_certificate,
+		'ldap-user': m.error_ldap_user,
+		'ldap-encryption': m.error_ldap_encryption,
+		'ldap-base': m.error_ldap_base,
+		'ldap-empty': m.error_ldap_empty,
+		'ldap-secret': m.error_ldap_secret,
+		'ldap-attribute': m.error_ldap_attribute,
+		'ldap-nobody': m.error_ldap_nobody,
+		'ldap-expired': m.error_ldap_expired
 	};
 	if (!texts[code]) console.error(error);
 	return (texts[code] ?? m.error_internal)();

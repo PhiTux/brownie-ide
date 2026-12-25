@@ -50,6 +50,7 @@ func newServer(dir string) (*Server, error) {
 	s.rooms = newRooms(s)
 	s.accountRoutes()
 	s.signInRoutes()
+	s.ldapRoutes()
 	s.projectRoutes()
 	s.courseRoutes()
 	s.taskRoutes()

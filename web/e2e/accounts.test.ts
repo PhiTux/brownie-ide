@@ -388,7 +388,7 @@ test('several accounts at once: notes, passwords, deleting', async ({ browser, s
 	// One that is gone already keeps nobody else from being deleted, and one's own account can't be.
 	await search.fill('');
 	await page.getByRole('checkbox', { name: 'Lea Lehrkraft' }).check();
-	await expect(bar).toContainText('Nur mit Notiz möglich: Lea Lehrkraft');
+	await expect(bar).toContainText('Passwort und Löschen nicht möglich bei: Lea Lehrkraft');
 	await school.api('DELETE', `users/${ada.id}`);
 	await bar.getByRole('button', { name: 'Löschen' }).click();
 	await expect(dialog).toContainText(`Ada ${unique}, Bob ${unique}`);
@@ -484,6 +484,80 @@ test('a network without WebSockets is told', async ({ browser, school }) => {
 	// It goes on trying.
 	await page.evaluate(() => sessionStorage.setItem('open', '1'));
 	await expect(page.getByRole('button', { name: 'Übersetzen' })).toBeVisible();
+	await page.context().close();
+});
+
+test('accounts go into courses and out of them, one or several', async ({ browser, school }) => {
+	const unique = Math.random().toString(36).slice(2, 8);
+	const lena = await school.person('Lena', 'teacher');
+	const [ada] = await school.api<{ id: string }[]>('POST', 'users', ['Ada', 'Bob'].map((name) => ({ name: `${name} ${unique}` })));
+	const page = await school.open(browser, lena.login);
+	const names = [`Eins ${unique}`, `Zwei ${unique}`];
+	for (const name of names) {
+		const answer = await page.request.post(`${school.url}/api/courses`, { data: { name, year: '' }, headers: { origin: school.url } });
+		expect(answer.ok()).toBe(true);
+	}
+	// Not hers, so she can't change it.
+	const { id: foreign } = await school.api<{ id: string }>('POST', 'courses', { name: `Fremd ${unique}`, year: '' });
+	await school.api('POST', `courses/${foreign}/members`, { users: [ada.id] });
+	await page.getByRole('link', { name: 'Konten' }).click();
+	const row = (name: string) => page.getByRole('row', { name: `${name} ${unique}` });
+	const dialog = page.getByRole('dialog');
+	const choose = async (label: string, name: string) => {
+		await dialog.getByRole('combobox', { name: label }).fill(name);
+		await dialog.getByRole('option', { name }).click();
+	};
+	const save = async () => {
+		await dialog.getByRole('button', { name: 'Speichern' }).click();
+		await expect(dialog).toHaveCount(0);
+	};
+	await expect(page.getByRole('heading', { name: 'Konten' })).toBeVisible(); // the page before has such a field too
+	await page.getByLabel('Suchen').fill(unique);
+	await expect(page.getByRole('row')).toHaveCount(3);
+
+	// One.
+	await row('Ada').getByRole('button', { name: `Kurse von Ada ${unique} ändern` }).click();
+	await expect(dialog.getByRole('listitem')).toHaveCount(0);
+	await dialog.getByRole('combobox', { name: 'In Kurse aufnehmen' }).click();
+	await expect(dialog.getByRole('option', { name: 'Fremd' })).toHaveCount(0);
+	await choose('In Kurse aufnehmen', names[0]);
+	await save();
+	await expect(row('Ada').getByRole('link')).toHaveText([names[0], `Fremd ${unique}`]);
+
+	// Several. Who is in already stays in.
+	await page.getByRole('button', { name: 'Auswählen' }).click();
+	await page.getByRole('checkbox', { name: 'Alle angezeigten auswählen' }).check();
+	const bar = page.getByRole('group', { name: 'Aktionen für die Auswahl' });
+	await bar.getByRole('button', { name: 'Kurse' }).click();
+	await expect(dialog).toContainText(`Ada ${unique}, Bob ${unique}`);
+	await choose('In Kurse aufnehmen', names[0]);
+	await choose('In Kurse aufnehmen', names[1]);
+	await expect(dialog.getByRole('status')).toHaveCount(0);
+	await save();
+	await expect(row('Bob').getByRole('link')).toHaveText(names);
+	await expect(row('Ada').getByRole('link')).toHaveCount(3);
+	await bar.getByRole('button', { name: 'Kurse' }).click();
+	await choose('Aus Kursen entfernen', names[1]);
+	await expect(dialog.getByRole('status')).toContainText('sieht dessen Aufgaben und Lösungen nicht mehr');
+	await save();
+	await expect(row('Bob').getByRole('link')).toHaveText([names[0]]);
+	await expect(row('Ada').getByRole('link')).toHaveCount(2);
+
+	// Out again, one.
+	await row('Bob').getByRole('button', { name: 'Kurse von Bob' }).click();
+	await dialog.getByRole('button', { name: `Aus ${names[0]} entfernen` }).click();
+	await expect(dialog.getByRole('status')).toBeVisible();
+	await save();
+	await expect(row('Bob').getByRole('link')).toHaveCount(0);
+
+	// A course needs a teacher.
+	await page.getByLabel('Suchen').fill(lena.login);
+	await page.getByRole('button', { name: `Kurse von ${lena.name} ändern` }).click();
+	await dialog.getByRole('button', { name: `Aus ${names[0]} entfernen` }).click();
+	await expect(dialog.getByRole('status')).toHaveCount(0);
+	await save();
+	await expect(page.getByRole('alert')).toBeVisible();
+	await expect(page.getByRole('row', { name: lena.name }).getByRole('link')).toHaveCount(2);
 	await page.context().close();
 });
 

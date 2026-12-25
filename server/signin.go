@@ -26,6 +26,8 @@ import (
 // IServ speaks OpenID Connect: the browser is sent to IServ and comes back with
 // a code, for which this server gets to know who it is.
 // https://doku.iserv.de/manage/system/sso/
+//
+// The other way is LDAP, see ldap.go.
 
 const iservKind = "iserv"
 
@@ -38,29 +40,29 @@ type iservConfig struct {
 	Students []string `json:"students"`
 }
 
-// visitor is what IServ says about somebody.
+// visitor is what IServ or LDAP says about somebody.
 type visitor struct {
+	kind     string
 	subjects []string // each of them is enough to know the person again
 	login    string
 	name     string
-	roles    []iservRole
-	rawRoles string
-}
-
-type iservRole struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
+	role     string // what they become here, "" if nothing
+	rawRoles string // for administrators, if no role fits
 }
 
 type signIns struct {
 	mu sync.Mutex
 	// Where IServ has what, as it says itself. Asked again now and then.
 	endpoints *endpoints
-	// Those who have come from IServ but may have an account here already, by a secret in their cookie.
+	// Those who have come from elsewhere but may have an account here already, by a secret in their cookie.
 	pending map[string]pendingVisitor
-	// What went wrong last, for the administrators.
-	problem     string
-	problemTime int64
+	// What went wrong last with each kind, for the administrators.
+	problems map[string]problem
+}
+
+type problem struct {
+	detail string
+	time   int64
 }
 
 type pendingVisitor struct {
@@ -71,13 +73,13 @@ type pendingVisitor struct {
 
 // signInError is one that administrators get to see the details of.
 type signInError struct {
-	code, detail string
+	kind, code, detail string
 }
 
 func (e *signInError) Error() string { return e.code + ": " + e.detail }
 
 func failed(code, detail string, args ...any) error {
-	return &signInError{code, fmt.Sprintf(detail, args...)}
+	return &signInError{iservKind, code, fmt.Sprintf(detail, args...)}
 }
 
 // ---- OpenID Connect ----
@@ -257,7 +259,7 @@ func (s *Server) fetchPerson(ctx context.Context, config *iservConfig, code, ver
 	if info.Subject != id.Subject {
 		return nil, failed("signin-failed", "the user info is about somebody else")
 	}
-	p := &visitor{login: info.Login, name: info.Name}
+	p := &visitor{kind: iservKind, login: info.Login, name: info.Name}
 	// The UUID stays the same when Brownie is registered anew in IServ. It is
 	// only there if its scope is allowed.
 	if info.UUID != "" {
@@ -275,23 +277,27 @@ func (s *Server) fetchPerson(ctx context.Context, config *iservConfig, code, ver
 		roles = info.OldRoles
 	}
 	p.rawRoles = string(roles)
-	_ = json.Unmarshal(roles, &p.roles) // if it is something else, p has no role, and administrators see rawRoles
+	var list []struct{ ID, DisplayName string }
+	_ = json.Unmarshal(roles, &list) // if it is something else, p has no role, and administrators see rawRoles
+	var names []string
+	for _, role := range list {
+		names = append(names, role.ID, role.DisplayName)
+	}
+	p.role = roleOf(names, config.Teachers, config.Students)
 	return p, nil
 }
 
-// roleOf says what somebody from IServ becomes here, "" if nothing.
-func (config *iservConfig) roleOf(p *visitor) string {
+// roleOf says what somebody with these roles becomes here, "" if nothing.
+func roleOf(roles, teachers, students []string) string {
 	is := func(names []string) bool {
-		return slices.ContainsFunc(p.roles, func(r iservRole) bool {
-			return slices.ContainsFunc(names, func(name string) bool {
-				return strings.EqualFold(name, r.ID) || strings.EqualFold(name, r.DisplayName)
-			})
+		return slices.ContainsFunc(roles, func(role string) bool {
+			return slices.ContainsFunc(names, func(name string) bool { return strings.EqualFold(name, role) })
 		})
 	}
 	switch {
-	case is(config.Teachers):
+	case is(teachers):
 		return "teacher"
-	case is(config.Students), len(config.Students) == 0 && len(p.roles) > 0:
+	case is(students), len(students) == 0 && len(roles) > 0:
 		return "student"
 	}
 	return ""
@@ -303,7 +309,7 @@ func (config *iservConfig) roleOf(p *visitor) string {
 func identified(q querier, p *visitor) (string, error) {
 	for _, subject := range p.subjects {
 		var user string
-		err := q.QueryRow(`SELECT user_id FROM identities WHERE kind = ? AND subject = ?`, iservKind, subject).Scan(&user)
+		err := q.QueryRow(`SELECT user_id FROM identities WHERE kind = ? AND subject = ?`, p.kind, subject).Scan(&user)
 		if !errors.Is(err, sql.ErrNoRows) {
 			return user, err
 		}
@@ -312,7 +318,7 @@ func identified(q querier, p *visitor) (string, error) {
 }
 
 // connect remembers that the account is that of the person. Both have only one.
-// It also takes over the name and the login, which may have changed in IServ. The
+// It also takes over the name and the login, which may have changed there. The
 // login stays if somebody else here has the new one.
 func connect(tx *sql.Tx, p *visitor, user string) error {
 	if owner, err := identified(tx, p); err != nil {
@@ -320,18 +326,18 @@ func connect(tx *sql.Tx, p *visitor, user string) error {
 	} else if owner != "" && owner != user {
 		return refuse(http.StatusConflict, "signin-other-account")
 	} else if owner == "" {
-		if other, err := has(tx, `SELECT 1 FROM identities WHERE kind = ? AND user_id = ?`, iservKind, user); err != nil {
+		if other, err := has(tx, `SELECT 1 FROM identities WHERE kind = ? AND user_id = ?`, p.kind, user); err != nil {
 			return err
 		} else if other {
 			return refuse(http.StatusConflict, "signin-other-person")
 		}
 	}
 	for _, subject := range p.subjects {
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO identities (kind, subject, user_id) VALUES (?, ?, ?)`, iservKind, subject, user); err != nil {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO identities (kind, subject, user_id) VALUES (?, ?, ?)`, p.kind, subject, user); err != nil {
 			return err
 		}
 	}
-	if name, err := cleanName(p.name); err == nil && p.name != p.login { // else IServ sent none, see fetchPerson
+	if name, err := cleanName(p.name); err == nil && p.name != p.login { // else there is none, only the login in its place
 		if _, err := tx.Exec(`UPDATE users SET name = ? WHERE id = ?`, name, user); err != nil {
 			return err
 		}
@@ -348,15 +354,14 @@ func connect(tx *sql.Tx, p *visitor, user string) error {
 	return nil
 }
 
-// accountFor makes an account for somebody from IServ, without a password.
-func accountFor(tx *sql.Tx, config *iservConfig, p *visitor) (string, error) {
+// accountFor makes an account for somebody from elsewhere, without a password.
+func accountFor(tx *sql.Tx, p *visitor) (string, error) {
 	// Meanwhile there may be one, by a second click.
 	if user, err := identified(tx, p); err != nil || user != "" {
 		return user, err
 	}
-	role := config.roleOf(p)
-	if role == "" {
-		return "", failed("signin-role", "none of the roles fits: %.300s", p.rawRoles)
+	if p.role == "" {
+		return "", &signInError{p.kind, "signin-role", fmt.Sprintf("none of the roles fits: %.300s", p.rawRoles)}
 	}
 	name, err := cleanName(p.name)
 	if err != nil {
@@ -369,14 +374,38 @@ func accountFor(tx *sql.Tx, config *iservConfig, p *visitor) (string, error) {
 	if login, err = freeLogin(tx, login); err != nil {
 		return "", err
 	}
-	u, err := addUser(tx, &newUser{Name: name, Login: login, Role: role}, "", false)
+	u, err := addUser(tx, &newUser{Name: name, Login: login, Role: p.role}, "", false)
 	if err != nil {
 		return "", err
 	}
 	return u.ID, connect(tx, p, u.ID)
 }
 
-// enter starts the session of somebody who has come from IServ.
+// arrive finds or makes the account of somebody from elsewhere. If there is one
+// that could be theirs, it is up to them, and there is no user yet.
+func (s *Server) arrive(p *visitor) (user string, pending bool, err error) {
+	err = s.inTx(func(tx *sql.Tx) (err error) {
+		if user, err = identified(tx, p); err != nil {
+			return err
+		}
+		if user != "" {
+			return connect(tx, p, user) // there may be more subjects now
+		}
+		// Is there an account that could be theirs? Only its password can tell:
+		// anybody may have chosen the name.
+		login, _ := cleanLogin(p.login)
+		name, _ := cleanName(p.name)
+		if pending, err = has(tx, `SELECT 1 FROM users u JOIN passwords p ON p.user_id = u.id WHERE (u.login = ? OR u.name = ? COLLATE NOCASE)
+			AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.kind = ?)`, login, name, p.kind); err != nil || pending {
+			return err
+		}
+		user, err = accountFor(tx, p)
+		return err
+	})
+	return user, pending, err
+}
+
+// enter starts the session of somebody who has come from elsewhere.
 func (s *Server) enter(c *call, id string, stay bool) error {
 	u, err := s.user(id)
 	if err != nil {
@@ -390,15 +419,12 @@ func (s *Server) enter(c *call, id string, stay bool) error {
 
 // iserv returns the settings, or nil if there are none.
 func (s *Server) iserv() (config *iservConfig, active bool, err error) {
-	var text string
-	err = s.db.QueryRow(`SELECT active, config FROM sign_ins WHERE kind = ?`, iservKind).Scan(&active, &text)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	} else if err != nil {
-		return nil, false, err
-	}
 	config = new(iservConfig)
-	return config, active, json.Unmarshal([]byte(text), config)
+	known, active, err := s.signIn(iservKind, config)
+	if !known {
+		config = nil
+	}
+	return config, active, err
 }
 
 func (s *Server) activeIServ() (*iservConfig, error) {
@@ -443,10 +469,8 @@ func (s *Server) noteProblem(err error) (code string) {
 	case errors.As(err, &known):
 		return known.code
 	case errors.As(err, &detailed):
-		log.Printf("login with IServ: %v", err)
-		s.signIns.mu.Lock()
-		s.signIns.problem, s.signIns.problemTime = detailed.detail, now()
-		s.signIns.mu.Unlock()
+		log.Printf("login with %s: %v", detailed.kind, err)
+		s.signIns.setProblem(detailed.kind, problem{detailed.detail, now()})
 		return detailed.code
 	}
 	log.Printf("error: %v", err)
@@ -550,26 +574,7 @@ func (s *Server) signInRoutes() {
 			return "/#/", s.inTx(func(tx *sql.Tx) error { return connect(tx, p, c.user.ID) })
 		}
 		stay := mode == "stay"
-		var user string
-		pending := false
-		err = s.inTx(func(tx *sql.Tx) (err error) {
-			if user, err = identified(tx, p); err != nil {
-				return err
-			}
-			if user != "" {
-				return connect(tx, p, user) // there may be a UUID now
-			}
-			// Is there an account that could be theirs? Only its password can tell:
-			// anybody may have chosen the name.
-			login, _ := cleanLogin(p.login)
-			name, _ := cleanName(p.name)
-			if pending, err = has(tx, `SELECT 1 FROM users u JOIN passwords p ON p.user_id = u.id WHERE (u.login = ? OR u.name = ? COLLATE NOCASE)
-				AND NOT EXISTS (SELECT 1 FROM identities i WHERE i.user_id = u.id AND i.kind = ?)`, login, name, iservKind); err != nil || pending {
-				return err
-			}
-			user, err = accountFor(tx, config, p)
-			return err
-		})
+		user, pending, err := s.arrive(p)
 		if err != nil {
 			return "", err
 		}
@@ -585,7 +590,7 @@ func (s *Server) signInRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return fields{"name": p.name, "login": p.login}, nil
+		return fields{"kind": p.kind, "name": p.name, "login": p.login}, nil
 	})
 
 	// With the login and password of an account that is there already, or
@@ -599,10 +604,6 @@ func (s *Server) signInRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		config, err := s.activeIServ()
-		if err != nil {
-			return nil, err
-		}
 		var user string
 		if in.Login != "" {
 			if user, err = s.checkLogin(in.Login, in.Password); err != nil {
@@ -611,7 +612,7 @@ func (s *Server) signInRoutes() {
 			err = s.inTx(func(tx *sql.Tx) error { return connect(tx, &p.visitor, user) })
 		} else {
 			err = s.inTx(func(tx *sql.Tx) (err error) {
-				user, err = accountFor(tx, config, &p.visitor)
+				user, err = accountFor(tx, &p.visitor)
 				return err
 			})
 		}
@@ -622,13 +623,13 @@ func (s *Server) signInRoutes() {
 		return ok, s.enter(c, user, p.stay)
 	})
 
-	// The account keeps its password, if it has one.
+	// The account keeps its password, if it has one. ?kind says what to separate it from.
 	s.handle("DELETE /api/users/{id}/identities", staff, func(c *call) (any, error) {
 		u, err := s.managed(c)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := s.db.Exec(`DELETE FROM identities WHERE user_id = ?`, u.ID); err != nil {
+		if _, err := s.db.Exec(`DELETE FROM identities WHERE user_id = ? AND kind = ?`, u.ID, c.URL.Query().Get("kind")); err != nil {
 			return nil, err
 		}
 		return ok, s.logOut(u.ID, tokenOf(c.Request))
@@ -643,12 +644,11 @@ func (s *Server) signInRoutes() {
 			// What the roles are called unless the school has changed it.
 			config = &iservConfig{Teachers: []string{"Lehrer", "ROLE_TEACHER"}, Students: []string{"Schüler", "ROLE_STUDENT"}}
 		}
-		s.signIns.mu.Lock()
-		defer s.signIns.mu.Unlock()
+		last := s.signIns.lastProblem(iservKind)
 		// The secret itself is never shown again.
 		return fields{"active": active, "address": config.Address, "clientId": config.ClientID, "hasSecret": config.Secret != "",
 			"teachers": config.Teachers, "students": config.Students, "callback": callbackOf(c.Request),
-			"problem": s.signIns.problem, "problemTime": s.signIns.problemTime}, nil
+			"problem": last.detail, "problemTime": last.time}, nil
 	})
 
 	s.handle("PUT /api/settings/iserv", admins, func(c *call) (any, error) {
@@ -683,18 +683,47 @@ func (s *Server) signInRoutes() {
 			s.signIns.endpoints = e
 			s.signIns.mu.Unlock()
 		}
-		text, err := json.Marshal(in.iservConfig)
-		if err != nil {
-			return nil, err
-		}
-		if _, err := s.db.Exec(`INSERT INTO sign_ins (kind, active, config) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET active = excluded.active, config = excluded.config`, iservKind, in.Active, string(text)); err != nil {
-			return nil, err
-		}
-		s.signIns.mu.Lock()
-		s.signIns.problem = ""
-		s.signIns.mu.Unlock()
-		return ok, nil
+		return ok, s.saveSignIn(iservKind, in.Active, in.iservConfig)
 	})
+}
+
+// signIn reads the settings of a kind into config. known: there are some.
+func (s *Server) signIn(kind string, config any) (known, active bool, err error) {
+	var text string
+	err = s.db.QueryRow(`SELECT active, config FROM sign_ins WHERE kind = ?`, kind).Scan(&active, &text)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	} else if err != nil {
+		return false, false, err
+	}
+	return true, active, json.Unmarshal([]byte(text), config)
+}
+
+func (s *Server) saveSignIn(kind string, active bool, config any) error {
+	text, err := json.Marshal(config)
+	if err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`INSERT INTO sign_ins (kind, active, config) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET active = excluded.active, config = excluded.config`, kind, active, string(text)); err != nil {
+		return err
+	}
+	s.signIns.setProblem(kind, problem{})
+	return nil
+}
+
+func (w *signIns) setProblem(kind string, p problem) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.problems == nil {
+		w.problems = map[string]problem{}
+	}
+	w.problems[kind] = p
+}
+
+func (w *signIns) lastProblem(kind string) problem {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.problems[kind]
 }
 
 func cleanRoles(roles []string) []string {
@@ -707,7 +736,7 @@ func cleanRoles(roles []string) []string {
 	return cleaned
 }
 
-// wait keeps who has come from IServ until they have said which account is theirs.
+// wait keeps who has come from elsewhere until they have said which account is theirs.
 func (w *signIns) wait(p visitor, stay bool) string {
 	w.mu.Lock()
 	defer w.mu.Unlock()

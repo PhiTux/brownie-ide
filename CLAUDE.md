@@ -18,12 +18,17 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   IServ über OpenID Connect.
 - Muss ohne Docker laufen: `npm run dev` zum Entwickeln, `npm run program` baut eine einzelne Datei.
 - Eine Installation gehört zu einer Schule.
-- Anmeldung von außen (IServ, später LDAP) gibt es immer nur zusätzlich zu Konten mit Passwort. Eingerichtet wird sie in der App
+- Anmeldung von außen (IServ, LDAP) gibt es immer nur zusätzlich zu Konten mit Passwort. Eingerichtet wird sie in der App
   von Admins (`routes/users/signin`). Ein Admin mit Passwort muss immer bleiben (`keepAdmin`), falls IServ ausfällt.
 - IServ (`signin.go`): OpenID Connect nur mit Standardbibliothek. Beim ersten Anmelden entsteht ein Konto ohne Passwort, die Rolle
   zählt nur dabei. Wiedererkannt wird man an der UUID oder an `sub` (`identities`), nie am Benutzernamen: Gibt es schon ein Konto
   mit dem Namen, muss man dessen Passwort eingeben (`routes/connect`) oder ein neues beginnen.
   Name und Benutzername werden bei jeder Anmeldung aus IServ übernommen, der Benutzername nur, wenn er hier frei ist.
+- LDAP (`ldap.go`, Bibliothek `go-ldap`): Anmeldung im normalen Formular. Zuerst zählt das Passwort von Brownie, dann fragt
+  `checkAnywhere` das Verzeichnis. Konten, Rolle beim ersten Mal, Namen und `routes/connect` wie bei IServ. Active Directory wird
+  selbst erkannt, alle anderen wie OpenLDAP gefragt. Wiedererkannt wird man an `objectGUID`, `entryUUID` oder Ähnlichem.
+  Zertifikate der Schule trägt der Admin ein (`VerifyConnection`), abschalten lässt sich die Prüfung nicht.
+- Ist IServ eingerichtet, steht sein Knopf auf der Anmeldeseite zuerst, darunter nach „oder“ das Formular.
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
@@ -60,6 +65,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Im Kurs stehen laufende Aufgaben (veröffentlicht, Ende in der Zukunft) immer oben, auch in Ordnern. Unter „Alle Aufgaben“
   folgen die drei zuletzt geöffneten (Tabelle `opened`, `noteOpened` in `tasks.go`).
 - Wer aus einem Kurs entfernt wird, behält begonnene Aufgaben unter „Meine Projekte“. Davor erscheint eine Warnung, die das erklärt.
+  Kurse ändert man auch unter „Konten“, einzeln (+) oder für mehrere (`ui/CoursesDialog.svelte`), Lehrkräfte nur die eigenen.
 - Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`) und lässt sich wieder dazu machen.
 - Eingabefelder außerhalb der Anmeldung bekommen `{...noFill}` (`ui/noFill.ts`), damit Passwortmanager sie in Ruhe lassen. Wo „Benutzername“ in der Nähe steht, zusätzlich `type="search"`.
 - Auswahl aus langen Listen (Projekte, Personen, Ordner, Kurse) in Dialogen über `ui/Combobox.svelte`.
@@ -78,7 +84,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
-  `signin.go` Anmeldung mit IServ, `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
+  `signin.go` Anmeldung mit IServ und Konten von außen, `ldap.go` Schulverzeichnis, `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
   `shares.go` Freigaben und Anfragen, `live.go` meldet offenen Browsern Änderungen,
   `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
   ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
@@ -139,5 +145,5 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Schüler desselben Kurses gegenseitig ein (vom Projektinhaber so entschieden).
 - [x] Anmeldung mit IServ. Tests gegen einen nachgebauten IServ bestanden (Go und Browser), vom Projektinhaber
   mit einem echten ausprobiert („klappt super“).
-- [ ] LDAP: Anmeldung im normalen Formular, wenn `checkLogin` kein Passwort findet. Einstellungen in `sign_ins`,
-  Zuordnung in `identities` (Art `ldap`), wie bei IServ.
+- [ ] Anmeldung mit LDAP. Tests gegen ein nachgebautes Verzeichnis bestanden (Go und Browser), dazu von Hand gegen OpenLDAP
+  und Samba als Active Directory. Mit einem Verzeichnis einer Schule noch nicht ausprobiert, vom Projektinhaber noch nicht geprüft.
