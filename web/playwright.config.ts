@@ -9,6 +9,8 @@ export default defineConfig({
 	fullyParallel: true,
 	workers: 2,
 	forbidOnly: !!process.env.CI,
+	// GitHub shows what failed on the page of the run, also to who isn't logged in.
+	reporter: process.env.CI ? [['github'], ['list']] : 'list',
 	use: { baseURL: 'http://localhost:4180', locale: 'de-DE' },
 	projects: [
 		{ name: 'chromium', use: devices['Desktop Chrome'] },
