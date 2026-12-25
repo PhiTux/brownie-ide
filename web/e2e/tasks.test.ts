@@ -322,7 +322,7 @@ test('a teacher leaves, the tasks go to somebody else', async ({ browser, school
 	const admin = await school.open(browser, 'lea');
 	await admin.goto('/#/users');
 	await admin.getByLabel('Suchen').fill(lena.name);
-	await admin.getByRole('row', { name: lena.name }).getByRole('button').click();
+	await admin.getByRole('button', { name: `Mehr zu „${lena.name}“` }).click();
 	await admin.getByRole('menuitem', { name: /öschen/ }).click();
 	await choose(admin, 'Aufgaben gehen an', tom.name);
 	await admin.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
