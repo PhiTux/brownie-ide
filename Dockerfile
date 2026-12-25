@@ -22,6 +22,8 @@ RUN mkdir /data
 
 FROM scratch
 COPY LICENSE /
+# Whose certificates to trust, for connections to the school's IServ.
+COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=server /brownie /brownie
 COPY --from=server --chown=65534:65534 /data /data
 USER 65534:65534

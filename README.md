@@ -54,6 +54,23 @@ Everything is in the volume `/data`: `brownie.db` (SQLite) with accounts and pro
 `repos` with a Git repository per project. To back it up, stop the container and copy the
 directory. With `BROWNIE_DATA` set to nothing there are no accounts at all.
 
+To have the data in a directory next to `docker-compose.yml` instead of a volume managed by
+Docker, replace `data:/data` there with `./data:/data` and remove the `volumes:` block at the
+end. Brownie runs as the user 65534, not as root, and has to own the directory:
+
+```sh
+docker compose down
+mkdir -p data
+# Only if there are accounts and projects already: copy them from the volume.
+docker run --rm -v brownie:/from:ro -v "$PWD/data":/to alpine cp -a /from/. /to/
+sudo chown -R 65534:65534 data
+docker compose up -d
+```
+
+Without the right owner, Brownie stops with `the data directory /data can't be used`. To own the
+directory yourself, add `user: "1000:1000"` to the service, with your numbers from `id -u` and
+`id -g`, and use the same ones for `chown`.
+
 To update: `docker compose pull && docker compose up -d`. Versions can be left out.
 If the database has to be changed for that, a copy of it goes into `backups` first, of which the
 last five are kept. An older image does not start with a newer database. To go back, stop the
