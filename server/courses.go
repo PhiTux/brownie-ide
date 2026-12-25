@@ -37,21 +37,17 @@ func (s *Server) teaches(course, user string) (bool, error) {
 	return has(s.db, `SELECT 1 FROM course_teachers WHERE course_id = ? AND user_id = ?`, course, user)
 }
 
-// ownCourse fails unless the user may change the course of the request.
-func (s *Server) ownCourse(c *call) (string, error) {
+// requestedCourse is the course of the request. All teachers and administrators may
+// change every course, tasks belong to those who teach in it.
+func (s *Server) requestedCourse(c *call) (string, error) {
 	id := c.PathValue("id")
-	return id, s.mayChangeCourse(id, c.user)
+	return id, s.courseExists(id)
 }
 
-func (s *Server) mayChangeCourse(id string, user *User) error {
-	if exists, err := has(s.db, `SELECT 1 FROM courses WHERE id = ?`, id); err != nil {
-		return err
-	} else if !exists {
-		return errNotFound
-	}
-	teaches, err := s.teaches(id, user.ID)
-	if err == nil && !teaches && !user.Admin {
-		err = errDenied
+func (s *Server) courseExists(id string) error {
+	exists, err := has(s.db, `SELECT 1 FROM courses WHERE id = ?`, id)
+	if err == nil && !exists {
+		err = errNotFound
 	}
 	return err
 }
@@ -177,8 +173,7 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		mayEdit := mine || c.user.Admin
-		if !mayEdit || until == nil || *until <= now() {
+		if until == nil || *until <= now() {
 			code, until = nil, nil
 		}
 		teachers, err := list(s.db, func(row *sql.Rows, t *courseTeacher) error { return row.Scan(&t.ID, &t.Name, &t.Substitute) },
@@ -191,11 +186,11 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "codeUntil": until, "mine": mine, "mayEdit": mayEdit, "teachers": teachers, "members": members}, nil
+		return fields{"id": k.ID, "name": k.Name, "year": k.Year, "archived": k.Archived, "code": code, "codeUntil": until, "mine": mine, "teachers": teachers, "members": members}, nil
 	})
 
 	s.handle("PATCH /api/courses/{id}", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -218,7 +213,7 @@ func (s *Server) courseRoutes() {
 
 	// The students keep what they have made in it.
 	s.handle("DELETE /api/courses/{id}", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -228,7 +223,7 @@ func (s *Server) courseRoutes() {
 	})
 
 	s.handle("POST /api/courses/{id}/code", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -251,7 +246,7 @@ func (s *Server) courseRoutes() {
 	})
 
 	s.handle("DELETE /api/courses/{id}/code", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -259,18 +254,16 @@ func (s *Server) courseRoutes() {
 		return ok, err
 	})
 
-	// Every teacher may enter themselves as a substitute, which the others
-	// see. The teachers of a course add further ones.
+	// Teachers enter themselves as a substitute, or others.
 	s.handle("PUT /api/courses/{id}/teachers/{user}", staff, func(c *call) (any, error) {
-		id, user := c.PathValue("id"), c.PathValue("user")
+		id, err := s.requestedCourse(c)
+		if err != nil {
+			return nil, err
+		}
+		user := c.PathValue("user")
 		var in struct{ Substitute bool }
 		if err := c.read(&in); err != nil {
 			return nil, err
-		}
-		if user != c.user.ID || !in.Substitute || !teachers(c.user) {
-			if _, err := s.ownCourse(c); err != nil {
-				return nil, err
-			}
 		}
 		result, err := s.db.Exec(`INSERT INTO course_teachers (course_id, user_id, substitute) SELECT c.id, u.id, ? FROM courses c, users u WHERE c.id = ? AND u.id = ? AND u.role = 'teacher'
 			ON CONFLICT DO UPDATE SET substitute = excluded.substitute`, in.Substitute, id, user)
@@ -285,7 +278,7 @@ func (s *Server) courseRoutes() {
 	})
 
 	s.handle("DELETE /api/courses/{id}/teachers/{user}", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -306,7 +299,7 @@ func (s *Server) courseRoutes() {
 
 	// Adds students: those with an account by id, others with a new one.
 	s.handle("POST /api/courses/{id}/members", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}
@@ -339,7 +332,7 @@ func (s *Server) courseRoutes() {
 	})
 
 	s.handle("DELETE /api/courses/{id}/members/{user}", staff, func(c *call) (any, error) {
-		id, err := s.ownCourse(c)
+		id, err := s.requestedCourse(c)
 		if err != nil {
 			return nil, err
 		}

@@ -6,8 +6,8 @@
 		"jdk.bundle.gz": "c3bc9760fdb69fde92549e2a34c4fd8c9c5de2604ec752d99687af1b5c96d034",
 		"jvm-host.js": "6c5cbf4f8738ae229d8b0677ab91aaf516a8d2586388e51ae8123f0ccd48fd3b",
 		"session-worker.js": "fdaf267452829f0093b022148dfb6a3e34d84ecd008db8378798e422ae44ef3a",
-		"session.jar": "3dc1e6062d2ec537ae07f130e6976c0579baabc217f5d54ce297591a72c5fecc",
-		"session.js": "d237a8c3b012b8048a5912f532e5087e4c8f13b9095ddc6a15f620fca9205c0c",
+		"session.jar": "06dc09328b39039424c0db2fbea10d5185e2549b8db672cdb8367da0f082ad5d",
+		"session.js": "5af4ffaee5687e183f89599f649bc8af128980f530c9b9984c90a9e5ad891bb8",
 		"windows.js": "aa56234ca5fedc47bd650257f8c0fb947d70111a72816a4d1e22f8abf1ec7cc7"
 	}
 }

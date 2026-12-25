@@ -345,6 +345,17 @@ CREATE TABLE identities (
 	PRIMARY KEY (kind, subject)
 );
 CREATE INDEX identities_user ON identities(user_id);
+`, `
+-- There is one note about a user now, which all teachers and administrators
+-- share. What several have written comes below each other.
+CREATE TABLE shared_notes (
+	user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+	text TEXT NOT NULL
+);
+INSERT INTO shared_notes (user_id, text)
+	SELECT user_id, group_concat(text, char(10)) FROM (SELECT user_id, text FROM notes GROUP BY user_id, text ORDER BY user_id, min(rowid)) GROUP BY user_id;
+DROP TABLE notes;
+ALTER TABLE shared_notes RENAME TO notes;
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

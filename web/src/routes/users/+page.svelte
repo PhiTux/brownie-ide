@@ -19,7 +19,7 @@
 	import UserDialog from '#lib/ui/UserDialog.svelte';
 	import { noFill } from '#lib/ui/noFill.js';
 
-	/** courses: the ids of those they learn or teach in. note: what I have written down about them. */
+	/** courses: the ids of those they learn or teach in. note: what teachers and administrators have written down about them. */
 	type Listed = User & { courses: string[]; note: string };
 	let users = $state.raw<Listed[]>([]);
 	/** Those of now, without the archived ones. */
@@ -44,7 +44,6 @@
 	/** Accounts that are only for administrators are in no courses. */
 	const inCourses = (user: User) => user.role !== 'admin';
 	const learners = $derived(picked.filter(inCourses));
-	const editable = $derived(courses.filter((c) => c.mine || me.admin));
 	let progress = $state.raw<{ done: number; all: number } | null>(null);
 
 	/** One after the other. Who fails does not keep the others from it, and stays selected. */
@@ -182,11 +181,11 @@
 			<div class="filter bar" role="group" aria-label={m.select_actions()}>
 				<span role="status">{progress ? m.select_progress(progress) : m.select_count({ count: picked.length })}{!progress && hidden ? ` ${m.select_hidden({ count: hidden })}` : ''}</span>
 				<button type="button" class="button" disabled={!picked.length || !!progress} onclick={() => (dialog = { kind: 'note', people: picked })}>{m.note()}</button>
-				{#if editable.length}<button type="button" class="button" disabled={!learners.length || !!progress} onclick={() => (dialog = { kind: 'courses', people: learners })}>{m.nav_courses()}</button>{/if}
+				{#if courses.length}<button type="button" class="button" disabled={!learners.length || !!progress} onclick={() => (dialog = { kind: 'courses', people: learners })}>{m.nav_courses()}</button>{/if}
 				<button type="button" class="button" disabled={!managed.length || !!progress} onclick={() => (dialog = { kind: 'password', people: managed })}>{m.user_new_password()}</button>
 				<button type="button" class="button danger" disabled={!managed.length || !!progress} onclick={() => askDelete(managed)}>{m.action_delete()}</button>
 				{#if picked.length > managed.length}<span class="muted">{m.select_not_managed({ names: picked.filter((u) => !manages(u)).map((u) => u.name).join(', ') })}</span>{/if}
-				{#if editable.length && picked.length > learners.length}<span class="muted">{m.courses_not_admins({ names: picked.filter((u) => !inCourses(u)).map((u) => u.name).join(', ') })}</span>{/if}
+				{#if courses.length && picked.length > learners.length}<span class="muted">{m.courses_not_admins({ names: picked.filter((u) => !inCourses(u)).map((u) => u.name).join(', ') })}</span>{/if}
 			</div>
 		{/if}
 		{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
@@ -225,9 +224,9 @@
 								{user.name}
 								{#if user.note}<button type="button" class="note" title={user.note} aria-label={`${m.note_for({ name: user.name })}: ${user.note}`} onclick={() => (dialog = { kind: 'note', people: [user] })}>{user.note}</button>{/if}
 							</th>
-							<td>{user.login}{#if user.external.length} <span class="muted">({user.external.map((kind) => externalNames[kind]()).join(', ')})</span>{/if}</td>
+							<td>{user.login}{#if user.external.length}{' '}<span class="muted">({user.external.map((kind) => externalNames[kind]()).join(', ')})</span>{/if}</td>
 							<td>{roles[user.role]()}{user.admin && user.role !== 'admin' ? `, ${m.role_admin()}` : ''}{user.disabled ? ` (${m.user_disabled()})` : ''}</td>
-							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}{#if editable.length && inCourses(user)}<button type="button" class="plus" disabled={!!progress} aria-label={m.courses_change({ name: user.name })} title={m.courses_change({ name: user.name })} onclick={() => (dialog = { kind: 'courses', people: [user] })}><Plus /></button>{/if}</td>
+							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}{#if courses.length && inCourses(user)}<button type="button" class="plus" disabled={!!progress} aria-label={m.courses_change({ name: user.name })} title={m.courses_change({ name: user.name })} onclick={() => (dialog = { kind: 'courses', people: [user] })}><Plus /></button>{/if}</td>
 							<td class="muted">{dateOf(user.created)}</td>
 							<td class="muted">{user.seen ? dayOf(user.seen) : m.user_never()}</td>
 							<td class="more"><button type="button" class="button plain small" aria-label={m.project_more({ name: user.name })} aria-haspopup="menu" onclick={(e) => openMenu(user, e.currentTarget)}><More /></button></td>
@@ -242,8 +241,8 @@
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new'}
 	<NewUsersDialog
-		roles={me.admin ? ['student', 'teacher', 'admin'] : ['student']}
-		courses={editable}
+		roles={me.admin ? ['student', 'teacher', 'admin'] : ['student', 'teacher']}
+		{courses}
 		{course}
 		create={async (list, courses) => {
 			const people = await api<Credentials[]>('POST', `users${courses.length ? `?${new URLSearchParams(courses.map((id) => ['course', id]))}` : ''}`, list);
@@ -266,10 +265,10 @@
 	/>
 {:else if dialog?.kind === 'note'}
 	{const { people } = $derived(dialog)}
-	<NoteDialog {people} ondone={(noteOf) => void forEach(people, (person) => api('PUT', `users/${person.id}/note`, { text: noteOf(person) }))} onclose={close} />
+	<NoteDialog {people} ondone={(noteOf) => void forEach(people, (person) => api('PUT', `users/${person.id}/note`, { text: noteOf(person), before: person.note }))} onclose={close} />
 {:else if dialog?.kind === 'courses'}
 	{const { people } = $derived(dialog)}
-	<CoursesDialog {people} courses={editable} ondone={(add, remove) => void forEach(people, (person) => changeCourses(person, add, remove))} onclose={close} />
+	<CoursesDialog {people} {courses} ondone={(add, remove) => void forEach(people, (person) => changeCourses(person, add, remove))} onclose={close} />
 {:else if dialog?.kind === 'password'}
 	{const { people } = $derived(dialog)}
 	<PasswordDialog {people} ondone={(password) => void setPasswords(people, password)} onclose={close} />

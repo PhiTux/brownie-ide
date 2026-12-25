@@ -63,58 +63,52 @@
 				<p><a href="#/courses">{m.nav_courses()}</a></p>
 				<h1>{titleOf(course)}{course.archived ? ` (${m.course_archived()})` : ''}</h1>
 			</div>
-			{#if course.mayEdit}
-				<div class="actions">
-					{#if course.mine}<a class="button primary" href="#/tasks" onclick={() => account.chooseCourse(id)}>{m.nav_tasks()}</a>{/if}
-					<button type="button" class="button" onclick={() => (dialog = { kind: 'edit' })}>{m.action_edit()}</button>
-					<button type="button" class="button" onclick={() => run(() => patch({ archived: !course!.archived }))}>{course.archived ? m.course_unarchive() : m.course_archive()}</button>
-					<button type="button" class="button" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
-				</div>
-			{/if}
+			<div class="actions">
+				{#if course.mine}<a class="button primary" href="#/tasks" onclick={() => account.chooseCourse(id)}>{m.nav_tasks()}</a>{/if}
+				<button type="button" class="button" onclick={() => (dialog = { kind: 'edit' })}>{m.action_edit()}</button>
+				<button type="button" class="button" onclick={() => run(() => patch({ archived: !course!.archived }))}>{course.archived ? m.course_unarchive() : m.course_archive()}</button>
+				<button type="button" class="button" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
+			</div>
 		</div>
 
 		<section>
 			<div class="page-head">
 				<h2>{m.course_teachers()}</h2>
-				{#if course.mayEdit}<button type="button" class="link-button" onclick={() => pick('teachers')}>{m.course_add_teacher()}</button>{/if}
+				<button type="button" class="link-button" onclick={() => pick('teachers')}>{m.course_add_teacher()}</button>
 			</div>
 			<ul class="people">
 				{#each course.teachers as teacher (teacher.id)}
 					<li>
 						{teacher.name}{teacher.substitute ? ` (${m.course_is_substitute()})` : ''}
-						{#if course.mayEdit && course.teachers.length > 1}<button type="button" class="link-button" aria-label={m.course_remove_person({ name: teacher.name })} onclick={() => run(() => api('DELETE', `courses/${id}/teachers/${teacher.id}`))}>{m.action_remove()}</button>{/if}
+						{#if course.teachers.length > 1}<button type="button" class="link-button" aria-label={m.course_remove_person({ name: teacher.name })} onclick={() => run(() => api('DELETE', `courses/${id}/teachers/${teacher.id}`))}>{m.action_remove()}</button>{/if}
 					</li>
 				{/each}
 			</ul>
 			{#if account.isTeacher && !course.mine}<button type="button" class="button" onclick={() => run(() => api('PUT', `courses/${id}/teachers/${account.user!.id}`, { substitute: true }))}>{m.course_substitute()}</button>{/if}
 		</section>
 
-		{#if course.mayEdit}
-			<section>
-				<h2>{m.course_code()}</h2>
-				{#if course.code && course.codeUntil}
-					<p><strong class="code">{course.code}</strong></p>
-					<p class="muted">{m.course_code_text({ time: timeOf(course.codeUntil) })}</p>
-					<div class="actions">
-						<button type="button" class="link-button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_new()}</button>
-						<button type="button" class="link-button" onclick={() => run(() => api('DELETE', `courses/${id}/code`))}>{m.course_code_off()}</button>
-					</div>
-				{:else}
-					<p class="muted">{m.course_code_none()}</p>
-					<div class="actions"><button type="button" class="button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_make()}</button></div>
-				{/if}
-			</section>
-		{/if}
+		<section>
+			<h2>{m.course_code()}</h2>
+			{#if course.code && course.codeUntil}
+				<p><strong class="code">{course.code}</strong></p>
+				<p class="muted">{m.course_code_text({ time: timeOf(course.codeUntil) })}</p>
+				<div class="actions">
+					<button type="button" class="link-button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_new()}</button>
+					<button type="button" class="link-button" onclick={() => run(() => api('DELETE', `courses/${id}/code`))}>{m.course_code_off()}</button>
+				</div>
+			{:else}
+				<p class="muted">{m.course_code_none()}</p>
+				<div class="actions"><button type="button" class="button" onclick={() => run(() => api('POST', `courses/${id}/code`))}>{m.course_code_make()}</button></div>
+			{/if}
+		</section>
 
 		<section>
 			<div class="page-head">
 				<h2>{m.course_members_count({ count: course.members.length })}</h2>
-				{#if course.mayEdit}
-					<div class="actions">
-						<button type="button" class="button" onclick={() => pick('members')}>{m.course_add_members()}</button>
-						<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.user_new()}</button>
-					</div>
-				{/if}
+				<div class="actions">
+					<button type="button" class="button" onclick={() => pick('members')}>{m.course_add_members()}</button>
+					<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.user_new()}</button>
+				</div>
 			</div>
 			{#if course.members.length}
 				<div class="table">
@@ -126,7 +120,7 @@
 									<th scope="row">{member.name}</th>
 									<td>{member.login}</td>
 									<td class="muted">{member.seen ? dayOf(member.seen) : m.user_never()}</td>
-									<td>{#if course.mayEdit}<button type="button" class="link-button" aria-label={m.course_remove_person({ name: member.name })} onclick={() => (dialog = { kind: 'remove', member })}>{m.action_remove()}</button>{/if}</td>
+									<td><button type="button" class="link-button" aria-label={m.course_remove_person({ name: member.name })} onclick={() => (dialog = { kind: 'remove', member })}>{m.action_remove()}</button></td>
 								</tr>
 							{/each}
 						</tbody>

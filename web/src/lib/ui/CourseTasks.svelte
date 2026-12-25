@@ -36,7 +36,7 @@
 	let problem = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'join' } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove'; entry: CourseTask } | null
+		{ kind: 'join' } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove' | 'restart'; entry: CourseTask } | null
 	>(null);
 	const close = () => (dialog = null);
 	let now = $state(Date.now());
@@ -140,7 +140,18 @@
 		}
 	}
 
+	async function restart(entry: CourseTask) {
+		problem = '';
+		try {
+			const { project } = await api<{ project: string }>('POST', `tasks/${entry.task}/restart`);
+			await goto(`#/s/${project}`);
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
+
 	const openMenu = (entry: CourseTask, anchor: HTMLElement) => {
+		if (!teaching) return void (menu = { label: m.task_more({ name: entry.title }), anchor, main: [{ text: m.task_restart(), run: () => (dialog = { kind: 'restart', entry }) }] });
 		menu = {
 			label: m.task_more({ name: entry.title }),
 			anchor,
@@ -189,7 +200,6 @@
 					</div>
 				{/if}
 			</div>
-			<button type="button" class="more" aria-label={m.task_more({ name: t.title })} aria-haspopup="menu" onclick={(e) => openMenu(t, e.currentTarget)}><More /></button>
 		{:else}
 			{#if t.passed !== null && t.tests}
 				<progress max={t.tests} value={t.passed} aria-hidden="true"></progress>
@@ -203,6 +213,7 @@
 				{#if t.showSolution}<a class="button" href="#/tasks/{t.task}/solution">{m.task_solution()}</a>{/if}
 			</div>
 		{/if}
+		{#if teaching || (t.project && !t.team)}<button type="button" class="more" aria-label={m.task_more({ name: t.title })} aria-haspopup="menu" onclick={(e) => openMenu(t, e.currentTarget)}><More /></button>{/if}
 	</li>
 {/snippet}
 
@@ -267,6 +278,11 @@
 {:else if dialog?.kind === 'withdraw'}
 	{const { entry } = $derived(dialog)}
 	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: entry.title })} action={m.publish_withdraw()} onconfirm={() => set(entry, { published: false })} onclose={close} />
+{:else if dialog?.kind === 'restart'}
+	{const { entry } = $derived(dialog)}
+	<ConfirmDialog title={m.task_restart()} text={m.task_restart_text({ name: entry.title })} action={m.task_restart()} onconfirm={() => restart(entry)} onclose={close}>
+		<p>{m.task_restart_history({ history: m.action_history() })}</p>
+	</ConfirmDialog>
 {:else if dialog?.kind === 'remove'}
 	{const { entry } = $derived(dialog)}
 	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />

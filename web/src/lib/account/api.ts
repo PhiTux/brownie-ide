@@ -42,6 +42,7 @@ export function explain(error: unknown): string {
 		'request-over': m.error_request_over,
 		'has-tasks': m.error_has_tasks,
 		'last-teacher': m.error_last_teacher,
+		'note-changed': m.error_note_changed,
 		'has-solution': m.error_has_solution,
 		'is-task': m.error_is_task,
 		'signin-off': m.error_signin_off,

@@ -209,8 +209,16 @@ func TestAccounts(t *testing.T) {
 	student.refused("change-password", "GET", "/api/projects", nil)
 
 	// Teachers manage students only.
-	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "teacher"}})
-	teacher.refused("denied", "PATCH", "/api/users/"+first["id"].(string), fields{"role": "teacher"})
+	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "admin"}})
+	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "teacher", "admin": true}})
+	teacher.refused("denied", "PATCH", "/api/users/"+first["id"].(string), fields{"role": "admin"})
+	teacher.refused("denied", "PATCH", "/api/users/"+first["id"].(string), fields{"role": "teacher", "admin": true})
+	// But they can make others teachers, whom they do not manage then.
+	promoted := teacher.do("POST", "/api/users", []any{fields{"name": "Neue Lehrkraft", "role": "teacher"}, fields{"name": "Referendar"}}).([]any)
+	teacher.do("PATCH", "/api/users/"+obj(promoted[1])["id"].(string), fields{"role": "teacher"})
+	for _, u := range promoted {
+		teacher.refused("denied", "PATCH", "/api/users/"+obj(u)["id"].(string), fields{"role": "student"})
+	}
 	teacher.refused("denied", "POST", "/api/users/"+teacherID+"/password", nil)
 	admin.refused("login-taken", "PATCH", "/api/users/"+teacherID, fields{"login": "LEHRKRAFT"})
 	adminID := admin.do("GET", "/api/me", nil).(map[string]any)["user"].(map[string]any)["id"].(string)
@@ -453,15 +461,20 @@ func TestNotesAndFirstPassword(t *testing.T) {
 	}
 	path := "/api/users/" + miraID + "/note"
 	tom.do("PUT", path, fields{"text": " Abi 2028 "})
-	tom.do("PUT", path, fields{"text": "Abi 2029"})
-	// Not even an administrator sees the note of somebody else.
-	if his, hers := noteOf(tom), noteOf(admin); his != "Abi 2029" || hers != "" {
+	// All teachers and administrators share it.
+	if his, hers := noteOf(tom), noteOf(admin); his != "Abi 2028" || hers != "Abi 2028" {
 		t.Fatal(his, hers)
 	}
-	admin.do("PUT", path, fields{"text": "x"})
-	tom.do("PUT", path, fields{"text": ""})
-	if his, hers := noteOf(tom), noteOf(admin); his != "" || hers != "x" {
-		t.Fatal(his, hers)
+	admin.do("PUT", path, fields{"text": "Abi 2029", "before": "Abi 2028"})
+	// He has not seen hers yet.
+	tom.refused("note-changed", "PUT", path, fields{"text": "x", "before": "Abi 2028"})
+	tom.refused("note-changed", "PUT", path, fields{"text": "", "before": "Abi 2028"})
+	if his := noteOf(tom); his != "Abi 2029" {
+		t.Fatal(his)
+	}
+	tom.do("PUT", path, fields{"text": "", "before": "Abi 2029"})
+	if hers := noteOf(admin); hers != "" {
+		t.Fatal(hers)
 	}
 	mira.refused("denied", "PUT", path, fields{"text": "x"})
 	tom.refused("invalid", "PUT", path, fields{"text": strings.Repeat("x", 2001)})

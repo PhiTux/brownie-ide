@@ -606,3 +606,57 @@ test('running tasks and those opened last come first, and a teacher works along'
 	await teacher.context().close();
 	await student.context().close();
 });
+
+test('a student starts over; without a text there is no tab for it', async ({ browser, school }) => {
+	const mira = await school.person('Mira');
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}` });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	const { task } = await school.project('Leer');
+	await school.assign(task, course, null);
+	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	const page = await school.open(browser, mira.login);
+	const more = page.getByRole('button', { name: 'Mehr zur Aufgabe „Leer“' });
+	await expect(page.getByRole('button', { name: 'Aufgabe beginnen' })).toBeVisible();
+	await expect(more).toHaveCount(0);
+	await page.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await saved(page);
+	const tab = page.getByRole('button', { name: 'Aufgabe', exact: true });
+	await expect(page.getByRole('heading', { name: 'Klassendiagramm' })).toBeVisible();
+	await expect(tab).toHaveCount(0);
+	await page.getByRole('button', { name: 'Neue Klasse' }).click();
+	await page.getByRole('dialog').getByRole('textbox').fill('Meins');
+	await page.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(files(page).getByRole('button', { name: 'Meins' })).toBeVisible();
+	await saved(page);
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+
+	await school.api('PATCH', `tasks/${task}`, { text: 'Schreibe etwas.' });
+	const restart = async (sure: string) => {
+		await more.click();
+		await page.getByRole('menuitem', { name: 'Neu beginnen' }).click();
+		await expect(page.getByRole('dialog')).toContainText('unter „Verlauf“ erhalten');
+		await page.getByRole('dialog').getByRole('button', { name: sure }).click();
+	};
+	// Not in a software project.
+	await expect(more).toBeVisible(); // the overview is there
+	await school.api('PATCH', `tasks/${task}`, { team: true });
+	await page.reload();
+	await expect(page.getByRole('button', { name: 'Weiter bearbeiten' })).toBeVisible();
+	await expect(more).toHaveCount(0);
+	await school.api('PATCH', `tasks/${task}`, { team: false });
+	await page.reload();
+	await restart('Abbrechen');
+	await expect(page.getByRole('dialog')).toHaveCount(0);
+	await restart('Neu beginnen');
+	await saved(page);
+	await expect(tab).toBeVisible();
+	await expect(page.getByText('Schreibe etwas.')).toBeVisible();
+	await expect(files(page).getByRole('button', { name: 'Meins' })).toHaveCount(0);
+
+	// What there was can be fetched back.
+	await page.getByRole('button', { name: 'Verlauf' }).click();
+	await page.getByRole('list', { name: 'Verlauf' }).getByRole('listitem').nth(1).getByRole('button').click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Ganzen Stand wiederherstellen' }).click();
+	await expect(files(page).getByRole('button', { name: 'Meins' })).toBeVisible();
+	await page.context().close();
+});

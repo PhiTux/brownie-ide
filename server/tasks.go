@@ -729,6 +729,9 @@ const never = 9_000_000_000_000_000
 // places is who learns or teaches in which course.
 const places = `(SELECT course_id, user_id FROM course_members UNION SELECT course_id, user_id FROM course_teachers)`
 
+// takesPart is whether somebody (?2) sees a task (?1) in one of their courses.
+const takesPart = `SELECT 1 FROM task_courses tc JOIN ` + places + ` p ON p.course_id = tc.course_id WHERE tc.task_id = ?1 AND tc.published AND p.user_id = ?2`
+
 func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 	tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error {
 		var tests string
@@ -811,8 +814,7 @@ func (s *Server) assignmentRoutes() {
 	// and is in no table, since these have the members of the course.
 	s.handle("POST /api/tasks/{id}/open", loggedIn, func(c *call) (any, error) {
 		task := c.PathValue("id")
-		if in, err := has(s.db, `SELECT 1 FROM task_courses tc WHERE tc.task_id = ?1 AND tc.published AND (EXISTS (SELECT 1 FROM course_members WHERE course_id = tc.course_id AND user_id = ?2)
-			OR EXISTS (SELECT 1 FROM course_teachers WHERE course_id = tc.course_id AND user_id = ?2))`, task, c.user.ID); err != nil {
+		if in, err := has(s.db, takesPart, task, c.user.ID); err != nil {
 			return nil, err
 		} else if !in {
 			return nil, errNotFound
@@ -852,6 +854,24 @@ func (s *Server) assignmentRoutes() {
 			return nil, err
 		}
 		return fields{"project": id}, s.updateCopy(id)
+	})
+
+	// The own copy begins with the template again. What there was stays in the
+	// history. Not in a software project, where others may have written it.
+	s.handle("POST /api/tasks/{id}/restart", loggedIn, func(c *call) (any, error) {
+		task := c.PathValue("id")
+		if in, err := has(s.db, takesPart, task, c.user.ID); err != nil || !in {
+			return nil, firstOf(err, errNotFound)
+		}
+		var project string
+		var team bool
+		if err := s.db.QueryRow(`SELECT c.project_id, t.team FROM copies c JOIN tasks t ON t.id = c.task_id WHERE c.task_id = ? AND c.user_id = ?`, task, c.user.ID).Scan(&project, &team); err != nil {
+			return nil, err
+		}
+		if team {
+			return nil, errDenied
+		}
+		return fields{"project": project}, s.restartCopy(task, project)
 	})
 
 	s.handle("GET /api/projects/{id}/task", loggedIn, func(c *call) (any, error) {
@@ -943,6 +963,68 @@ func (s *Server) assignmentRoutes() {
 			}
 		}
 		return json.RawMessage(solution), nil
+	})
+}
+
+// restartCopy puts the template into a copy, in place of everything in it.
+func (s *Server) restartCopy(task, project string) error {
+	latest, err := s.latestVersion(task)
+	if err != nil {
+		return err
+	}
+	template, err := contentOf(latest.state)
+	if err != nil {
+		return err
+	}
+	// If the time has just ended, what there was then is what counts.
+	s.endWorkingTimes()
+	if err := s.commit(project, "auto", ""); err != nil {
+		return err
+	}
+	err = s.rooms.change(project, func(doc *crdt.Doc, transact func(func(*crdt.Transaction))) {
+		files, diagram, packages := doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages")
+		// Reading within the transaction would wait for its end forever.
+		had := map[*crdt.YMap][]string{files: files.Keys(), diagram: diagram.Keys(), packages: packages.Keys()}
+		transact(func(txn *crdt.Transaction) {
+			for all, keys := range had {
+				for _, key := range keys {
+					all.Delete(txn, key)
+				}
+			}
+			for path, text := range template.texts {
+				files.Set(txn, path, newText(txn, text))
+			}
+			for path, data := range template.binaries {
+				files.Set(txn, path, data)
+			}
+			for path, at := range template.positions {
+				diagram.Set(txn, path, at.value())
+			}
+			for directory, properties := range template.packages {
+				values := map[string]any{}
+				for key, value := range properties {
+					values[key] = value
+				}
+				packages.Set(txn, directory, values)
+			}
+		})
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.commit(project, "auto", ""); err != nil {
+		return err
+	}
+	return s.inTx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`UPDATE copies SET version_id = ?, conflicts = '[]' WHERE project_id = ?`, latest.id, project); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`UPDATE projects SET summary = (SELECT p.summary FROM tasks t JOIN projects p ON p.id = t.template_id WHERE t.id = ?) WHERE id = ?`, task, project); err != nil {
+			return err
+		}
+		// After the end, the results from before it stay for the teacher.
+		_, err := tx.Exec(`DELETE FROM results WHERE project_id = ?1 AND (kind = 'late' OR NOT EXISTS (SELECT 1 FROM copy_due WHERE project_id = ?1 AND due <= ?2))`, project, now())
+		return err
 	})
 }
 

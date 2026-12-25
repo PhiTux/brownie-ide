@@ -619,7 +619,7 @@ func (s *Server) accountRoutes() {
 			courses[p.user] = append(courses[p.user], p.course)
 		}
 		type note struct{ user, text string }
-		notes, err := list(s.db, func(row *sql.Rows, n *note) error { return row.Scan(&n.user, &n.text) }, `SELECT user_id, text FROM notes WHERE author_id = ?`, c.user.ID)
+		notes, err := list(s.db, func(row *sql.Rows, n *note) error { return row.Scan(&n.user, &n.text) }, `SELECT user_id, text FROM notes`)
 		if err != nil {
 			return nil, err
 		}
@@ -629,7 +629,7 @@ func (s *Server) accountRoutes() {
 		}
 		type listed struct {
 			User
-			// By who asks. Nobody else gets to see it.
+			// Shared by all teachers and administrators.
 			Note string `json:"note"`
 			// The courses they learn or teach in.
 			Courses []string `json:"courses"`
@@ -661,7 +661,7 @@ func (s *Server) accountRoutes() {
 		}
 		courses := c.URL.Query()["course"]
 		for _, course := range courses {
-			if err := s.mayChangeCourse(course, c.user); err != nil {
+			if err := s.courseExists(course); err != nil {
 				return nil, err
 			}
 		}
@@ -727,9 +727,11 @@ func (s *Server) accountRoutes() {
 		return ok, err
 	})
 
-	// A note for oneself, about anybody. An empty one is removed.
+	// The note about somebody, which all teachers and administrators share.
+	// An empty one is removed. Before is the one that was changed: if somebody
+	// else has written another one since, that stays.
 	s.handle("PUT /api/users/{id}/note", staff, func(c *call) (any, error) {
-		var in struct{ Text string }
+		var in struct{ Text, Before string }
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
@@ -740,12 +742,21 @@ func (s *Server) accountRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		if in.Text == "" {
-			_, err = s.db.Exec(`DELETE FROM notes WHERE author_id = ? AND user_id = ?`, c.user.ID, u.ID)
-		} else {
-			_, err = s.db.Exec(`INSERT INTO notes (author_id, user_id, text) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET text = excluded.text`, c.user.ID, u.ID, in.Text)
-		}
-		return ok, err
+		return ok, s.inTx(func(tx *sql.Tx) error {
+			var has string
+			if err := tx.QueryRow(`SELECT text FROM notes WHERE user_id = ?`, u.ID).Scan(&has); err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if has != in.Before && has != in.Text {
+				return refuse(http.StatusConflict, "note-changed")
+			}
+			if in.Text == "" {
+				_, err = tx.Exec(`DELETE FROM notes WHERE user_id = ?`, u.ID)
+			} else {
+				_, err = tx.Exec(`INSERT INTO notes (user_id, text) VALUES (?, ?) ON CONFLICT DO UPDATE SET text = excluded.text`, u.ID, in.Text)
+			}
+			return err
+		})
 	})
 
 	s.handle("POST /api/users/{id}/password", staff, func(c *call) (any, error) {
@@ -801,7 +812,8 @@ func checkRole(by *User, role *string, admin *bool) error {
 	default:
 		return errInvalid
 	}
-	if !mayManage(by, *role) || (*admin && !by.Admin) {
+	// Teachers can make others teachers as well, but only administrators can undo that.
+	if !staff(by) || (*admin && !by.Admin) {
 		return errDenied
 	}
 	return nil

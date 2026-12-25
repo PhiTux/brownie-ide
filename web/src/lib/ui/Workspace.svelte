@@ -68,8 +68,10 @@
 		if (account.isTeacher) return task && (kind === 'copy' || !mine) ? `#/tasks/${task}` : '#/';
 		return kind === 'copy' ? '#/' : '#/projects';
 	});
+	/** Students have nothing to read there without a text, unless the teacher has changed a file that they have, too. */
+	const hasTask = $derived(!!task && (account.isTeacher || !!task.info.text.trim() || task.info.conflicts.length > 0));
 	// svelte-ignore state_referenced_locally
-	let left = $state<'task' | 'diagram'>(task ? 'task' : 'diagram');
+	let left = $state<'task' | 'diagram'>(hasTask ? 'task' : 'diagram');
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
@@ -331,7 +333,7 @@
 		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
 		<div class={['left', { sized: leftShare !== null }]} style:--share={leftShare}>
 			<div class="card title">
-				{#if task || teaches}
+				{#if hasTask || teaches}
 					<nav aria-label={m.task_title()}>
 						<button type="button" aria-current={left === 'task' ? 'true' : undefined} onclick={() => ((left = 'task'), (linking = null))}>{m.task_title()}</button>
 						<button type="button" aria-current={left === 'diagram' ? 'true' : undefined} onclick={() => (left = 'diagram')}>{m.diagram_title()}</button>
@@ -356,7 +358,7 @@
 					</button>
 				</span>{/if}
 			</div>
-			{#if task && left === 'task'}
+			{#if task && hasTask && left === 'task'}
 				<TaskPanel {task} />
 			{:else if teaches && left === 'task'}
 				<TeachPanel task={teaches} before={flushed} doc={project.doc} />

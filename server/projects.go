@@ -379,7 +379,7 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 
 func (s *Server) folderRoutes() {
 	s.foldersAt("/api/folders", loggedIn, "folders", "user_id", "placements", func(c *call) (string, error) { return c.user.ID, nil }, func(string) error { return nil })
-	s.foldersAt("/api/courses/{id}/folders", teachers, "course_folders", "course_id", "task_courses", s.ownCourse, s.courseChanged)
+	s.foldersAt("/api/courses/{id}/folders", teachers, "course_folders", "course_id", "task_courses", s.requestedCourse, s.courseChanged)
 }
 
 // foldersAt has the folders in one of the two tables. contents is the table

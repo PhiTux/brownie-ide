@@ -5,7 +5,7 @@
 	import Names from './Names.svelte';
 	import { noFill } from './noFill';
 
-	/** What somebody writes down about people, for themselves only. */
+	/** The note about people, which all teachers and administrators share. */
 	let { people, ondone, onclose }: { people: (User & { note: string })[]; /** Gets the new note of each. */ ondone: (noteOf: (person: { note: string }) => string) => void; onclose: () => void } = $props();
 	const single = $derived(people.length === 1);
 	// svelte-ignore state_referenced_locally
@@ -37,7 +37,7 @@
 			<label class="check"><input type="radio" value={false} bind:group={add} />{m.note_replace()}</label>
 		</fieldset>
 	{/if}
-	<p class="muted">{m.note_private()}</p>
+	<p class="muted">{m.note_shared()}</p>
 	{#snippet actions()}
 		<button class="button primary">{m.action_save()}</button>
 		<button type="button" class="button" onclick={onclose}>{m.action_cancel()}</button>

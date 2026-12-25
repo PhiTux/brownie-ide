@@ -446,7 +446,7 @@
 	"user_delete_many_text": "These accounts will be deleted with all their projects. This cannot be undone.",
 	"note_for": "Note about {name}",
 	"note_example": "e.g. final exams in 2028",
-	"note_private": "Only you can see this note.",
+	"note_shared": "All teachers and admins can see and change this note.",
 	"passwords_title": "Login details",
 	"passwords_text": "These passwords are shown only now. Everybody chooses their own when they first log in.",
 	"passwords_file": "logins",
@@ -658,6 +658,7 @@
 	"register_name": "First and last name",
 	"error_has_tasks": "This account still has assignments. Choose who gets them.",
 	"error_last_teacher": "A course needs at least one teacher.",
+	"error_note_changed": "Somebody else has changed this note in the meantime. Your change was not saved, the list now shows the new note.",
 	"share_invite": "Invite a teacher",
 	"share_invite_action": "Invite",
 	"share_whom": "Teacher",
@@ -913,5 +914,9 @@
 	"courses_keep": "Keep in {name} after all",
 	"courses_remove_tasks": "Whoever is removed from a course no longer sees its assignments and solutions. Assignments already begun stay under “{projects}”; writing together on software projects of the course ends.",
 	"courses_remove_access": "The teachers of the course no longer see this person's results and can only open their projects when invited. If you add the person again later, everything is as before.",
-	"courses_not_admins": "Not for accounts that are only administrators: {names}"
+	"courses_not_admins": "Not for accounts that are only administrators: {names}",
+	"user_becomes_teacher": "Teachers can change all courses and student accounts. Only admins can undo this.",
+	"task_restart": "Start over",
+	"task_restart_text": "Everything you have written for “{name}” is replaced by the template.",
+	"task_restart_history": "What you have so far is kept in the project under “{history}”. You can restore it from there."
 }

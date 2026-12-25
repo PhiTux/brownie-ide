@@ -446,7 +446,7 @@
 	"user_delete_many_text": "Diese Konten werden mit allen Projekten gelöscht. Das lässt sich nicht rückgängig machen.",
 	"note_for": "Notiz zu {name}",
 	"note_example": "z. B. Abi 2028",
-	"note_private": "Nur du siehst diese Notiz.",
+	"note_shared": "Alle Lehrkräfte und Admins können diese Notiz sehen und ändern.",
 	"passwords_title": "Zugangsdaten",
 	"passwords_text": "Diese Passwörter sind nur jetzt zu sehen. Beim ersten Anmelden wählt jede Person ein eigenes.",
 	"passwords_file": "Zugangsdaten",
@@ -647,7 +647,7 @@
 	"course_join": "Kurs beitreten",
 	"course_join_more": "Weiterem Kurs beitreten",
 	"course_join_action": "Beitreten",
-	"people_none": "Niemand gefunden.",
+	"people_none": "Niemanden gefunden.",
 	"people_add": "{count} hinzufügen",
 	"user_heir": "Aufgaben gehen an",
 	"register_title": "Konto anlegen",
@@ -658,6 +658,7 @@
 	"register_name": "Vor- und Nachname",
 	"error_has_tasks": "Dieses Konto hat noch Aufgaben. Wähle, wer sie bekommt.",
 	"error_last_teacher": "Ein Kurs braucht mindestens eine Lehrkraft.",
+	"error_note_changed": "Jemand anderes hat diese Notiz inzwischen geändert. Deine Änderung wurde nicht gespeichert, die Liste zeigt jetzt die neue Notiz.",
 	"share_invite": "Lehrkraft einladen",
 	"share_invite_action": "Einladen",
 	"share_whom": "Lehrkraft",
@@ -913,5 +914,9 @@
 	"courses_keep": "Doch in {name} lassen",
 	"courses_remove_tasks": "Wer aus einem Kurs entfernt wird, sieht dessen Aufgaben und Lösungen nicht mehr. Begonnene Aufgaben bleiben unter „{projects}“ erhalten, gemeinsames Schreiben an Softwareprojekten des Kurses endet.",
 	"courses_remove_access": "Die Lehrkräfte des Kurses sehen keine Ergebnisse dieser Person mehr und können ihre Projekte nur noch auf Einladung öffnen. Nimmst du sie später wieder auf, ist alles wie vorher.",
-	"courses_not_admins": "Nicht für reine Admin-Konten: {names}"
+	"courses_not_admins": "Nicht für reine Admin-Konten: {names}",
+	"user_becomes_teacher": "Lehrkräfte können alle Kurse und Schülerkonten ändern. Zurücknehmen können das nur Admins.",
+	"task_restart": "Neu beginnen",
+	"task_restart_text": "Alles, was du an „{name}“ geschrieben hast, wird durch die Vorlage ersetzt.",
+	"task_restart_history": "Dein bisheriger Stand bleibt im Projekt unter „{history}“ erhalten. Von dort kannst du ihn wiederherstellen."
 }

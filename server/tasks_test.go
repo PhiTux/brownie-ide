@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -34,17 +35,19 @@ func TestCourses(t *testing.T) {
 	id := admin.id("POST", "/api/courses", fields{"name": "Informatik 10b", "year": "2026/27"})
 	course := "/api/courses/" + id
 
-	// Other teachers see the course, but not its code, and may not change it.
+	// Other teachers may change it as well.
 	code := obj(admin.do("POST", course+"/code", nil))["code"].(string)
-	if seen := obj(tom.do("GET", course, nil)); seen["code"] != nil || seen["mine"] != false || seen["mayEdit"] != false {
+	if seen := obj(tom.do("GET", course, nil)); seen["code"] != code || seen["mine"] != false {
 		t.Fatal(seen)
 	}
-	tom.refused("denied", "PATCH", course, fields{"name": "X"})
-	tom.refused("denied", "POST", course+"/members", fields{"users": []string{miraID}})
-	tom.refused("denied", "PUT", course+"/teachers/"+tomID, fields{"substitute": false})
-	mira.refused("denied", "GET", course, nil)
-	tom.do("PUT", course+"/teachers/"+tomID, fields{"substitute": true})
 	tom.do("PATCH", course, fields{"name": "Informatik 10c"})
+	tom.do("POST", course+"/members", fields{"users": []string{miraID}})
+	tom.do("DELETE", course+"/members/"+miraID, nil)
+	tom.refused("not-found", "PATCH", "/api/courses/nothing", fields{"name": "X"})
+	mira.refused("denied", "GET", course, nil)
+	mira.refused("denied", "PATCH", course, fields{"name": "X"})
+	mira.refused("denied", "PUT", course+"/teachers/"+miraID, fields{"substitute": true})
+	tom.do("PUT", course+"/teachers/"+tomID, fields{"substitute": true})
 	admin.refused("not-found", "PUT", course+"/teachers/"+miraID, fields{})
 
 	mira.refused("code-wrong", "POST", "/api/join", fields{"code": "falsch"})
@@ -689,9 +692,12 @@ func TestNewAccountsComeIntoCourses(t *testing.T) {
 	if list := obj(l.teacher.do("GET", "/api/courses/"+second, nil))["teachers"].([]any); len(list) != 2 {
 		t.Fatal(list)
 	}
-	// Not into the course of somebody else, and then there is no account either.
+	// Also into the course of somebody else. If there is no such course, there is no account either.
+	l.other.do("POST", "/api/users?course="+second, []any{fields{"name": "Vier"}})
+	if members(second) != 3 {
+		t.Fatal(members(second))
+	}
 	before := len(l.teacher.do("GET", "/api/users", nil).([]any))
-	l.other.refused("denied", "POST", "/api/users?course="+second, []any{fields{"name": "Vier"}})
 	l.other.refused("not-found", "POST", "/api/users?course=nothing", []any{fields{"name": "Vier"}})
 	if after := len(l.teacher.do("GET", "/api/users", nil).([]any)); after != before {
 		t.Fatal("made in spite of that")
@@ -723,5 +729,74 @@ func TestLeavingACourse(t *testing.T) {
 	l.teacher.do("GET", "/api/projects/"+id+"/files", nil)
 	if entry := obj(l.tasks(l.mira)[0]); entry["project"] != id {
 		t.Fatal(entry)
+	}
+}
+
+func TestStartingOver(t *testing.T) {
+	l := newLesson(t)
+	task := "/api/tasks/" + l.task
+	l.teacher.do("POST", task+"/publish", l.tests())
+	l.mira.refused("not-found", "POST", task+"/restart", nil) // not begun yet
+	id := obj(l.mira.do("POST", task+"/open", nil))["project"].(string)
+	doc, c := l.mira.open(id)
+	if !synced(c) {
+		t.Fatal("not connected")
+	}
+	texts := func() map[string]string {
+		now, err := l.s.rooms.content(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now.texts
+	}
+	work := func(text string) {
+		write(doc, "Konto.java", text)
+		write(doc, "Eigene.java", "class Eigene {}")
+		until(t, "the work", func() bool { return texts()["Konto.java"] == text && texts()["Eigene.java"] != "" })
+		if err := l.s.storeResult(id, "own", 1, "h", []testResult{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	results := func() (count int) {
+		if err := l.s.db.QueryRow(`SELECT count(*) FROM results WHERE project_id = ?`, id).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	work("class Konto { int meins; }")
+	l.other.refused("not-found", "POST", task+"/restart", nil)
+	l.ben.refused("not-found", "POST", task+"/restart", nil)
+	l.teacher.do("PATCH", task, fields{"team": true})
+	l.mira.refused("denied", "POST", task+"/restart", nil)
+	l.teacher.do("PATCH", task, fields{"team": false})
+	if again := obj(l.mira.do("POST", task+"/restart", nil))["project"]; again != id {
+		t.Fatal("another copy")
+	}
+	fresh := map[string]string{"Konto.java": "class Konto {}", "Bank.java": "class Bank {}"}
+	if now := texts(); !maps.Equal(now, fresh) || results() != 0 {
+		t.Fatal(now, results())
+	}
+	// Who has it open sees that, and what there was is in the history.
+	until(t, "the template", func() bool { return maps.Equal(readContent(doc).texts, fresh) })
+	versions := l.mira.do("GET", "/api/projects/"+id+"/versions", nil).([]any)
+	old, err := l.s.filesAt(id, obj(versions[1])["id"].(string))
+	if err != nil || string(old["Konto.java"]) != "class Konto { int meins; }" || old["Eigene.java"] == nil {
+		t.Fatal(old, err)
+	}
+
+	// After the end, the teacher still has what there was then.
+	work("class Konto { int fertig; }")
+	l.due(time.Now().Add(50 * time.Millisecond))
+	time.Sleep(60 * time.Millisecond)
+	l.mira.do("POST", task+"/restart", nil)
+	if now := texts(); !maps.Equal(now, fresh) || results() != 1 {
+		t.Fatal(now, results())
+	}
+	var commit string
+	if err := l.s.db.QueryRow(`SELECT due_commit FROM copies WHERE project_id = ?`, id).Scan(&commit); err != nil {
+		t.Fatal(err)
+	}
+	if old, err = l.s.filesAt(id, commit); err != nil || string(old["Konto.java"]) != "class Konto { int fertig; }" {
+		t.Fatal(old, err)
 	}
 }

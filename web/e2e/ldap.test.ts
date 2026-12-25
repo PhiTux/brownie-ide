@@ -146,7 +146,7 @@ test('set up LDAP, log in with it, connect an account that is there', async ({ b
 	await expect(admin.getByRole('alert')).toContainText('gehört hier schon');
 
 	await admin.goto('/#/users');
-	await expect(admin.getByRole('row', { name: mira.name })).toContainText('(LDAP)');
+	await expect(admin.getByRole('row', { name: mira.name })).toContainText(`${mira.login} (LDAP)`);
 	await admin.getByRole('button', { name: `Mehr zu „${mira.name}“` }).click();
 	await admin.getByRole('menuitem', { name: 'Verbindung mit LDAP lösen' }).click();
 	await admin.getByRole('button', { name: 'Verbindung lösen' }).click();

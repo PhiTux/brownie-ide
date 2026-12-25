@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -85,6 +86,36 @@ func TestMigrationOfTasks(t *testing.T) {
 		var got string
 		if err := db.QueryRow(query).Scan(&got); err != nil || got != want {
 			t.Errorf("%s: %q %v", query, got, err)
+		}
+	}
+}
+
+// Until then everybody had notes of their own.
+func TestMigrationOfNotes(t *testing.T) {
+	const version = 14
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(dir, "brownie.db")+"?_pragma=foreign_keys(1)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range append(migrations[:version:version], fmt.Sprintf(`PRAGMA user_version = %d`, version), `
+		INSERT INTO schools (id, name) VALUES (1, 'S');
+		INSERT INTO users (id, login, name, role, created) VALUES ('lea', 'lea', 'Lea', 'teacher', 1), ('tom', 'tom', 'Tom', 'teacher', 1), ('ada', 'ada', 'Ada', 'teacher', 1),
+			('mira', 'mira', 'Mira', 'student', 1), ('ben', 'ben', 'Ben', 'student', 1);
+		INSERT INTO notes (author_id, user_id, text) VALUES ('tom', 'mira', 'Abi 2028'), ('lea', 'mira', 'Klasse 10b'), ('ada', 'mira', 'Abi 2028'), ('lea', 'ben', 'x');`) {
+		if _, err := db.Exec(query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if db, err = openDB(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for user, want := range map[string]string{"mira": "Abi 2028\nKlasse 10b", "ben": "x"} {
+		var got string
+		if err := db.QueryRow(`SELECT text FROM notes WHERE user_id = ?`, user).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: %q %v", user, got, err)
 		}
 	}
 }
