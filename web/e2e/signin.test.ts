@@ -62,7 +62,8 @@ test('set up IServ, log in with it, connect an account that is there', async ({ 
 	// Somebody whose account a teacher has made before.
 	const mira = await school.person('Mira');
 	iserv.person = { ...iserv.person, sub: `mira-${id}`, preferred_username: mira.login, name: mira.name };
-	await page.goto(`${school.url}/#/login`);
+	// Logging out leads there. Going there as well would get in its way.
+	await expect(page).toHaveURL(`${school.url}/#/login`);
 	await page.getByRole('button', { name: 'Mit IServ anmelden' }).click();
 	await expect(page.getByRole('heading', { name: 'schon ein Konto' })).toBeVisible();
 	await expect(page.getByLabel('Benutzername')).toHaveValue(mira.login);
