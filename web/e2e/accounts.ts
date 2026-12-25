@@ -36,10 +36,11 @@ export class School {
 		return new School(url, process, directory, response.headers.get('set-cookie')!.split(';')[0]);
 	}
 
-	stop() {
-		this.process.kill();
-		// It may still be writing.
-		rmSync(this.directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+	async stop() {
+		// It still saves the open projects, and keeps the port until then.
+		const ended = new Promise((resolve) => this.process.once('exit', resolve));
+		if (this.process.exitCode === null && this.process.kill()) await ended;
+		rmSync(this.directory, { recursive: true, force: true });
 	}
 
 	/** Asks the server as the administrator, a teacher. */
@@ -87,7 +88,7 @@ export const test = base.extend<object, { school: School }>({
 		async ({}, use, info) => {
 			const school = await School.start(4200 + info.parallelIndex);
 			await use(school);
-			school.stop();
+			await school.stop();
 		},
 		{ scope: 'worker' }
 	]
