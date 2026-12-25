@@ -18,6 +18,9 @@
 	import CallDialog from './CallDialog.svelte';
 	import ClassDialog from './ClassDialog.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import DebugPanel from './DebugPanel.svelte';
+	import Bug from './icons/Bug.svelte';
+	import CloseIcon from './icons/Close.svelte';
 	import Diagram from './Diagram.svelte';
 	import DropArea from './DropArea.svelte';
 	import Editor from './Editor.svelte';
@@ -72,6 +75,16 @@
 	const hasTask = $derived(!!task && (account.isTeacher || !!task.info.text.trim() || task.info.conflicts.length > 0));
 	// svelte-ignore state_referenced_locally
 	let left = $state<'task' | 'diagram'>(hasTask ? 'task' : 'diagram');
+	/** A run to look at comes to the front; the others are a click away. */
+	let debugging = $state(false);
+	$effect(() => {
+		debugging = !!workspace.debug;
+	});
+	const part = $derived(workspace.debug && debugging ? 'debugger' : left);
+	function show(part: 'task' | 'diagram') {
+		left = part;
+		debugging = false;
+	}
 	onDestroy(() => workspace.close());
 
 	let menu = $state.raw<MenuContent | null>(null);
@@ -301,7 +314,10 @@
 		</div>
 		<div class="card bar">
 			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
-			{#if workspace.hasMain}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>{/if}
+			{#if workspace.hasMain}
+				<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
+				<button type="button" class="button plain bug" aria-label={m.debug_run()} title={m.debug_run_title()} disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run(undefined, { debug: true })}><Bug /></button>
+			{/if}
 			{#if workspace.hasTests && mayRunTests}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
 			{#if stoppable}<button type="button" class="button plain stop" onclick={() => void workspace.stop()}>{m.action_stop()}</button>{/if}
 		</div>
@@ -333,13 +349,15 @@
 		<div class="windows" {@attach (area) => void workspace.start(area)}></div>
 		<div class={['left', { sized: leftShare !== null }]} style:--share={leftShare}>
 			<div class="card title">
-				{#if hasTask || teaches}
-					<nav aria-label={m.task_title()}>
-						<button type="button" aria-current={left === 'task' ? 'true' : undefined} onclick={() => ((left = 'task'), (linking = null))}>{m.task_title()}</button>
-						<button type="button" aria-current={left === 'diagram' ? 'true' : undefined} onclick={() => (left = 'diagram')}>{m.diagram_title()}</button>
+				{#if hasTask || teaches || workspace.debug}
+					<nav aria-label={hasTask || teaches ? m.task_title() : m.diagram_title()}>
+						{#if hasTask || teaches}<button type="button" aria-current={part === 'task' ? 'true' : undefined} onclick={() => (show('task'), (linking = null))}>{m.task_title()}</button>{/if}
+						<button type="button" aria-current={part === 'diagram' ? 'true' : undefined} onclick={() => show('diagram')}>{m.diagram_title()}</button>
+						{#if workspace.debug}<button type="button" aria-current={part === 'debugger' ? 'true' : undefined} onclick={() => ((debugging = true), (linking = null))}>{m.debug_title()}</button>{/if}
 					</nav>
 				{:else}<h2>{m.diagram_title()}</h2>{/if}
-				{#if mayChange}<span class="actions">
+				{#if part === 'debugger'}<button type="button" class="button plain small" aria-label={m.debug_close()} title={m.debug_close()} onclick={() => workspace.closeDebugger()}><CloseIcon /></button>
+				{:else if mayChange}<span class="actions">
 					<button type="button" class="button plain small new" onclick={() => (dialog = { kind: 'new-class' })}>{m.class_new()}</button>
 					<button
 						type="button"
@@ -349,7 +367,7 @@
 						aria-pressed={!!linking}
 						disabled={workspace.sources.size < 2}
 						onclick={(e) => {
-							left = 'diagram';
+							show('diagram');
 							// With the keyboard, there is no place of the mouse.
 							linking = linking ? null : { from: null, mouse: e.detail ? { x: e.clientX, y: e.clientY } : undefined };
 						}}
@@ -358,7 +376,9 @@
 					</button>
 				</span>{/if}
 			</div>
-			{#if task && hasTask && left === 'task'}
+			{#if workspace.debug && part === 'debugger'}
+				<DebugPanel {workspace} debug={workspace.debug} />
+			{:else if task && hasTask && left === 'task'}
 				<TaskPanel {task} />
 			{:else if teaches && left === 'task'}
 				<TeachPanel task={teaches} before={flushed} doc={project.doc} />
@@ -376,7 +396,7 @@
 				/>
 				<ProjectFiles {workspace} open={mayChange ? openFileMenu : undefined} remove={mayChange ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
 			{/if}
-			<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />
+			{#if part !== 'debugger'}<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />{/if}
 		</div>
 		<Splitter name="left" label={m.split_left()} upright bind:share={leftShare} min={[280, 380]} />
 		<div class="right">
@@ -543,6 +563,10 @@
 		flex-wrap: wrap;
 		gap: 6px;
 		padding: 5px;
+	}
+	.bug {
+		width: 46px;
+		padding: 0;
 	}
 	.stop {
 		color: var(--error);

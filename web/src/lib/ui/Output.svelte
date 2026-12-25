@@ -110,9 +110,11 @@
 		onkeydown={(e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && up()}
 		ontouchstart={() => touch(true)} ontouchend={() => touch(false)} ontouchcancel={() => touch(false)}>
 		{#each workspace.output as entry (entry.key)}
-			<div class="entry is-{entry.kind}">
+			{const later = $derived(workspace.later.get(entry.key))}
+			<div class={['entry', `is-${entry.kind}`, { later: later === 0 }]}>
 				{#if entry.place}
 					<button type="button" class="place" onclick={() => workspace.goTo(entry.place!)}>{entry.text}</button>
+				{:else if later}{entry.text.slice(0, later)}<span class="later">{entry.text.slice(later)}</span>
 				{:else}{entry.text}{/if}
 				{#if entry.object}
 					<button type="button" class="add" onclick={() => workspace.addToBench(entry.object!)}>{m.bench_add()}</button>
@@ -192,6 +194,10 @@
 	.entry {
 		white-space: pre-wrap;
 		overflow-wrap: anywhere;
+	}
+	/* Not printed yet at the step that the debugger shows. */
+	.later {
+		opacity: 0.45;
 	}
 	.is-error {
 		color: var(--error);

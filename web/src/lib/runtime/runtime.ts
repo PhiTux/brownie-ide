@@ -105,6 +105,52 @@ export interface CallHint {
 	signatures: CompletionItem[];
 }
 
+/** A run that was recorded, or is being so. */
+export interface Recording {
+	/** Lines that have run, one after the other. */
+	steps: number;
+	/** Why it has ended; null: it has not. After a limit, the program went on without it. */
+	end: 'finished' | 'steps' | 'time' | 'values' | null;
+	/** How many methods were active at each step. */
+	depth: number[];
+}
+
+/** A value, or an object of the same step. */
+export interface RecordedValue {
+	type?: string;
+	value?: string | number | boolean | null;
+	id?: number;
+}
+
+export interface RecordedVariable extends RecordedValue {
+	name: string;
+	/** Its type in the code. */
+	declared: string;
+	changed?: boolean;
+}
+
+export interface RecordedObject {
+	type: string;
+	kind: 'object' | 'array' | 'list' | 'map' | 'text' | 'other';
+	fields?: RecordedVariable[];
+	length?: number;
+	/** Of a map: key, value, key, … */
+	elements?: RecordedValue[];
+	/** Which of the elements. */
+	changed?: number[];
+	text?: string;
+}
+
+/** What there was right before a line ran. */
+export interface RecordedStep {
+	/** The active methods, innermost first. */
+	frames: { class: string; method: string; file: string | null; line: number; variables: RecordedVariable[] }[];
+	statics: { type: string; fields: RecordedVariable[] }[];
+	objects: Record<string, RecordedObject>;
+	/** How many bytes the program had printed, and how many as errors. */
+	output: [number, number];
+}
+
 /** By binary name. */
 export type ClassFiles = Record<string, Uint8Array>;
 
@@ -125,6 +171,10 @@ export interface Session {
 	release(object: { id: number }): Promise<void>;
 	reset(): Promise<void>;
 	stop(): Promise<{ restarted: boolean }>;
+	/** Records each call from now on, or no longer. All objects are gone after it. */
+	record(on: boolean): Promise<void>;
+	recording(): Promise<Recording>;
+	recordedStep(step: number): Promise<RecordedStep>;
 	input(text: string): Promise<void>;
 	endInput(): Promise<void>;
 	close(): void;

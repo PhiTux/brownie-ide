@@ -1,4 +1,6 @@
 import { ApiError, explain } from './account/api';
+import { Debugger } from './debugger.svelte';
+import { laterOutput } from './java/recorded';
 import { analyse, arrows, binaryName, className, codeOnly, isClassName, type SourceInfo } from './java/source';
 import { formatValue, isObject, shortType, type JavaValue, writeArgument } from './java/values';
 import { m } from './paraglide/messages';
@@ -19,6 +21,8 @@ export interface OutputEntry {
 	key: number;
 	kind: 'out' | 'error' | 'call' | 'value' | 'info' | 'success' | 'input';
 	text: string;
+	/** Where the program has printed it. */
+	fd?: 1 | 2;
 	/** An object the user can put on the bench. */
 	object?: { type: string; id: number };
 	/** A place in the code the text is about. */
@@ -83,6 +87,13 @@ export class Workspace {
 	bench = $state.raw<BenchObject[]>([]);
 	output = $state.raw<OutputEntry[]>([]);
 
+	/** The run that is looked at step by step. */
+	debug = $state.raw<Debugger | null>(null);
+	/** Whether the code is no longer the one that ran. */
+	readonly debugOutdated = $derived(!!this.debug && this.stale.size > 0);
+	/** What the program had not printed yet at the step: from where on in each entry of the output. */
+	readonly later = $derived(this.debug?.state ? laterOutput(this.output, this.debug.begin, this.debug.state.output, this.debug.step === this.debug.last) : new Map<number, number>());
+
 	testing = $state(false);
 	/** Of the tests in the project. */
 	#own = $state.raw<{ tests: Test[]; results: TestResult[] }>({ tests: [], results: [] });
@@ -101,6 +112,10 @@ export class Workspace {
 	#libraries: Record<string, Uint8Array> = {};
 	#hasJUnit = false;
 	#muted = false;
+	/** Whether the JVM records what runs. */
+	#recording = false;
+	/** How often Java was started again. That loses a recording. */
+	#restarts = 0;
 	#classes = new Map<string, Promise<ClassInfo>>();
 	#counters = new Map<string, number>();
 	#asked = { complete: 0, parameters: 0 };
@@ -271,6 +286,8 @@ export class Workspace {
 				onRestart: ({ reason, exitCode }) => {
 					this.bench = [];
 					this.windows = [];
+					this.debug = null;
+					this.#restarts++;
 					if (reason === 'exited') this.#print('info', m.output_exited({ code: exitCode ?? 0 }));
 					else if (reason === 'crashed') this.#print('error', m.output_crashed());
 				}
@@ -318,7 +335,11 @@ export class Workspace {
 		this.compiling = true;
 		try {
 			this.#renameFilesByType();
-			if (this.running) await this.stop();
+			if (this.running) {
+				await this.stop();
+				await this.#ended;
+			}
+			await this.#record(session, false);
 			const texts = this.project.sources();
 			const test = !this.options.mayTest && [...this.sources].find(([, info]) => info.isTest)?.[0];
 			if (test) {
@@ -464,8 +485,50 @@ export class Workspace {
 
 	// ---- running ----
 
-	/** Runs main of the class, or of the only class that has one. */
-	async run(path?: string) {
+	/** Everything runs as usual, unless it is to be looked at afterwards. */
+	async #record(session: Session, on: boolean) {
+		this.debug = null;
+		if (on === this.#recording) return;
+		await session.record(on);
+		this.#recording = on;
+		if (on && this.bench.length) this.#print('info', m.debug_objects_gone());
+		// The classes were loaded again.
+		this.bench = [];
+		this.#counters.clear();
+		this.output = this.output.map((entry) => ({ ...entry, object: undefined }));
+	}
+
+	/** Shows a run in the debugger, as soon as nothing more is recorded of it. */
+	async #watch(session: Session, texts: Map<string, string>, begin: number, run: Promise<unknown>) {
+		const restarts = this.#restarts;
+		const ended = run.then(
+			() => 'ended',
+			(error: SessionError) => (error.code === 'exception' ? 'failed' : 'ended')
+		);
+		for (;;) {
+			const state = await Promise.race([ended, new Promise<string>((resolve) => setTimeout(resolve, 500, 'running'))]);
+			const recording = await session.recording().catch(() => null);
+			if (this.#closed) return;
+			if (this.#restarts !== restarts) return void this.#print('info', m.debug_lost());
+			// Something else has begun meanwhile.
+			if (!recording || !this.#recording) return;
+			// What goes on after a limit may never end.
+			if (state === 'running' && recording.end === null) continue;
+			if (recording.steps === 0) return void this.#print('info', m.debug_nothing());
+			this.#flush();
+			this.debug = new Debugger(session, recording, texts, begin, state === 'failed' && recording.end === 'finished', (path) => {
+				if (this.sources.has(path)) this.active = path;
+			});
+			return;
+		}
+	}
+
+	closeDebugger() {
+		this.debug = null;
+	}
+
+	/** Runs main of the class, or of the only class that has one. debug: to go through it step by step afterwards. */
+	async run(path?: string, { debug = false } = {}) {
 		if (!this.ready || this.running || !(await this.#compiledOrNot())) return;
 		const candidates: { path: string; info: ClassInfo; main: Method }[] = [];
 		for (const p of path ? [path] : this.sources.keys()) {
@@ -476,13 +539,16 @@ export class Workspace {
 		const chosen = candidates.find((c) => c.path === this.active) ?? candidates[0];
 		if (!chosen) return void this.#print('info', m.output_no_main());
 		const { info, main } = chosen;
-		this.#print('call', `${shortType(info.name)}.main()`);
+		const texts = this.#compiled;
 		await this.#guard(async (session) => {
+			const begin = this.#print('call', `${shortType(info.name)}.main()`);
 			this.#finished = null;
 			const target = main.modifiers.includes('static') ? info.name : ((await session.construct(info.name, [], { signature: `${info.name}()` })) as { id: number });
-			await session.invoke(target, main.signature, main.parameters.length ? [[]] : []);
+			const run = session.invoke(target, main.signature, main.parameters.length ? [[]] : []);
+			if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+			await run;
 			if (!this.windows.some((w) => w.visible)) this.#finished = this.#print('info', m.output_finished());
-		});
+		}, debug);
 	}
 
 	/** args: as the user wrote them, for the output, which shows valid Java; values: for Java; name: for a new object. */
@@ -512,7 +578,7 @@ export class Workspace {
 		this.#print('value', text, isObject(value) ? { object: { type: value.type, id: value.id! } } : {});
 	}
 
-	async #guard(run: (session: Session) => Promise<void>) {
+	async #guard(run: (session: Session) => Promise<void>, debug = false) {
 		const session = this.#session;
 		if (!session) return;
 		if (this.running) return void this.#print('info', m.output_busy());
@@ -520,6 +586,7 @@ export class Workspace {
 		const { promise, resolve } = Promise.withResolvers<void>();
 		this.#ended = promise;
 		try {
+			await this.#record(session, debug);
 			await run(session);
 		} catch (error) {
 			this.#report(error as SessionError);
@@ -665,8 +732,8 @@ export class Workspace {
 		for (const { fd, text } of pending) {
 			const kind = fd === 2 ? 'error' : 'out';
 			const last = output.at(-1);
-			if (last && last.kind === kind && !last.place) output[output.length - 1] = { ...last, text: (last.text + text).slice(-MAX_TEXT) };
-			else output.push({ key: this.#key++, kind, text });
+			if (last && last.fd === fd) output[output.length - 1] = { ...last, text: (last.text + text).slice(-MAX_TEXT) };
+			else output.push({ key: this.#key++, kind, text, fd: fd === 2 ? 2 : 1 });
 		}
 		this.output = output.slice(-MAX_ENTRIES);
 	}

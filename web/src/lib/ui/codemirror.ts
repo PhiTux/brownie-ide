@@ -21,6 +21,8 @@ export interface Editor {
 	/** Shows compiler messages below their lines. */
 	mark(diagnostics: Diagnostic[]): void;
 	goTo(line: number, column?: number): void;
+	/** Shows which line of a file is about to run, and those that wait for it to be done. Also if the file is shown only later. */
+	showStep(step: Step | null): void;
 	/** Whether what is in the same braces has a colour. */
 	colorScopes(on: boolean): void;
 	/** Shows the code in another size, with the same line at the top. */
@@ -28,6 +30,12 @@ export interface Editor {
 	/** Formats the code, as one step to undo. */
 	format(): void;
 	destroy(): void;
+}
+
+export interface Step {
+	path: string;
+	now: number | null;
+	waiting: number[];
 }
 
 const highlighting = HighlightStyle.define([
@@ -53,6 +61,8 @@ const look = EditorView.theme({
 	'.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--selection)', color: 'inherit' },
 	'.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)' },
 	'.cm-error-line': { backgroundColor: 'var(--error-bg)' },
+	'.cm-step-now': { backgroundColor: 'var(--step)', boxShadow: 'inset 3px 0 var(--step-line)' },
+	'.cm-step-waiting': { boxShadow: 'inset 3px 0 var(--strong)' },
 	'.cm-error-place': { textDecoration: 'underline wavy var(--error)', textUnderlineOffset: '4px' },
 	'.cm-message': { padding: '6px 16px 8px 4px', backgroundColor: 'var(--error-bg)', color: 'var(--error)', fontFamily: 'var(--sans)', fontWeight: '600', whiteSpace: 'pre-wrap' },
 	'.cm-tooltip': { border: '1px solid var(--strong)', borderRadius: '12px', backgroundColor: 'var(--surface)', color: 'var(--ink)', boxShadow: 'var(--shadow-high)', overflow: 'hidden' },
@@ -111,6 +121,27 @@ const marks = StateField.define<DecorationSet>({
 	provide: (field) => EditorView.decorations.from(field)
 });
 
+const setStep = StateEffect.define<Omit<Step, 'path'>>();
+const stepped = StateField.define<DecorationSet>({
+	create: () => Decoration.none,
+	update(decorations, transaction) {
+		decorations = decorations.map(transaction.changes);
+		for (const effect of transaction.effects) {
+			if (!effect.is(setStep)) continue;
+			const { doc } = transaction.state;
+			const { now, waiting } = effect.value;
+			const lines = new Map<number, string>(waiting.map((line) => [line, 'cm-step-waiting']));
+			if (now !== null) lines.set(now, 'cm-step-now');
+			decorations = Decoration.set(
+				[...lines].filter(([line]) => line >= 1 && line <= doc.lines).map(([line, name]) => Decoration.line({ class: name }).range(doc.line(line).from)),
+				true
+			);
+		}
+		return decorations;
+	},
+	provide: (field) => EditorView.decorations.from(field)
+});
+
 function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
 	const length = state.doc.length;
 	const ranges = diagnostics
@@ -151,7 +182,16 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 	const scopes = new Compartment();
 	let colored = false;
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
-	let current: { text: Y.Text; undo: Y.UndoManager; isJava: boolean } | null = null;
+	let current: { text: Y.Text; undo: Y.UndoManager; path: string; isJava: boolean } | null = null;
+	let step: Step | null = null;
+
+	function drawStep() {
+		if (!current) return;
+		const { now, waiting } = step?.path === current.path ? step : { now: null, waiting: [] };
+		const { doc } = view.state;
+		const scroll = now !== null && now <= doc.lines ? [EditorView.scrollIntoView(doc.line(now).from, { y: 'nearest', yMargin: 60 })] : [];
+		view.dispatch({ effects: [setStep.of({ now, waiting }), ...scroll] });
+	}
 
 	const base: Extension = [
 		lineNumbers(),
@@ -169,6 +209,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		syntaxHighlighting(highlighting),
 		look,
 		marks,
+		stepped,
 		// With the keyboard, one can still select and copy.
 		fixed ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: '0' })] : [],
 		keymap.of([
@@ -189,7 +230,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		show(text, undo, path, label) {
 			if (text === current?.text) return;
 			remember();
-			current = { text, undo, isJava: path.endsWith('.java') };
+			current = { text, undo, path, isJava: path.endsWith('.java') };
 			const place = places.get(text);
 			const doc = text.toString();
 			view.setState(
@@ -200,6 +241,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;
+			if (step) drawStep();
 		},
 		hide() {
 			remember();
@@ -213,6 +255,11 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 			const anchor = Math.min(line.from + Math.max(0, column - 1), line.to);
 			view.dispatch({ selection: { anchor }, effects: EditorView.scrollIntoView(anchor, { y: 'center' }) });
 			view.focus();
+		},
+		showStep(next) {
+			if (!step && !next) return;
+			step = next;
+			drawStep();
 		},
 		zoom(percent) {
 			const value = String(percent / 100);

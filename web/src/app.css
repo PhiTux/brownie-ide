@@ -28,6 +28,8 @@
 	--comment: #5c6a64;
 	--number: #8a2f8f;
 	--picture: #e6ece8;
+	--step: #ffeeb5;
+	--step-line: #c98a00;
 	--scope-line: rgb(20 32 28 / 0.14);
 	--scope-class: #e6f5e8;
 	--scope-method: #fdf8d9;
@@ -67,6 +69,8 @@
 	--comment: #9aa8a2;
 	--number: #e5a6e8;
 	--picture: #232d2a;
+	--step: #4d4119;
+	--step-line: #ffd166;
 	--scope-line: rgb(255 255 255 / 0.08);
 	--scope-class: #1b2a23;
 	--scope-method: #292a1e;

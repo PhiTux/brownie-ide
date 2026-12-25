@@ -43,6 +43,14 @@
 		const { jump } = workspace;
 		if (jump && jump.path === workspace.active) editor?.goTo(jump.line, jump.column);
 	});
+	$effect(() => {
+		void text;
+		const { debug, active, debugOutdated } = workspace;
+		// In other code, it would be another line.
+		if (!active || !debug?.state || debugOutdated) return void editor?.showStep(null);
+		const lines = debug.state.frames.slice(0, 200).map((frame) => (debug.pathOf(frame.file) === active ? frame.line : 0));
+		editor?.showStep({ path: active, now: lines[debug.frame] || null, waiting: lines.filter((line, i) => line && i !== debug.frame) });
+	});
 	onDestroy(() => editor?.destroy());
 
 	export function format() {

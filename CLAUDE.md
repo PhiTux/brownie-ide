@@ -112,6 +112,9 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `jdk.bundle.gz` darf nicht mit `Content-Encoding: gzip` ausgeliefert werden.
 - Die Laufzeit kommt von der Pages-Seite von browser-jvm und ist über Prüfsummen festgelegt.
   Nach jeder neuen Fassung dort: `node scripts/runtime.mjs --update`, sonst scheitert der Bau.
+- Der Debugger (`debugger.svelte.ts`, `ui/DebugPanel.svelte`) sieht sich einen aufgezeichneten Lauf an. Aufgezeichnet wird nur, was der
+  Käfer-Knopf startet. Ein- und Ausschalten (`#record` in `workspace.svelte.ts`) lädt die Klassen neu und verwirft alle Objekte, deshalb
+  schaltet erst der nächste normale Aufruf oder das Übersetzen die Aufzeichnung wieder ab. Klicks in Fenstern werden nicht aufgezeichnet.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
 - Erfolgreiches Übersetzen verwirft alle Objekte.
@@ -136,6 +139,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Projekte hineinziehen (`Project.merge`), Vererbungspfeil (`java/inherit.ts`), neue Klassen an
   freier Stelle im Sichtbereich (`project/place.ts`). Tests bestanden, vom Projektinhaber noch
   nicht geprüft.
+- [ ] Debugger: Käfer-Knopf neben „Ausführen“, danach vor und zurück durch den Lauf, mit Zeile, aktiven Methoden, Variablen,
+  Objekten und statischen Feldern. Höchstens 10.000 Schritte. Vom Projektinhaber noch nicht geprüft.
 - [ ] Fehler schon beim Tippen anzeigen
 - [ ] Etappe 4: Anmeldung, Konten verwalten, Projekte auf dem Server, Ordner, Verlauf mit
   Vergleich und Wiederherstellen. Tests bestanden (Go und Browser), vom Projektinhaber noch
