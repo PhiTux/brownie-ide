@@ -21,6 +21,10 @@ export interface User {
 	temporary: boolean;
 	seen: number;
 	created: number;
+	/** Without one, the account is only for logging in from elsewhere. */
+	hasPassword: boolean;
+	/** Where else one can log in for this account. */
+	external: 'iserv'[];
 }
 
 /** Who uses the app. Without a server, or without logging in, nobody. */
@@ -31,6 +35,8 @@ class Account {
 	/** There are no accounts yet. */
 	setup = $state(false);
 	school = $state('');
+	/** Where one can log in besides the passwords of this server. */
+	external = $state.raw<string[]>([]);
 	user = $state.raw<User | null>(null);
 	/** Whose tasks the user has looked at last. */
 	course: string | null = null;
@@ -40,8 +46,8 @@ class Account {
 	async refresh(): Promise<void> {
 		if (__ACCOUNTS__) {
 			try {
-				const { user, setup, school, course, settings } = await api<{ user: User | null; setup: boolean; school: string; course: string | null; settings: Settings | null }>('GET', 'me');
-				Object.assign(this, { server: true, user, setup, school, course });
+				const { user, setup, school, external, course, settings } = await api<{ user: User | null; setup: boolean; school: string; external: string[]; course: string | null; settings: Settings | null }>('GET', 'me');
+				Object.assign(this, { server: true, user, setup, school, external, course });
 				if (settings?.theme) theme.set(settings.theme);
 				if (settings && settings.scopes !== null) scopes.set(settings.scopes);
 				if (settings?.language) setLanguage(settings.language);

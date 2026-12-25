@@ -43,7 +43,18 @@ export function explain(error: unknown): string {
 		'has-tasks': m.error_has_tasks,
 		'last-teacher': m.error_last_teacher,
 		'has-solution': m.error_has_solution,
-		'is-task': m.error_is_task
+		'is-task': m.error_is_task,
+		'signin-off': m.error_signin_off,
+		'signin-expired': m.error_signin_expired,
+		'signin-denied': m.error_signin_denied,
+		'signin-failed': m.error_signin_failed,
+		'signin-role': m.error_signin_role,
+		'signin-disabled': m.error_signin_disabled,
+		'signin-other-account': m.error_signin_other_account,
+		'signin-other-person': m.error_signin_other_person,
+		'iserv-address': m.error_iserv_address,
+		'iserv-unreachable': m.error_iserv_unreachable,
+		'iserv-secret': m.error_iserv_secret
 	};
 	if (!texts[code]) console.error(error);
 	return (texts[code] ?? m.error_internal)();

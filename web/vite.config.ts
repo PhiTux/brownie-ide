@@ -23,7 +23,7 @@ export default defineConfig({
 	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH) },
 	// While developing, run the server with `go run . -data ../data` in server/.
 	// Open to the network, for trying it on other devices (iPads).
-	server: { host: true, proxy: { '/api': { target: 'http://localhost:8080', ws: true } } },
+	server: { host: true, proxy: { '/api': { target: 'http://localhost:8080', ws: true, xfwd: true } } },
 	plugins: [
 		// Other devices get Java's threads only over https. The certificate is
 		// self-signed, so each browser asks once. Not for builds, previews and tests.

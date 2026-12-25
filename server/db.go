@@ -330,6 +330,21 @@ CREATE TABLE opened (
 );
 CREATE INDEX opened_task ON opened(task_id);
 INSERT INTO opened (user_id, task_id, time) SELECT c.user_id, c.task_id, p.changed FROM copies c JOIN projects p ON p.id = c.project_id;
+`, `
+-- Logging in with an account from elsewhere, see signin.go. kind: iserv.
+CREATE TABLE sign_ins (
+	kind TEXT PRIMARY KEY,
+	active INTEGER NOT NULL,
+	config TEXT NOT NULL -- JSON
+);
+-- Whose account somebody from there has. A user can be known by several subjects.
+CREATE TABLE identities (
+	kind TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	PRIMARY KEY (kind, subject)
+);
+CREATE INDEX identities_user ON identities(user_id);
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

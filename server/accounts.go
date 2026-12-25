@@ -31,13 +31,20 @@ type User struct {
 	Temporary bool   `json:"temporary"`
 	Seen      int64  `json:"seen"`
 	Created   int64  `json:"created"`
+	// Whether the account has a password here, and where else one can log in for it, such as "iserv".
+	HasPassword bool     `json:"hasPassword"`
+	External    []string `json:"external"`
 }
 
-const userColumns = `u.id, u.login, u.name, u.role, u.admin, u.disabled, coalesce(p.temporary, 0), u.seen, u.created
+const userColumns = `u.id, u.login, u.name, u.role, u.admin, u.disabled, coalesce(p.temporary, 0), u.seen, u.created, p.user_id IS NOT NULL,
+	coalesce((SELECT group_concat(DISTINCT kind) FROM identities WHERE user_id = u.id), '')
 	FROM users u LEFT JOIN passwords p ON p.user_id = u.id`
 
 func scanUser(row interface{ Scan(...any) error }, u *User) error {
-	return row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.Admin, &u.Disabled, &u.Temporary, &u.Seen, &u.Created)
+	var external string
+	err := row.Scan(&u.ID, &u.Login, &u.Name, &u.Role, &u.Admin, &u.Disabled, &u.Temporary, &u.Seen, &u.Created, &u.HasPassword, &external)
+	u.External = strings.FieldsFunc(external, func(r rune) bool { return r == ',' })
+	return err
 }
 
 func (s *Server) user(id string) (*User, error) {
@@ -304,30 +311,37 @@ func (s *Server) prepareUser(n *newUser) (hash string, temporary bool, err error
 	return s.hashNew(n.Password), temporary, nil
 }
 
+// freeLogin adds a number to the login if it is taken.
+func freeLogin(q querier, base string) (string, error) {
+	for i := 1; ; i++ {
+		login := base
+		if i > 1 {
+			login = fmt.Sprint(base, i)
+		}
+		if taken, err := loginTaken(q, login, ""); err != nil || !taken {
+			return login, err
+		}
+	}
+}
+
+// addUser makes an account. Without a hash it has no password.
 func addUser(tx *sql.Tx, n *newUser, hash string, temporary bool) (*createdUser, error) {
 	if n.Login == "" {
-		base := suggestLogin(n.Name)
-		for i := 1; ; i++ {
-			n.Login = base
-			if i > 1 {
-				n.Login = fmt.Sprint(base, i)
-			}
-			taken, err := loginTaken(tx, n.Login, "")
-			if err != nil {
-				return nil, err
-			}
-			if !taken {
-				break
-			}
+		var err error
+		if n.Login, err = freeLogin(tx, suggestLogin(n.Name)); err != nil {
+			return nil, err
 		}
 	} else if taken, err := loginTaken(tx, n.Login, ""); err != nil {
 		return nil, err
 	} else if taken {
 		return nil, refuse(http.StatusConflict, "login-taken")
 	}
-	u := &createdUser{User: User{ID: newID(), Login: n.Login, Name: n.Name, Role: n.Role, Admin: n.Admin, Temporary: temporary, Created: now()}, Password: n.Password}
+	u := &createdUser{User: User{ID: newID(), Login: n.Login, Name: n.Name, Role: n.Role, Admin: n.Admin, Temporary: temporary, Created: now(), HasPassword: hash != "", External: []string{}}, Password: n.Password}
 	if _, err := tx.Exec(`INSERT INTO users (id, login, name, role, admin, created) VALUES (?, ?, ?, ?, ?, ?)`, u.ID, u.Login, u.Name, u.Role, u.Admin, u.Created); err != nil {
 		return nil, err
+	}
+	if hash == "" {
+		return u, nil
 	}
 	_, err := tx.Exec(`INSERT INTO passwords (user_id, hash, temporary) VALUES (?, ?, ?)`, u.ID, hash, temporary)
 	return u, err
@@ -379,10 +393,11 @@ func (s *Server) managed(c *call) (*User, error) {
 	return u, err
 }
 
-// keepAdmin fails if there would be nobody left to manage the accounts.
+// keepAdmin fails if there would be nobody left to manage the accounts. One
+// with a password, who gets in even if the login from elsewhere doesn't work.
 func keepAdmin(tx *sql.Tx) error {
 	var admins int
-	if err := tx.QueryRow(`SELECT count(*) FROM users WHERE admin = 1 AND disabled = 0`).Scan(&admins); err != nil {
+	if err := tx.QueryRow(`SELECT count(*) FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.admin = 1 AND u.disabled = 0`).Scan(&admins); err != nil {
 		return err
 	}
 	if admins == 0 {
@@ -396,6 +411,29 @@ type userSettings struct {
 	Theme    *string `json:"theme"`
 	Language *string `json:"language"`
 	Scopes   *bool   `json:"scopes"`
+}
+
+// checkLogin returns whose login and password these are.
+func (s *Server) checkLogin(login, password string) (id string, err error) {
+	login = strings.ToLower(norm.NFC.String(strings.TrimSpace(login)))
+	if !s.attempts.allowed(login) {
+		return "", refuse(http.StatusTooManyRequests, "slow-down")
+	}
+	var hash string
+	var disabled bool
+	err = s.db.QueryRow(`SELECT u.id, p.hash, u.disabled FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.school_id = 1 AND u.login = ?`, login).Scan(&id, &hash, &disabled)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	right := err == nil && s.hashMatches(hash, password)
+	if err != nil {
+		s.hash(password, make([]byte, 16)) // so that it takes as long as for an account that exists
+	}
+	s.attempts.record(login, right)
+	if !right || disabled {
+		return "", refuse(http.StatusForbidden, "login-wrong")
+	}
+	return id, nil
 }
 
 func (s *Server) accountRoutes() {
@@ -412,7 +450,11 @@ func (s *Server) accountRoutes() {
 				return nil, err
 			}
 		}
-		return fields{"user": c.user, "setup": s.setup != "", "school": school, "course": course, "settings": settings}, nil
+		external, err := strings1(s.db, `SELECT kind FROM sign_ins WHERE active`)
+		if err != nil {
+			return nil, err
+		}
+		return fields{"user": c.user, "setup": s.setup != "", "school": school, "external": external, "course": course, "settings": settings}, nil
 	})
 
 	// Changes what is told in the request.
@@ -490,23 +532,9 @@ func (s *Server) accountRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		login := strings.ToLower(norm.NFC.String(strings.TrimSpace(in.Login)))
-		if !s.attempts.allowed(login) {
-			return nil, refuse(http.StatusTooManyRequests, "slow-down")
-		}
-		var id, hash string
-		var disabled bool
-		err := s.db.QueryRow(`SELECT u.id, p.hash, u.disabled FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.school_id = 1 AND u.login = ?`, login).Scan(&id, &hash, &disabled)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return nil, err
-		}
-		right := err == nil && s.hashMatches(hash, in.Password)
+		id, err := s.checkLogin(in.Login, in.Password)
 		if err != nil {
-			s.hash(in.Password, make([]byte, 16)) // so that it takes as long as for an account that exists
-		}
-		s.attempts.record(login, right)
-		if !right || disabled {
-			return nil, refuse(http.StatusForbidden, "login-wrong")
+			return nil, err
 		}
 		if _, err := s.db.Exec(`DELETE FROM sessions WHERE seen < ?`, now()-longSessionTime.Milliseconds()); err != nil {
 			return nil, err

@@ -22,6 +22,7 @@ type Server struct {
 	hashing  chan struct{} // limits the memory that password hashes take
 	attempts attempts
 	guesses  guesses
+	signIns  signIns
 	setup    string // code for the first account, empty once there is one
 	rooms    *rooms
 	live     *live
@@ -48,6 +49,7 @@ func newServer(dir string) (*Server, error) {
 	s.live = newLive()
 	s.rooms = newRooms(s)
 	s.accountRoutes()
+	s.signInRoutes()
 	s.projectRoutes()
 	s.courseRoutes()
 	s.taskRoutes()

@@ -23,6 +23,8 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - With an account they are on the server: in folders, open on several devices at once, and
   with a history to compare and to go back to
 - Teachers create the pupils' accounts, one by one or from a list
+- Logging in with the school's IServ, in addition to the accounts with a password. Administrators
+  set it up in the app, under Accounts (Konten)
 - Courses with a code to join, and assignments made of a template, a solution and JUnit tests
   (JUnit 6 and 4). Students see which tests pass and the teacher's hints, never the tests.
   All tests run in the browser; teachers can run them again after the working time
@@ -44,7 +46,7 @@ Then open <http://localhost:8080/#/setup> and create the first account with that
 app works without an account too, projects then stay in the browser.
 
 For any other address than localhost, browsers require HTTPS, so put a reverse proxy in front.
-It has to pass on the `Host` header and WebSocket connections (`/api/`). Finished images
+It has to pass on the `Host` header, `X-Forwarded-Proto` and WebSocket connections (`/api/`). Finished images
 are at `ghcr.io/phitux/brownie-ide`, `latest` is the latest version. To build one yourself:
 `docker build -t brownie .`
 

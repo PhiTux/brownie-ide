@@ -55,7 +55,18 @@
 		],
 		more: account.user
 			? [
-					{ text: m.account_password(), run: () => (location.hash = '#/password') },
+					...(account.user.hasPassword ? [{ text: m.account_password(), run: () => (location.hash = '#/password') }] : []),
+					...(account.external.includes('iserv') && !account.user.external.includes('iserv')
+						? [
+								{
+									text: m.iserv_connect(),
+									run: async () => {
+										await leaving?.();
+										location.assign('api/signin/iserv?connect=1');
+									}
+								}
+							]
+						: []),
 					{
 						text: m.action_logout(),
 						run: async () => {

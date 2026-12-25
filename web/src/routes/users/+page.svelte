@@ -29,7 +29,7 @@
 	let role = $state('');
 	let course = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
-	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit'; user: User } | { kind: 'note' | 'password' | 'delete'; people: Listed[] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
+	let dialog = $state.raw<{ kind: 'new' } | { kind: 'edit'; user: User } | { kind: 'separate'; user: User } | { kind: 'note' | 'password' | 'delete'; people: Listed[] } | { kind: 'passwords'; people: Credentials[] } | null>(null);
 	const close = () => (dialog = null);
 	const me = $derived(account.user!);
 
@@ -126,6 +126,7 @@
 	const managing = (user: Listed): MenuContent['main'] => [
 		{ text: m.user_edit(), run: () => (dialog = { kind: 'edit', user }) },
 		{ text: m.user_new_password(), run: () => (dialog = { kind: 'password', people: [user] }) },
+		...(user.external.length ? [{ text: m.iserv_separate(), run: () => void (dialog = { kind: 'separate', user }) }] : []),
 		{ text: user.disabled ? m.user_enable() : m.user_disable(), run: () => void forEach([user], () => api('PATCH', `users/${user.id}`, { disabled: !user.disabled })) },
 		{ text: m.action_delete(), danger: true, run: () => askDelete([user]) }
 	];
@@ -147,6 +148,7 @@
 						selected = [];
 					}}>{selecting ? m.select_end() : m.select_begin()}</button
 				>
+				{#if me.admin}<a class="button" href="#/users/signin">{m.signin_title()}</a>{/if}
 				<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.user_new()}</button>
 			</div>
 		</div>
@@ -207,7 +209,7 @@
 								{user.name}
 								{#if user.note}<button type="button" class="note" title={user.note} aria-label={`${m.note_for({ name: user.name })}: ${user.note}`} onclick={() => (dialog = { kind: 'note', people: [user] })}>{user.note}</button>{/if}
 							</th>
-							<td>{user.login}</td>
+							<td>{user.login}{#if user.external.includes('iserv')} <span class="muted">(IServ)</span>{/if}</td>
 							<td>{roles[user.role]()}{user.admin && user.role !== 'admin' ? `, ${m.role_admin()}` : ''}{user.disabled ? ` (${m.user_disabled()})` : ''}</td>
 							<td>{#each coursesOf(user) as c, i (c.id)}{i ? ', ' : ''}<a href="#/courses/{c.id}" title={c.year}>{c.name}</a>{/each}</td>
 							<td class="muted">{dateOf(user.created)}</td>
@@ -236,6 +238,15 @@
 	/>
 {:else if dialog?.kind === 'edit'}
 	<UserDialog user={dialog.user} onsaved={refresh} onclose={close} />
+{:else if dialog?.kind === 'separate'}
+	{const { user } = $derived(dialog)}
+	<ConfirmDialog
+		title={m.iserv_separate()}
+		text={user.hasPassword ? m.iserv_separate_text({ name: user.name }) : m.iserv_separate_only({ name: user.name })}
+		action={m.iserv_separate_action()}
+		onconfirm={() => void api('DELETE', `users/${user.id}/identities`).then(refresh, (error) => (problem = explain(error)))}
+		onclose={close}
+	/>
 {:else if dialog?.kind === 'note'}
 	{const { people } = $derived(dialog)}
 	<NoteDialog {people} ondone={(noteOf) => void forEach(people, (person) => api('PUT', `users/${person.id}/note`, { text: noteOf(person) }))} onclose={close} />

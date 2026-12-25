@@ -1,13 +1,13 @@
 {
 	"url": "https://phitux.github.io/browser-jvm/playground/",
 	"files": {
-		"java.js": "8cd9ea4a9dfde35c2d86ced6e1a105ae213a256faa8142dd805d50ecf25828db",
-		"java.wasm": "2b79374d01da7c9ea19f3044a054475993d58f10532a06bc412ef3f9e206bddc",
+		"java.js": "1695f01347057ee727763143bccc4a2ddd79847b98528d7a0e2ecbd11eab5451",
+		"java.wasm": "a52f1a6e86ba79c5a653b6e4646175055572fc58e358a75517db6adb659245e9",
 		"jdk.bundle.gz": "c3bc9760fdb69fde92549e2a34c4fd8c9c5de2604ec752d99687af1b5c96d034",
 		"jvm-host.js": "6c5cbf4f8738ae229d8b0677ab91aaf516a8d2586388e51ae8123f0ccd48fd3b",
 		"session-worker.js": "fdaf267452829f0093b022148dfb6a3e34d84ecd008db8378798e422ae44ef3a",
 		"session.jar": "3dc1e6062d2ec537ae07f130e6976c0579baabc217f5d54ce297591a72c5fecc",
-		"session.js": "59e6a1a79a24e6149e507443793e65cd66b8aea55d7d98e129a1365bfb9918c3",
+		"session.js": "d237a8c3b012b8048a5912f532e5087e4c8f13b9095ddc6a15f620fca9205c0c",
 		"windows.js": "aa56234ca5fedc47bd650257f8c0fb947d70111a72816a4d1e22f8abf1ec7cc7"
 	}
 }

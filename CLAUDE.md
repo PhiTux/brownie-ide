@@ -18,6 +18,12 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   IServ über OpenID Connect.
 - Muss ohne Docker laufen: `npm run dev` zum Entwickeln, `npm run program` baut eine einzelne Datei.
 - Eine Installation gehört zu einer Schule.
+- Anmeldung von außen (IServ, später LDAP) gibt es immer nur zusätzlich zu Konten mit Passwort. Eingerichtet wird sie in der App
+  von Admins (`routes/users/signin`). Ein Admin mit Passwort muss immer bleiben (`keepAdmin`), falls IServ ausfällt.
+- IServ (`signin.go`): OpenID Connect nur mit Standardbibliothek. Beim ersten Anmelden entsteht ein Konto ohne Passwort, die Rolle
+  zählt nur dabei. Wiedererkannt wird man an der UUID oder an `sub` (`identities`), nie am Benutzernamen: Gibt es schon ein Konto
+  mit dem Namen, muss man dessen Passwort eingeben (`routes/connect`) oder ein neues beginnen.
+  Name und Benutzername werden bei jeder Anmeldung aus IServ übernommen, der Benutzername nur, wenn er hier frei ist.
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
@@ -72,7 +78,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
-  `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
+  `signin.go` Anmeldung mit IServ, `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
   `shares.go` Freigaben und Anfragen, `live.go` meldet offenen Browsern Änderungen,
   `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
   ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
@@ -131,4 +137,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur
   Lehrkräfte, außer in Softwareprojekten (Art einer Aufgabe, `tasks.team`): Dort laden sich auch
   Schüler desselben Kurses gegenseitig ein (vom Projektinhaber so entschieden).
-- [ ] IServ
+- [x] Anmeldung mit IServ. Tests gegen einen nachgebauten IServ bestanden (Go und Browser), vom Projektinhaber
+  mit einem echten ausprobiert („klappt super“).
+- [ ] LDAP: Anmeldung im normalen Formular, wenn `checkLogin` kein Passwort findet. Einstellungen in `sign_ins`,
+  Zuordnung in `identities` (Art `ldap`), wie bei IServ.
