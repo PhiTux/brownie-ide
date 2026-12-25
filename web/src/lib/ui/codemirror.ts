@@ -125,7 +125,8 @@ const setStep = StateEffect.define<Omit<Step, 'path'>>();
 const stepped = StateField.define<DecorationSet>({
 	create: () => Decoration.none,
 	update(decorations, transaction) {
-		decorations = decorations.map(transaction.changes);
+		// Gone together with the change: Firefox loses what is being inserted if the lines are drawn again right after.
+		if (transaction.docChanged) decorations = Decoration.none;
 		for (const effect of transaction.effects) {
 			if (!effect.is(setStep)) continue;
 			const { doc } = transaction.state;
@@ -259,7 +260,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		showStep(next) {
 			if (!step && !next) return;
 			step = next;
-			drawStep();
+			if (next || view.state.field(stepped).size) drawStep();
 		},
 		zoom(percent) {
 			const value = String(percent / 100);

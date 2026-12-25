@@ -162,3 +162,28 @@ public class Fenster {
 	await press(page, 'Übersetzen');
 	await expect(log(page)).toContainText('Übersetzt: 1 Klasse');
 });
+
+test('all of the code is replaced while a line is marked', async ({ page }) => {
+	const code = 'public class A {\n    public static void main(String[] args) {\n        int x = 1;\n        x++;\n    }\n}';
+	await open(page, { 'A.java': code });
+	const lines = page.locator('.cm-line');
+	const mark = async () => {
+		await press(page, 'Debugger starten');
+		await press(page, 'Schritt vor');
+		await expect(current(page)).toHaveText('        x++;');
+		await lines.first().click();
+		await page.keyboard.press('ControlOrMeta+a');
+	};
+	await mark();
+	await page.keyboard.press('ControlOrMeta+c');
+	await page.keyboard.press('ControlOrMeta+v');
+	await expect(lines).toHaveText(code.split('\n'));
+
+	await mark();
+	await page.keyboard.insertText('class B { }');
+	await expect(lines).toHaveText(['class B { }']);
+	await expect(current(page)).toHaveCount(0);
+	await expect(panel(page)).toContainText('Der Quelltext wurde seitdem geändert');
+	await page.keyboard.press('ControlOrMeta+z');
+	await expect(lines).toHaveText(code.split('\n'));
+});
