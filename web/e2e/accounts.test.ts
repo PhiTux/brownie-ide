@@ -355,6 +355,7 @@ test('several accounts at once: notes, passwords, deleting', async ({ browser, s
 	const row = (name: string) => page.getByRole('row', { name: `${name} ${unique}` });
 	await expect(page.getByRole('heading', { name: 'Konten' })).toBeVisible();
 	await search.fill(unique);
+	await expect(row('Cem')).toBeVisible(); // all of them are loaded
 	await expect(page.getByRole('checkbox')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Auswählen' }).click();
 	await expect(bar.getByRole('button', { name: 'Löschen' })).toBeDisabled();
@@ -506,7 +507,8 @@ test('new accounts come into courses right away', async ({ browser, school }) =>
 	await expect(dialog.getByRole('listitem')).toHaveCount(2);
 	await dialog.getByRole('textbox').first().fill(`Neu ${lena.login}`);
 	await page.getByRole('button', { name: '1 Konto anlegen' }).click();
-	await dialog.getByRole('button', { name: 'Schließen' }).last().click();
+	// The dialog before it can be closed the same way.
+	await page.getByRole('dialog', { name: 'Zugangsdaten' }).getByRole('button', { name: 'Schließen' }).last().click();
 	await expect(page.getByRole('row').filter({ hasText: `Neu ${lena.login}` })).toContainText(`${names[0]}, ${names[1]}`);
 	await page.context().close();
 });
