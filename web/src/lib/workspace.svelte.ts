@@ -89,6 +89,8 @@ export class Workspace {
 
 	/** The run that is looked at step by step. */
 	debug = $state.raw<Debugger | null>(null);
+	/** Whether each call the user makes is looked at in the debugger, not only a run started with it. Until the next compiling. */
+	debugCalls = $state(false);
 	/** Whether the code is no longer the one that ran. */
 	readonly debugOutdated = $derived(!!this.debug && this.stale.size > 0);
 	/** What the program had not printed yet at the step: from where on in each entry of the output. */
@@ -113,7 +115,11 @@ export class Workspace {
 	#hasJUnit = false;
 	#muted = false;
 	/** Whether the JVM records what runs. */
-	#recording = false;
+	#recording = $state(false);
+	/** Whether to look at calls from now on would cost the objects. */
+	readonly debugLosesObjects = $derived(!this.#recording && this.bench.length > 0);
+	/** Which run is to be shown in the debugger; the last one counts. */
+	#watched = 0;
 	/** How often Java was started again. That loses a recording. */
 	#restarts = 0;
 	#classes = new Map<string, Promise<ClassInfo>>();
@@ -339,6 +345,7 @@ export class Workspace {
 				await this.stop();
 				await this.#ended;
 			}
+			this.debugCalls = false;
 			await this.#record(session, false);
 			const texts = this.project.sources();
 			const test = !this.options.mayTest && [...this.sources].find(([, info]) => info.isTest)?.[0];
@@ -485,10 +492,10 @@ export class Workspace {
 
 	// ---- running ----
 
-	/** Everything runs as usual, unless it is to be looked at afterwards. */
+	/** Everything runs as usual, unless it is to be looked at afterwards. Objects are not given up only to stop recording. */
 	async #record(session: Session, on: boolean) {
 		this.debug = null;
-		if (on === this.#recording) return;
+		if (on === this.#recording || (!on && this.bench.length)) return;
 		await session.record(on);
 		this.#recording = on;
 		if (on && this.bench.length) this.#print('info', m.debug_objects_gone());
@@ -501,6 +508,7 @@ export class Workspace {
 	/** Shows a run in the debugger, as soon as nothing more is recorded of it. */
 	async #watch(session: Session, texts: Map<string, string>, begin: number, run: Promise<unknown>) {
 		const restarts = this.#restarts;
+		const number = ++this.#watched;
 		const ended = run.then(
 			() => 'ended',
 			(error: SessionError) => (error.code === 'exception' ? 'failed' : 'ended')
@@ -511,7 +519,7 @@ export class Workspace {
 			if (this.#closed) return;
 			if (this.#restarts !== restarts) return void this.#print('info', m.debug_lost());
 			// Something else has begun meanwhile.
-			if (!recording || !this.#recording) return;
+			if (!recording || !this.#recording || number !== this.#watched) return;
 			// What goes on after a limit may never end.
 			if (state === 'running' && recording.end === null) continue;
 			if (recording.steps === 0) return void this.#print('info', m.debug_nothing());
@@ -527,9 +535,22 @@ export class Workspace {
 		this.debug = null;
 	}
 
+	/** From now on, the debugger shows each call, or no longer. */
+	async setDebugCalls(on: boolean) {
+		if (!on) return void (this.debugCalls = false);
+		// Compiling later would switch it off again.
+		if (!this.ready || this.running || !(await this.#compiledOrNot())) return;
+		// Now and not at the first call, whose object would be gone by then.
+		await this.#guard(async () => {
+			this.debugCalls = true;
+			this.#print('info', m.debug_calls_hint());
+		}, true);
+	}
+
 	/** Runs main of the class, or of the only class that has one. debug: to go through it step by step afterwards. */
 	async run(path?: string, { debug = false } = {}) {
 		if (!this.ready || this.running || !(await this.#compiledOrNot())) return;
+		debug ||= this.debugCalls;
 		const candidates: { path: string; info: ClassInfo; main: Method }[] = [];
 		for (const p of path ? [path] : this.sources.keys()) {
 			const info = await this.describeSource(p);
@@ -553,23 +574,28 @@ export class Workspace {
 
 	/** args: as the user wrote them, for the output, which shows valid Java; values: for Java; name: for a new object. */
 	async call(call: Call, args: string[], values: unknown[], name = '') {
+		const debug = this.debugCalls;
+		const texts = this.#compiled;
 		const written = args.map((arg, i) => writeArgument(arg, call.member.parameters[i].type, values[i])).join(', ');
 		if (call.kind === 'new') {
 			const type = shortType(call.className);
 			name ||= this.freeName(type);
-			this.#print('call', `${type} ${name} = new ${type}(${written});`);
+			const begin = this.#print('call', `${type} ${name} = new ${type}(${written});`);
 			await this.#guard(async (session) => {
-				const object = await session.construct(call.className, values, { signature: call.member.signature });
-				this.addToBench(object as { type: string; id: number }, name);
-			});
+				const run = session.construct(call.className, values, { signature: call.member.signature });
+				if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+				this.addToBench((await run) as { type: string; id: number }, name);
+			}, debug);
 		} else {
 			const { target, member } = call;
 			const on = typeof target === 'string' ? shortType(target) : target.name;
-			this.#print('call', `${on}.${member.name}(${written});`);
+			const begin = this.#print('call', `${on}.${member.name}(${written});`);
 			await this.#guard(async (session) => {
-				const value = await session.invoke(typeof target === 'string' ? target : { id: target.id }, member.signature, values);
+				const run = session.invoke(typeof target === 'string' ? target : { id: target.id }, member.signature, values);
+				if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+				const value = await run;
 				if (value.type !== 'void') this.#printValue(value);
-			});
+			}, debug);
 		}
 	}
 
@@ -612,6 +638,8 @@ export class Workspace {
 		if (!this.ready || this.running || this.testing || !(await this.#compiledOrNot())) return;
 		const { assigned } = this.options;
 		this.testing = true;
+		// They are lost anyway, and without them nothing is recorded, which would take longer.
+		this.bench = [];
 		try {
 			await this.#guard(async (session) => {
 				await this.#useJUnit(session);

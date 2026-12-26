@@ -4,6 +4,10 @@ import { strToU8, zipSync } from 'fflate';
 const log = (page: Page) => page.getByRole('log');
 const panel = (page: Page) => page.getByRole('region', { name: 'Debugger' });
 const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const debug = async (page: Page, what = 'main-Methode debuggen') => {
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitem', { name: what }).click();
+};
 const current = (page: Page) => page.locator('.cm-step-now');
 
 async function open(page: Page, files: Record<string, string>) {
@@ -37,7 +41,7 @@ test('a run can be looked at line by line, back and forth', async ({ page }) => 
     }
 }`
 	});
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await expect(panel(page)).toContainText('Schritt 1 von 12');
 	await expect(current(page)).toHaveText('        int[] zahlen = {5, 2, 8};');
 	await expect(log(page).locator('.later').first()).toContainText('Größe 3');
@@ -95,7 +99,7 @@ public class Lauf {
 		await page.getByLabel('Eingabe').fill(text);
 		await page.keyboard.press('Enter');
 	};
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await input('0');
 	await expect(panel(page)).toContainText('Nach 10000 Schritten endet die Aufzeichnung');
 	await press(page, 'Stopp');
@@ -106,7 +110,7 @@ public class Lauf {
 	await expect(panel(page).getByRole('listitem').filter({ hasText: /int\s*n/ })).toContainText('0');
 
 	// It begins where it went wrong.
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await expect(panel(page)).toHaveCount(0);
 	await input('1');
 	await expect(current(page)).toContainText('10 / (n - 1)');
@@ -128,7 +132,7 @@ public class Lauf {
 	await expect(page.getByRole('button', { name: 'Ausführen', exact: true })).toBeEnabled();
 	await expect(page.getByRole('button', { name: /^lauf1 / })).toBeVisible();
 
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await expect(log(page)).toContainText('die Objekte sind weg');
 	await expect(page.getByRole('button', { name: /^lauf1 / })).toHaveCount(0);
 });
@@ -145,7 +149,7 @@ public class Fenster {
     }
 }`
 	});
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await expect(panel(page)).toContainText('Was nach einem Klick in einem Fenster passiert, wird nicht aufgezeichnet');
 	await expect(page.locator('.java-window canvas')).toBeVisible();
 	await press(page, 'Schritt vor');
@@ -157,7 +161,7 @@ public class Fenster {
 	await page.locator('.cm-content').click();
 	await page.keyboard.press('ControlOrMeta+a');
 	await page.keyboard.insertText('public class Fenster { public static void main(String[] args) { System.exit(3); } }');
-	await press(page, 'Debugger starten');
+	await debug(page);
 	await expect(log(page)).toContainText('Diesen Lauf kann der Debugger nicht zeigen');
 	await press(page, 'Übersetzen');
 	await expect(log(page)).toContainText('Übersetzt: 1 Klasse');
@@ -168,7 +172,7 @@ test('all of the code is replaced while a line is marked', async ({ page }) => {
 	await open(page, { 'A.java': code });
 	const lines = page.locator('.cm-line');
 	const mark = async () => {
-		await press(page, 'Debugger starten');
+		await debug(page);
 		await press(page, 'Schritt vor');
 		await expect(current(page)).toHaveText('        x++;');
 		await lines.first().click();
@@ -186,4 +190,97 @@ test('all of the code is replaced while a line is marked', async ({ page }) => {
 	await expect(panel(page)).toContainText('Der Quelltext wurde seitdem geändert');
 	await page.keyboard.press('ControlOrMeta+z');
 	await expect(lines).toHaveText(code.split('\n'));
+});
+
+test('objects and methods that are called by hand', async ({ page }) => {
+	await open(page, {
+		'Konto.java': `public class Konto {
+    private int stand;
+    public Konto(int stand) {
+        this.stand = stand;
+    }
+    public int einzahlen(int betrag) {
+        stand += betrag;
+        System.out.println("Neu: " + stand);
+        return stand;
+    }
+    public void teilen(int durch) {
+        stand = stand / durch;
+    }
+}`,
+		'Leer.java': 'public class Leer { }'
+	});
+	const create = async (type: string, constructor: string, value?: string) => {
+		await page.getByRole('button', { name: new RegExp(`^${type} übersetzt$`) }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: constructor }).click();
+		if (value) await page.getByRole('dialog').getByRole('textbox').last().fill(value);
+		await page.getByRole('dialog').getByRole('button', { name: 'Erzeugen' }).click();
+	};
+	const object = page.getByRole('button', { name: /^konto1 / });
+	const invoke = async (method: RegExp, value: string) => {
+		await object.click();
+		await page.getByRole('menuitem', { name: method }).click();
+		await page.getByRole('dialog').getByRole('textbox').last().fill(value);
+		await page.getByRole('dialog').getByRole('button', { name: 'Aufrufen' }).click();
+	};
+
+	// Without main there is only this choice. What is there already gets lost.
+	await create('Konto', 'new Konto(int stand)', '1');
+	await expect(object).toBeVisible();
+	await expect(panel(page)).toHaveCount(0);
+	await debug(page, 'Eigene Aufrufe debuggen (vorhandene Objekte gehen verloren)');
+	await expect(log(page)).toContainText('Der Debugger zeigt ab jetzt jeden Aufruf');
+	await expect(object).toHaveCount(0);
+
+	await create('Konto', 'new Konto(int stand)', '5');
+	await expect(panel(page)).toContainText('new Konto');
+	await expect(current(page)).toContainText('public Konto(int stand)');
+
+	// The object stays, and can be used right there.
+	await invoke(/einzahlen/, '7');
+	await expect(current(page)).toHaveText('        stand += betrag;');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'betrag' })).toContainText('7');
+	await expect(log(page).locator('.later').first()).toHaveText('Neu: 12\n');
+	await press(page, 'Zum Ende');
+	await expect(log(page).locator('.later')).toHaveCount(0);
+	await expect(log(page)).toContainText('12  (int)');
+
+	await invoke(/teilen/, '0');
+	await expect(log(page)).toContainText('ArithmeticException');
+	await expect(current(page)).toHaveText('        stand = stand / durch;');
+
+	// Compiling ends it.
+	await press(page, 'Übersetzen');
+	await expect(object).toHaveCount(0);
+	await expect(panel(page)).toHaveCount(0);
+	await create('Konto', 'new Konto(int stand)', '2');
+	await expect(object).toBeVisible();
+	await object.click();
+	await page.getByRole('menuitem', { name: 'Entfernen' }).click();
+	await expect(panel(page)).toHaveCount(0);
+
+	// Changed code is compiled first, so that it stays on. Also a class without code has a step.
+	await page.locator('.cm-content').click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type(' ');
+	await debug(page, 'Eigene Aufrufe debuggen');
+	await expect(log(page).getByText('Der Debugger zeigt ab jetzt jeden Aufruf')).toHaveCount(2);
+	await create('Leer', 'new Leer()');
+	await expect(page.getByRole('button', { name: /^leer1 / })).toBeVisible();
+	await expect(panel(page)).toContainText('new Leer');
+	await press(page, 'Klassendiagramm');
+	await create('Konto', 'new Konto(int stand)', '3');
+	await expect(panel(page)).toContainText('new Konto');
+
+	// Switched off, the objects are still there.
+	await debug(page, 'Eigene Aufrufe nicht mehr debuggen');
+	await invoke(/einzahlen/, '4');
+	await expect(log(page)).toContainText('7  (int)');
+	await expect(panel(page)).toHaveCount(0);
+	await expect(object).toBeVisible();
+	await debug(page, 'Eigene Aufrufe debuggen');
+	await expect(object).toBeVisible();
+	await invoke(/einzahlen/, '1');
+	await expect(panel(page)).toContainText('Konto.einzahlen');
+	await page.screenshot({ path: process.env.SHOT ?? test.info().outputPath('calls.png') });
 });

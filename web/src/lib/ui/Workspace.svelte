@@ -143,6 +143,18 @@
 		e.preventDefault();
 	}
 
+	/** What to look at: a run of main, or what the user calls by hand. */
+	function openDebugMenu(anchor: HTMLElement) {
+		const on = workspace.debugCalls;
+		menu = {
+			label: m.debug_title(),
+			anchor,
+			main: [
+				...(workspace.hasMain ? [{ text: m.debug_main(), run: () => void workspace.run(undefined, { debug: true }) }] : []),
+				{ text: on ? m.debug_calls_off() : workspace.debugLosesObjects ? m.debug_calls_on_objects() : m.debug_calls_on(), run: () => void workspace.setDebugCalls(!on) }
+			]
+		};
+	}
 	/** For what is no class; those have theirs in the diagram. */
 	function openFileMenu(path: string, anchor: HTMLElement) {
 		menu = {
@@ -314,10 +326,8 @@
 		</div>
 		<div class="card bar">
 			<button type="button" class="button primary" title={m.action_compile_title()} disabled={!workspace.ready || workspace.compiling} onclick={() => void workspace.compile()}>{m.action_compile()}</button>
-			{#if workspace.hasMain}
-				<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>
-				<button type="button" class="button plain bug" aria-label={m.debug_run()} title={m.debug_run_title()} disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run(undefined, { debug: true })}><Bug /></button>
-			{/if}
+			{#if workspace.hasMain}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.run()}>{m.action_run()}</button>{/if}
+			{#if workspace.sources.size}<button type="button" class={['button plain bug', { on: workspace.debugCalls }]} aria-label={m.debug_title()} title={workspace.debugCalls ? m.debug_calls_active() : m.debug_run_title()} aria-haspopup="menu" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={(e) => openDebugMenu(e.currentTarget)}><Bug /></button>{/if}
 			{#if workspace.hasTests && mayRunTests}<button type="button" class="button plain" disabled={!workspace.ready || workspace.compiling || workspace.running} onclick={() => void workspace.test()}>{m.action_test()}</button>{/if}
 			{#if stoppable}<button type="button" class="button plain stop" onclick={() => void workspace.stop()}>{m.action_stop()}</button>{/if}
 		</div>
@@ -396,7 +406,7 @@
 				/>
 				<ProjectFiles {workspace} open={mayChange ? openFileMenu : undefined} remove={mayChange ? (path) => (dialog = { kind: 'delete-file', path }) : undefined} />
 			{/if}
-			{#if part !== 'debugger'}<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />{/if}
+			{#if part !== 'debugger' || workspace.debugCalls || workspace.bench.length}<Bench {workspace} {call} openMenu={(content) => (menu = content)} {inspect} />{/if}
 		</div>
 		<Splitter name="left" label={m.split_left()} upright bind:share={leftShare} min={[280, 380]} />
 		<div class="right">
@@ -567,6 +577,10 @@
 	.bug {
 		width: 46px;
 		padding: 0;
+	}
+	.bug.on {
+		background: var(--accent);
+		color: var(--on-accent);
 	}
 	.stop {
 		color: var(--error);
