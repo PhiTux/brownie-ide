@@ -3,19 +3,22 @@
 	import { explain } from '../account/api';
 	import { prepareTests, publish, type Prepared, type TaskDetails } from '../account/teaching';
 	import Dialog from './Dialog.svelte';
+	import DueField from './DueField.svelte';
 
-	/** quick: publishes at once, if there are no tests to decide about. */
-	let { task, quick = false, onpublished, onclose }: { task: TaskDetails; quick?: boolean; onpublished: () => void; onclose: () => void } = $props();
+	/** quick: publishes at once, if there is nothing to decide about; due: asks until when, beginning with this. */
+	let { task, quick = false, due, onpublished, onclose }: { task: TaskDetails; quick?: boolean; due?: number | null; onpublished: (due?: number | null) => void; onclose: () => void } = $props();
 	let prepared = $state.raw<Prepared | null>(null);
 	let problem = $state('');
 	let busy = $state(false);
+	// svelte-ignore state_referenced_locally
+	let until = $state(due ?? null);
 	// svelte-ignore state_referenced_locally
 	let hidden = $state<string[]>(task.published?.hidden ?? []);
 	// svelte-ignore state_referenced_locally
 	prepareTests(task).then(
 		(result) => {
 			prepared = result;
-			if (quick && !result.tests.length && !result.errors.length && !result.left.length) void submit();
+			if (quick && due === undefined && !result.tests.length && !result.errors.length && !result.left.length) void submit();
 		},
 		(error) => (problem = explain(error))
 	);
@@ -28,7 +31,7 @@
 		problem = '';
 		try {
 			await publish(task.id, prepared, hidden.filter((name) => classes.includes(name)));
-			onpublished();
+			onpublished(due === undefined ? undefined : until);
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -66,6 +69,7 @@
 		{#if prepared.left.length}<p class="error-text">{m.publish_left({ files: prepared.left.join(', ') })}</p>{/if}
 		{#if task.published}<p class="muted">{m.publish_text()}</p>{/if}
 	{/if}
+	{#if due !== undefined}<DueField bind:due={until} />{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#snippet actions()}
 		<button class="button primary" disabled={!prepared || !!prepared.errors.length || busy}>{failed.length && task.solution ? m.publish_anyway() : m.publish_action()}</button>

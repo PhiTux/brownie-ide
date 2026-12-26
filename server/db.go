@@ -356,6 +356,47 @@ INSERT INTO shared_notes (user_id, text)
 	SELECT user_id, group_concat(text, char(10)) FROM (SELECT user_id, text FROM notes GROUP BY user_id, text ORDER BY user_id, min(rowid)) GROUP BY user_id;
 DROP TABLE notes;
 ALTER TABLE shared_notes RENAME TO notes;
+`, `
+-- How somebody wants to see projects and tasks. NULL: never chosen.
+ALTER TABLE users ADD COLUMN list_view TEXT CHECK (list_view IN ('cards', 'rows'));
+ALTER TABLE users ADD COLUMN list_sort TEXT CHECK (list_sort IN ('changed', 'created', 'name'));
+`, `
+-- Tasks have an order of their own, list_sort is only for projects.
+ALTER TABLE users ADD COLUMN task_sort TEXT CHECK (task_sort IN ('changed', 'created', 'name'));
+`, `
+-- Without an end of the working time, teachers may open the copies at any
+-- time. due is 0 then, as if it had been over from the beginning.
+DROP VIEW copy_due;
+CREATE VIEW copy_due AS
+	SELECT c.project_id, c.task_id, c.user_id, max(coalesce(tc.due, 0)) AS due
+	FROM copies c
+	JOIN task_courses tc ON tc.task_id = c.task_id AND tc.published
+	JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = c.user_id
+	GROUP BY c.project_id;
+`, `
+-- What a course has is always a copy of a private project, of the kind
+-- 'template'. origin_id is that private project, as long as there is one.
+ALTER TABLE tasks ADD COLUMN origin_id TEXT REFERENCES projects(id) ON DELETE SET NULL;
+CREATE INDEX tasks_origin ON tasks(origin_id);
+-- Until now it was the project itself. It stays with the course, with all that
+-- belongs to it, and its owner gets a private one that is the same.
+CREATE TABLE apart AS
+	SELECT t.id AS old, lower(hex(randomblob(13))) AS new, t.template_id AS old_template, lower(hex(randomblob(13))) AS new_template,
+		t.solution_id AS old_solution, CASE WHEN t.solution_id IS NOT NULL THEN lower(hex(randomblob(13))) END AS new_solution
+	FROM tasks t JOIN projects p ON p.id = t.template_id AND p.kind = 'private' WHERE EXISTS (SELECT 1 FROM task_courses WHERE task_id = t.id);
+CREATE TABLE apart_projects AS
+	SELECT old_template AS old, new_template AS new FROM apart UNION ALL SELECT old_solution, new_solution FROM apart WHERE old_solution IS NOT NULL;
+INSERT INTO projects (id, owner_id, kind, name, summary, created, changed, size, dirty)
+	SELECT a.new, p.owner_id, p.kind, p.name, p.summary, p.created, p.changed, p.size, unixepoch() * 1000 FROM apart_projects a JOIN projects p ON p.id = a.old;
+INSERT INTO updates (project_id, data) SELECT a.new, u.data FROM apart_projects a JOIN updates u ON u.project_id = a.old ORDER BY u.id;
+UPDATE placements SET project_id = a.new FROM apart_projects a WHERE a.old = placements.project_id;
+UPDATE shares SET project_id = a.new FROM apart_projects a WHERE a.old = shares.project_id;
+INSERT INTO tasks (id, owner_id, text, template_id, solution_id, created, team)
+	SELECT a.new, t.owner_id, t.text, a.new_template, a.new_solution, t.created, t.team FROM apart a JOIN tasks t ON t.id = a.old;
+UPDATE tasks SET origin_id = a.new_template FROM apart a WHERE a.old = tasks.id;
+UPDATE projects SET kind = 'template' WHERE id IN (SELECT old_template FROM apart);
+DROP TABLE apart_projects;
+DROP TABLE apart;
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

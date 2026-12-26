@@ -187,7 +187,7 @@ test('new project, new class, rename; all there after a reload', async ({ page }
 	await ready(page);
 	await expect(classBox(page, 'Lebewesen')).toBeVisible();
 	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
-	await expect(page.getByRole('listitem').filter({ hasText: 'Übung 1' })).toContainText('2 Klassen, heute');
+	await expect(page.getByRole('listitem').filter({ hasText: 'Übung 1' })).toContainText(/2 Klassen\s*Letzte Änderung: heute/);
 	await page.getByRole('button', { name: 'Mehr zu „Übung 1“' }).click();
 	await menu(page, 'Löschen');
 	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();

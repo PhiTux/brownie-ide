@@ -22,11 +22,12 @@
 	/** courses: the ids of those they learn or teach in. note: what teachers and administrators have written down about them. */
 	type Listed = User & { courses: string[]; note: string };
 	let users = $state.raw<Listed[]>([]);
+	let everyCourse = $state.raw<Course[]>([]);
 	/** Those of now, without the archived ones. */
-	let courses = $state.raw<Course[]>([]);
+	const courses = $derived(everyCourse.filter((c) => !c.archived));
 	let problem = $state('');
-	/** Who gets the tasks of a teacher that is to be deleted. */
-	let heir = $state('');
+	/** By course: the teacher who gets it when its only one is deleted, or 'delete'. */
+	let next = $state<Record<string, string>>({});
 	let search = $state('');
 	let role = $state('');
 	let course = $state('');
@@ -84,15 +85,16 @@
 		for (const id of remove) if (person.courses.includes(id)) await api('DELETE', `courses/${id}/${person.role === 'teacher' ? 'teachers' : 'members'}/${person.id}`);
 	}
 	function askDelete(people: Listed[]) {
-		heir = users.find((u) => u.role === 'teacher' && !people.includes(u))?.id ?? '';
+		next = {};
 		dialog = { kind: 'delete', people };
 	}
+	const teachersOf = (course: Course) => users.filter((u) => u.role === 'teacher' && u.courses.includes(course.id));
 	async function refresh() {
 		try {
 			const [people, all] = await Promise.all([api<typeof users>('GET', 'users'), api<Course[]>('GET', 'courses')]);
 			users = people;
 			selected = selected.filter((id) => people.some((u) => u.id === id));
-			courses = all.filter((c) => !c.archived);
+			everyCourse = all;
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -275,18 +277,26 @@
 {:else if dialog?.kind === 'delete'}
 	{const { people } = $derived(dialog)}
 	{const single = $derived(people.length === 1)}
+	{const taught = $derived(everyCourse.filter((c) => teachersOf(c).some((u) => people.includes(u))))}
+	{const alone = $derived(taught.filter((c) => teachersOf(c).every((u) => people.includes(u))))}
+	{const heirs = $derived([{ value: 'delete', text: m.user_course_delete() }, ...users.filter((u) => u.role === 'teacher' && !u.disabled && !people.includes(u)).map((u) => ({ value: u.id, text: u.name, hint: u.login }))])}
 	<ConfirmDialog
+		disabled={alone.some((c) => !next[c.id])}
 		title={single ? m.user_delete() : m.user_delete_many({ count: people.length })}
 		text={single ? m.user_delete_text({ name: people[0].name }) : m.user_delete_many_text()}
 		onconfirm={() => {
-			const to = heir;
-			void forEach(people, (person) => api('DELETE', `users/${person.id}${person.role === 'teacher' ? `?tasks=${to}` : ''}`));
+			const chosen = $state.snapshot(next);
+			void forEach(people, (person) => api('DELETE', `users/${person.id}`, { courses: chosen }));
 		}}
 		onclose={close}
 	>
 		{#if !single}<Names {people} />{/if}
-		{#if people.some((u) => u.role === 'teacher')}
-			<Combobox label={m.user_heir()} options={users.filter((u) => u.role === 'teacher' && !people.includes(u)).map((u) => ({ value: u.id, text: u.name, hint: u.login }))} bind:value={heir} />
+		{#if taught.length > alone.length}<p>{m.user_delete_shared()}</p>{/if}
+		{#if alone.length}
+			<p>{m.user_delete_alone()}</p>
+			{#each alone as course (course.id)}
+				<Combobox label={m.user_course_to({ name: course.year ? `${course.name} (${course.year})` : course.name })} options={heirs} bind:value={() => next[course.id] ?? '', (to) => (next[course.id] = to)} />
+			{/each}
 		{/if}
 	</ConfirmDialog>
 {:else if dialog?.kind === 'passwords'}

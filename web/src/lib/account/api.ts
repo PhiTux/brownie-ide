@@ -40,7 +40,7 @@ export function explain(error: unknown): string {
 		'last-admin': m.error_last_admin,
 		'too-large': m.error_too_large,
 		'request-over': m.error_request_over,
-		'has-tasks': m.error_has_tasks,
+		'only-teacher': m.error_only_teacher,
 		'last-teacher': m.error_last_teacher,
 		'note-changed': m.error_note_changed,
 		'has-solution': m.error_has_solution,

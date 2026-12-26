@@ -4,16 +4,17 @@
 	import { api, explain } from '../account/api';
 	import { listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import { sharing } from '../account/sharing.svelte';
-	import { byName, openCopy, titleOf, type Course, type CourseTask } from '../account/teaching';
+	import { openCopy, titleOf, type Course, type CourseTask } from '../account/teaching';
 	import { account } from '../account/user.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
-	import { momentOf } from './dates';
+	import { momentOf, shortMomentOf } from './dates';
 	import FolderDialog from './FolderDialog.svelte';
 	import FolderPath from './FolderPath.svelte';
-	import FolderTree, { isIn } from './FolderTree.svelte';
+	import FolderTree, { isIn, NO_FOLDER, stillThere } from './FolderTree.svelte';
 	import Header from './Header.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
+	import ListOptions, { inOrder } from './ListOptions.svelte';
 	import Markdown from './Markdown.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import { movable } from './move';
@@ -74,8 +75,8 @@
 			const answer = await api<{ folders: Folder[]; tasks: CourseTask[] }>('GET', `courses/${of}/tasks`);
 			if (of !== id) return;
 			folders = answer.folders;
-			tasks = answer.tasks.sort((a, b) => byName(a.title, b.title));
-			if (chosen && !folders.some((folder) => folder.id === chosen)) chosen = null;
+			tasks = answer.tasks;
+			chosen = stillThere(folders, tasks.map((t) => t.folder), chosen);
 		} catch (error) {
 			if (of === id) problem = explain(error);
 		}
@@ -86,14 +87,21 @@
 	const nameOf = (folder: string | null) => folders.find((f) => f.id === folder)?.name;
 	const running = $derived((tasks ?? []).filter((t) => t.published && t.due && t.due > now).sort((a, b) => a.due! - b.due!));
 	/** What was opened last, but only where all tasks are shown. */
-	const recent = $derived(chosen ? [] : (tasks ?? []).filter((t) => t.opened && !running.includes(t)).sort((a, b) => b.opened - a.opened).slice(0, 3));
-	const others = $derived((tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && !running.includes(t) && !recent.includes(t)));
+	const recent = $derived(chosen !== null ? [] : (tasks ?? []).filter((t) => t.opened && !running.includes(t)).sort((a, b) => b.opened - a.opened).slice(0, 3));
+	const others = $derived(
+		inOrder(
+			(tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && !running.includes(t) && !recent.includes(t)),
+			account.taskSort,
+			(t) => t.title
+		)
+	);
+	const row = $derived(account.view === 'rows');
 	/** Those that are running are always there, also when they are in another folder. */
 	const groups = $derived(
 		[
 			{ id: 'running', title: m.tasks_running(), list: running },
 			{ id: 'recent', title: m.tasks_recent(), list: recent },
-			{ id: 'others', title: chosen ? m.tasks_in_folder() : m.tasks_others(), list: others }
+			{ id: 'others', title: chosen === NO_FOLDER ? m.folder_top() : chosen ? m.tasks_in_folder() : m.tasks_others(), list: others }
 		]
 			.map((group) => ({ ...group, list: group.list.filter((t) => t.title.toLowerCase().includes(search.trim().toLowerCase())) }))
 			.filter((group) => group.list.length)
@@ -134,7 +142,7 @@
 		problem = '';
 		try {
 			const { folders, projects } = await listProjects();
-			dialog = { kind: 'pick', folders, projects: projects.filter((p) => p.task && !tasks?.some((t) => t.task === p.task)) };
+			dialog = { kind: 'pick', folders, projects: projects.filter((p) => p.task) };
 		} catch (error) {
 			problem = explain(error);
 		}
@@ -163,37 +171,44 @@
 					: entry.solution
 						? [{ text: m.solution_release(), run: () => (dialog = { kind: 'release', entry }) }]
 						: []),
-				{ text: m.task_edit_time(), run: () => (dialog = { kind: 'time', entry }) },
+				// A draft gets one when it is published.
+				...(entry.published ? [{ text: m.task_edit_time(), run: () => (dialog = { kind: 'time', entry }) }] : []),
 				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move', entry }) }] : []),
 				...(entry.published ? [{ text: m.publish_withdraw(), run: () => (dialog = { kind: 'withdraw', entry }) }] : []),
 				{ text: m.task_unassign(), danger: true, run: () => (dialog = { kind: 'remove', entry }) }
 			]
 		};
 	};
-	const dueText = (due: number | null) => (!due ? m.task_no_due() : due > now ? m.task_until({ time: momentOf(due) }) : m.task_over({ time: momentOf(due) }));
+	const dueText = (due: number | null) => {
+		if (!due) return m.task_no_due();
+		const time = (row ? shortMomentOf : momentOf)(due);
+		return due > now ? m.task_until({ time }) : m.task_over({ time });
+	};
 </script>
 
 <svelte:head><title>{m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
 
 {#snippet card(t: CourseTask)}
-	<li class={{ draft: !t.published }} {@attach teaching && movable(t.task)}>
-		<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
-		{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
-		{#if t.text}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}
-		<p class="muted">{dueText(t.due)}</p>
+	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
+		<div class="name">
+			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
+			{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
+		</div>
+		{#if t.text && !row}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}
+		{#if t.published || t.due || row}<p class="muted">{t.published || t.due ? dueText(t.due) : ''}</p>{/if}
 		{#if teaching}
 			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
 			<div class="buttons">
-				{#if t.published}<button type="button" class="button" title={m.task_own_title()} onclick={() => open(t.task)}>{t.begun ? m.task_own_continue() : m.task_own_begin()}</button>
-				{:else}<button type="button" class="button primary" onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
+				{#if t.published}<button type="button" class={['button', { small: row }]} title={m.task_own_title()} onclick={() => open(t.task)}>{t.begun ? m.task_own_continue() : m.task_own_begin()}</button>
+				{:else}<button type="button" class={['button primary', { small: row }]} onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
 				{#if t.solution}
 					<div class="solution">
-						<a class="button" href="#/s/{t.solution}">{m.task_solution()}</a>
-						{#if t.showSolution}<span class="released">✓ {m.solution_is_released()}</span>
+						<a class={['button', { small: row }]} href="#/s/{t.solution}">{m.task_solution()}</a>
+						{#if t.showSolution}<span class="released">✓ {row ? `${m.task_solution()}: ` : ''}{m.solution_is_released()}</span>
 						{:else}
 							<span class="muted">
-								{m.solution_is_locked()}
+								{row ? `${m.task_solution()}: ` : ''}{m.solution_is_locked()}
 								{#if t.published}<button type="button" class="link-button" onclick={() => (dialog = { kind: 'release', entry: t })}>{m.solution_release_now()}</button>{/if}
 							</span>
 						{/if}
@@ -201,16 +216,20 @@
 				{/if}
 			</div>
 		{:else}
-			{#if t.passed !== null && t.tests}
-				<progress max={t.tests} value={t.passed} aria-hidden="true"></progress>
-				<p>{m.tests_passed({ passed: t.passed, all: t.tests })}</p>
-			{:else if t.project ? t.tests : !t.shared.length}<p>{t.project ? m.tests_none_short() : m.task_not_started()}</p>{/if}
-			{#each t.shared as other (other.project)}
-				<button type="button" class={['button', !t.project && 'primary']} onclick={() => open(t.task, other.project)}>{m.task_join_in({ name: other.owner })}</button>
-			{/each}
-			<div class="buttons">
-				<button type="button" class={['button', (!t.due || t.due > now) && (t.project || !t.shared.length) && 'primary']} onclick={() => open(t.task)}>{t.project ? m.task_continue() : t.shared.length ? m.task_begin_own() : m.task_begin()}</button>
-				{#if t.showSolution}<a class="button" href="#/tasks/{t.task}/solution">{m.task_solution()}</a>{/if}
+			<div class="state">
+				{#if t.passed !== null && t.tests}
+					<progress max={t.tests} value={t.passed} aria-hidden="true"></progress>
+					<p>{m.tests_passed({ passed: t.passed, all: t.tests })}</p>
+				{:else if t.project ? t.tests : !t.shared.length}<p>{t.project ? m.tests_none_short() : m.task_not_started()}</p>{/if}
+			</div>
+			<div class="doing">
+				{#each t.shared as other (other.project)}
+					<button type="button" class={['button', !t.project && 'primary', { small: row }]} onclick={() => open(t.task, other.project)}>{m.task_join_in({ name: other.owner })}</button>
+				{/each}
+				<div class="buttons">
+					<button type="button" class={['button', (!t.due || t.due > now) && (t.project || !t.shared.length) && 'primary', { small: row }]} onclick={() => open(t.task)}>{t.project ? m.task_continue() : t.shared.length ? m.task_begin_own() : m.task_begin()}</button>
+					{#if t.showSolution}<a class={['button', { small: row }]} href="#/tasks/{t.task}/solution">{m.task_solution()}</a>{/if}
+				</div>
 			</div>
 		{/if}
 		{#if teaching || (t.project && !t.team)}<button type="button" class="more" aria-label={m.task_more({ name: t.title })} aria-haspopup="menu" onclick={(e) => openMenu(t, e.currentTarget)}><More /></button>{/if}
@@ -243,6 +262,7 @@
 				{#if course}
 					<div class="actions">
 						<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
+						<ListOptions order="taskSort" />
 						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>{/if}
 					</div>
 				{/if}
@@ -253,7 +273,7 @@
 			{:else if tasks}
 				{#each groups as group (group.id)}
 					{#if groups.length > 1 || group.id !== 'others'}<h2>{group.title}</h2>{/if}
-					<ul>{#each group.list as t (t.task)}{@render card(t)}{/each}</ul>
+					<ul class={account.view}>{#each group.list as t (t.task)}{@render card(t)}{/each}</ul>
 				{/each}
 				{#if empty}<p>{search ? m.home_nothing_found() : tasks.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
 			{/if}
@@ -265,12 +285,10 @@
 {#if dialog?.kind === 'join'}
 	<NameDialog title={joinText} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
 {:else if dialog?.kind === 'pick'}
-	<PickProjectDialog title={m.task_add()} text={m.task_add_text()} action={m.task_add_next()} projects={dialog.projects} folders={dialog.folders} ondone={(project) => (dialog = { kind: 'assign', task: project.task! })} onclose={() => dialog?.kind === 'pick' && close()} />
+	<PickProjectDialog title={m.task_add()} text={[m.task_add_text(), m.task_from_project(), m.task_assign_text()]} action={m.task_add_next()} projects={dialog.projects} folders={dialog.folders} browse ondone={(project) => (dialog = { kind: 'assign', task: project.task! })} onclose={() => dialog?.kind === 'pick' && close()} />
 {:else if dialog?.kind === 'assign'}
-	<TaskFlow mode="assign" task={dialog.task} course={id} folder={chosen} ondone={refresh} onclose={close} />
-{:else if dialog?.kind === 'time'}
-	<TaskFlow mode="assign" task={dialog.entry.task} course={id} ondone={refresh} onclose={close} />
-{:else if dialog?.kind === 'release' || dialog?.kind === 'publish'}
+	<TaskFlow mode="assign" task={dialog.task} course={id} folder={chosen || null} ondone={refresh} onclose={close} />
+{:else if dialog?.kind === 'time' || dialog?.kind === 'release' || dialog?.kind === 'publish'}
 	<TaskFlow mode={dialog.kind} task={dialog.entry.task} course={id} ondone={refresh} onclose={close} />
 {:else if dialog?.kind === 'move'}
 	{const { entry } = $derived(dialog)}
@@ -285,7 +303,7 @@
 	</ConfirmDialog>
 {:else if dialog?.kind === 'remove'}
 	{const { entry } = $derived(dialog)}
-	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
+	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title, withdraw: m.publish_withdraw() })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
 {/if}
 
 <style>
@@ -336,6 +354,10 @@
 		margin: 0;
 		padding: 0;
 	}
+	ul.rows {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
+	}
 	li {
 		position: relative;
 		display: flex;
@@ -378,7 +400,13 @@
 		outline: 3px solid var(--accent);
 		outline-offset: -3px;
 	}
-	li > .button {
+	/* Only a row has them as columns. */
+	.name,
+	.state,
+	.doing {
+		display: contents;
+	}
+	.doing > .button {
 		align-self: flex-start;
 		margin-top: 8px;
 	}
@@ -458,7 +486,58 @@
 	progress::-moz-progress-bar {
 		background: var(--ok);
 	}
+	.row {
+		display: grid;
+		min-height: 60px;
+		grid-template-columns: minmax(0, 7fr) minmax(0, 6fr) minmax(0, 5fr) minmax(0, 8fr);
+		align-items: center;
+		gap: 4px 20px;
+		padding: 8px 60px 8px 20px;
+	}
+	.row,
+	.row h3 a::after {
+		border-radius: 14px;
+	}
+	.row h3 {
+		padding: 0;
+		font-size: 17px;
+	}
+	.row .name,
+	.row .state {
+		display: block;
+	}
+	.row .doing {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 12px;
+	}
+	/* The buttons next to each other, and below them whether the solution is released. */
+	.row .solution {
+		display: contents;
+	}
+	.row .solution > span {
+		flex-basis: 100%;
+		font-size: 15px;
+	}
+	.row .solution .link-button {
+		display: inline;
+	}
+	.row p {
+		font-size: 15px;
+	}
+	.row :is(.buttons, .doing > .button, progress) {
+		margin-top: 0;
+		align-self: center;
+	}
+	@media (max-width: 1100px) {
+		.row {
+			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		}
+	}
 	@media (max-width: 600px) {
+		.row {
+			grid-template-columns: minmax(0, 1fr);
+		}
 		main {
 			padding: 18px 18px 40px;
 		}

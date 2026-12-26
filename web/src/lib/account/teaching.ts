@@ -52,6 +52,9 @@ export interface CourseTask {
 	showSolution: boolean;
 	/** When the user has last opened it, 0: never. */
 	opened: number;
+	/** Of the project of the teacher or the copy of the student, else when it was published. */
+	changed: number;
+	created: number;
 	/** For students. */
 	tests: number;
 	passed: number | null;

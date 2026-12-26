@@ -10,12 +10,13 @@ export interface ServerEntry {
 	kind: 'private' | 'copy';
 	name: string;
 	changed: number;
+	created: number;
 	folder: string | null;
 	summary: Partial<Summary>;
 	/** For teachers, whose projects can all become tasks. */
 	task: string | null;
 	solution: string | null;
-	/** The names of those that have it as a task. */
+	/** The names of those that have got a copy as a task. */
 	courses: string[];
 }
 

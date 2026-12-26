@@ -1,23 +1,27 @@
 <script lang="ts">
 	import { m } from '../paraglide/messages';
 	import type { Summary } from '../project/store';
-	import { dayOf } from './dates';
+	import { dayOf, momentOf } from './dates';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
 	import { movable } from './move';
 	import ProjectPicture from './ProjectPicture.svelte';
 
-	let { id, href, name, changed, summary, folder, courses = [], solution = null, onmenu }: { id?: string; href: string; name: string; changed: number; summary: Partial<Summary>; folder?: string; courses?: string[]; solution?: string | null; onmenu: (anchor: HTMLElement) => void } = $props();
+	let { id, href, name, changed, created, summary, folder, courses = [], solution = null, row = false, onmenu }: { id?: string; href: string; name: string; changed: number; /** Shown instead of when it was changed. */ created?: number; summary: Partial<Summary>; folder?: string; courses?: string[]; solution?: string | null; /** In one line, without the picture. */ row?: boolean; onmenu: (anchor: HTMLElement) => void } = $props();
 </script>
 
-<li {@attach !!id && movable(id)}>
-	<ProjectPicture places={summary.places ?? []} lines={summary.lines ?? []} />
-	<div>
+<li class={{ row }} {@attach !!id && movable(id)}>
+	{#if !row}<ProjectPicture places={summary.places ?? []} lines={summary.lines ?? []} />{/if}
+	<div class="about">
 		<h3><a {href}>{name}</a></h3>
-		<p>{m.home_classes({ count: summary.classes ?? 0 })}, {dayOf(changed)}</p>
-		{#if courses.length}<p class="task">{m.card_task({ courses: courses.join(', ') })}</p>{/if}
-		{#if solution}<a class="button small" href="#/s/{solution}">{m.task_solution()}</a>{/if}
-		{#if folder}<p class="folder"><FolderIcon />{folder}</p>{/if}
+		<p>{m.home_classes({ count: summary.classes ?? 0 })}</p>
+		<!-- A link as well, since it is above the one of the whole card to have a title. -->
+		<p><a class="date" {href} tabindex="-1" title={m.card_moment({ time: momentOf(created ?? changed) })}>{created ? m.card_created({ day: dayOf(created) }) : m.card_changed({ day: dayOf(changed) })}</a></p>
+		<div class="labels">
+			{#if courses.length}<p class="task">{m.card_task({ courses: courses.join(', ') })}</p>{/if}
+			{#if solution}<a class="button small" href="#/s/{solution}">{m.task_solution()}</a>{/if}
+			{#if folder}<p class="folder"><FolderIcon />{folder}</p>{/if}
+		</div>
 	</div>
 	<button type="button" aria-label={m.project_more({ name })} aria-haspopup="menu" onclick={(e) => onmenu(e.currentTarget)}><More /></button>
 </li>
@@ -33,7 +37,7 @@
 	li:hover {
 		box-shadow: var(--shadow);
 	}
-	div {
+	.about {
 		padding: 16px 56px 18px 20px;
 	}
 	p {
@@ -73,6 +77,13 @@
 		outline: 3px solid var(--accent);
 		outline-offset: -3px;
 	}
+	.date {
+		position: relative;
+		z-index: 1;
+		color: inherit;
+		font-weight: inherit;
+		text-decoration: none;
+	}
 	/* Above the link of the whole card. */
 	.button {
 		position: relative;
@@ -95,5 +106,38 @@
 	}
 	button:hover {
 		background: var(--hover);
+	}
+	.row,
+	.row h3 a::after {
+		border-radius: 14px;
+	}
+	.row .about {
+		display: grid;
+		min-height: 56px;
+		grid-template-columns: minmax(0, 9fr) minmax(0, 3fr) minmax(0, 8fr) minmax(0, 11fr);
+		align-items: center;
+		gap: 2px 20px;
+		padding-block: 8px;
+	}
+	.row h3 {
+		font-size: 17px;
+	}
+	.row .labels {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 16px;
+	}
+	.row :is(.folder, .button) {
+		margin-top: 0;
+	}
+	.row button {
+		top: 6px;
+		bottom: auto;
+	}
+	@media (max-width: 800px) {
+		.row .about {
+			grid-template-columns: minmax(0, 1fr);
+		}
 	}
 </style>

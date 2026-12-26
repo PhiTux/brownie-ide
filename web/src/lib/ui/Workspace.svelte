@@ -53,7 +53,7 @@
 		// Without a connection, the server makes a version later.
 		oncompiled: () => void saveVersion('compiled').catch(console.warn)
 	});
-	const canRename = $derived(connection ? connection.info.kind === 'private' && connection.info.mine : !solution);
+	const canRename = $derived(connection ? (connection.info.kind === 'private' && connection.info.mine) || (connection.info.kind === 'template' && account.isTeacher) : !solution);
 	const mayChange = $derived(connection ? connection.info.mayWrite : !solution);
 	const mine = $derived(!connection || connection.info.mine);
 	/** In a software project, all who work on it test it. */
@@ -68,7 +68,7 @@
 		const { kind, task, mine } = connection.info;
 		// From their own copy, teachers go back to the course, as students do.
 		if (account.isTeacher && kind === 'copy' && mine) return '#/tasks';
-		if (account.isTeacher) return task && (kind === 'copy' || !mine) ? `#/tasks/${task}` : '#/';
+		if (account.isTeacher) return task && (kind === 'copy' || kind === 'template' || !mine) ? `#/tasks/${task}` : '#/';
 		return kind === 'copy' ? '#/' : '#/projects';
 	});
 	/** Students have nothing to read there without a text, unless the teacher has changed a file that they have, too. */
@@ -244,8 +244,8 @@
 
 	async function newSolution() {
 		try {
-			// Only the owner has other projects to make it of.
-			const candidates = mine ? (await listProjects()).projects.filter((p) => p.task && p.id !== connection!.id && !p.solution && !p.courses.length) : [];
+			// Of a private project, it becomes the solution itself; a course gets a copy.
+			const candidates = mine || connection!.info.kind === 'template' ? (await listProjects()).projects.filter((p) => p.task && p.id !== connection!.id && !p.solution) : [];
 			dialog = { kind: 'solution', candidates };
 		} catch (error) {
 			workspace.note('error', explain(error));
@@ -347,7 +347,7 @@
 			{#if !account.user}
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
-			{#if connection?.info.mine && !isSolution}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
+			{#if connection?.info.mine && !isSolution && connection.info.kind !== 'template'}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
 			{#if !account.user && account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
 			<SettingsButton main={account.user ? [{ text: m.action_zip(), run: () => void save() }] : []} {leaving} />

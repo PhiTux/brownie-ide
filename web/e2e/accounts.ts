@@ -58,10 +58,11 @@ export class School {
 		return { project, task };
 	}
 
-	/** Gives a task to a course and shows it there. */
-	async assign(task: string, course: string, due: number | null) {
-		await this.api('POST', `tasks/${task}/courses`, { course, due });
+	/** Gives a copy to a course and shows it there. Returns that. */
+	async assign(from: string, course: string, due: number | null): Promise<{ project: string; task: string }> {
+		const { task } = await this.api<{ task: string }>('POST', `tasks/${from}/courses`, { course, due });
 		await this.api('PUT', `tasks/${task}/courses/${course}`, { published: true });
+		return { task, project: (await this.api<{ project: string }>('GET', `tasks/${task}`)).project };
 	}
 
 	/** Makes an account. The name is unique, so that tests don't meet. */

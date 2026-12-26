@@ -71,7 +71,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 
 	// Its text, and a solution that begins as a copy of it.
 	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
-	await expect(teacher.getByText('Nur du siehst dieses Projekt')).toBeVisible();
+	await expect(teacher.getByText('Dieses Projekt ist privat')).toBeVisible();
 	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByLabel('Aufgabenstellung').fill('Schreibe die Klasse Konto.')]);
 	await teacher.getByRole('button', { name: 'Lösung anlegen' }).click();
 	await teacher.getByRole('dialog').getByRole('button', { name: 'Lösung anlegen' }).click();
@@ -92,22 +92,36 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
 	await expect(teacher.getByRole('listitem').getByRole('link', { name: 'Lösung', exact: true })).toHaveCount(1);
 	await expect(teacher.getByRole('listitem')).toHaveCount(1);
+	await teacher.getByRole('button', { name: 'Neuer Ordner' }).click();
+	await teacher.getByLabel('Name des Ordners').fill('Klasse 10');
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await teacher.getByRole('listitem').dragTo(teacher.getByRole('button', { name: 'Klasse 10 0' }));
+	await expect(teacher.getByRole('button', { name: 'Klasse 10 1' })).toBeVisible();
 	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
 	await teacher.getByRole('button', { name: 'Neuer Ordner' }).click();
 	await teacher.getByLabel('Name des Ordners').fill('Erste Klassen');
 	await teacher.getByRole('button', { name: 'Anlegen' }).click();
 	await teacher.getByRole('button', { name: 'Erste Klassen 0' }).click();
 	await teacher.getByRole('button', { name: 'Projekt als Aufgabe hinzufügen' }).click();
+	await expect(teacher.getByText('Wähle eines deiner privaten Projekte.')).toBeVisible();
+	// By its place, as well as by its name.
+	const tree = teacher.getByRole('group', { name: 'Oder in deinen Ordnern auswählen' });
+	await expect(tree.getByRole('button', { name: 'Konto', exact: true })).toHaveCount(0);
+	await tree.getByRole('button', { name: 'Klasse 10' }).click();
+	await tree.getByRole('button', { name: 'Konto', exact: true }).click();
+	await expect(teacher.getByRole('combobox', { name: 'Projekt' })).toHaveValue('Konto');
 	await choose(teacher, 'Projekt', 'Konto');
-	await teacher.getByRole('button', { name: 'Weiter' }).click();
-	await expect(teacher.getByRole('combobox', { name: 'Ordner' })).toHaveValue('Erste Klassen');
-	await teacher.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
+	await expect(tree.getByRole('button', { name: 'Konto', exact: true })).toHaveAttribute('aria-pressed', 'true');
+	await teacher.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+	await expect(teacher.getByRole('button', { name: 'Erste Klassen 1' })).toBeVisible();
+	await expect(teacher.getByRole('dialog')).toHaveCount(0);
 	await expect(teacher.getByText('Entwurf: für den Kurs noch nicht sichtbar.')).toBeVisible();
 	const early = await school.open(browser, mira.login);
 	await expect(early.getByText('Alle Aufgaben')).toBeVisible();
 	await expect(early.getByRole('button', { name: 'Aufgabe beginnen' })).toHaveCount(0);
 	await teacher.getByRole('button', { name: 'Veröffentlichen' }).click();
 	await expect(teacher.getByText('Alle 3 Tests bestehen')).toBeVisible({ timeout: 40_000 });
+	await expect(teacher.getByLabel('Bearbeitungszeit bis')).toHaveValue(/T23:59$/); // in a week
 	await teacher.getByRole('group', { name: 'GeheimTest' }).getByRole('checkbox').check();
 	await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
 	await expect(teacher.getByText('0 von 2 haben begonnen.')).toBeVisible();
@@ -174,7 +188,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.goto('/#/tasks');
 	await expect(teacher.getByText('Noch nicht freigeschaltet')).toBeVisible();
 	await teacher.getByRole('button', { name: 'Ab sofort freischalten' }).click();
-	await expect(teacher.getByText('✓ Freigeschaltet')).toBeVisible();
+	await expect(teacher.getByText('✓ Lösung: Freigeschaltet')).toBeVisible();
 	await student.reload();
 	await student.getByRole('button', { name: 'Lösung', exact: true }).click();
 	await expect(student.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
@@ -218,15 +232,15 @@ test('a changed template, with a file the student has edited', async ({ browser,
 	const mira = await school.person('Mira');
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
-	const { project, task } = await school.project('Tiere');
-	await school.assign(task, course, null);
+	const { project, task } = await school.assign((await school.project('Tiere')).task, course, null);
 
 	const teacher = await school.open(browser, 'lea');
 	const publish = async (again = false) => {
 		await teacher.goto(`/#/tasks/${task}`);
 		await teacher.getByRole('button', { name: /eröffentlichen$/ }).click();
-		// The first time, without tests, there is nothing to decide.
-		if (again) await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+		// The first time, it is about the working time as well.
+		await expect(teacher.getByLabel('Bearbeitungszeit bis')).toHaveCount(again ? 0 : 1);
+		await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
 		await expect(teacher.getByText(/^Veröffentlicht/)).toContainText('sieht den aktuellen Stand');
 		await expect(teacher.getByRole('button', { name: 'Änderungen veröffentlichen' })).toHaveCount(0);
 	};
@@ -307,7 +321,7 @@ test('an account with a course code; imported tests are left out', async ({ brow
 	await context.close();
 });
 
-test('a teacher leaves, the tasks go to somebody else', async ({ browser, school }) => {
+test('a teacher leaves, the course goes to somebody else', async ({ browser, school }) => {
 	const [lena, tom] = [await school.person('Lena', 'teacher'), await school.person('Tom', 'teacher')];
 	const theirs = await school.open(browser, lena.login);
 	const ask = async (method: string, path: string, data: object = {}) => {
@@ -319,16 +333,29 @@ test('a teacher leaves, the tasks go to somebody else', async ({ browser, school
 	const { task } = await ask('GET', `projects/${project}`);
 	const { id: course } = await ask('POST', 'courses', { name: 'Verwaist', year: '' });
 	await ask('POST', `tasks/${task}/courses`, { course });
+	const { id: empty } = await ask('POST', 'courses', { name: 'Leer', year: '' });
+	const { id: shared } = await ask('POST', 'courses', { name: 'Zu zweit', year: '' });
+	await ask('PUT', `courses/${shared}/teachers/${tom.id}`, { substitute: false });
 	const admin = await school.open(browser, 'lea');
 	await admin.goto('/#/users');
 	await admin.getByLabel('Suchen').fill(lena.name);
 	await admin.getByRole('button', { name: `Mehr zu „${lena.name}“` }).click();
 	await admin.getByRole('menuitem', { name: /öschen/ }).click();
-	await choose(admin, 'Aufgaben gehen an', tom.name);
-	await admin.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+	// Only the course without another teacher is asked about.
+	const remove = admin.getByRole('dialog').getByRole('button', { name: 'Löschen' });
+	await expect(admin.getByRole('dialog').getByRole('combobox')).toHaveCount(2);
+	await expect(admin.getByRole('dialog').getByText('Kurse, in denen es noch eine andere Lehrkraft gibt')).toBeVisible();
+	await choose(admin, 'Der Kurs „Verwaist“ geht an', tom.name);
+	await expect(remove).toBeDisabled();
+	await choose(admin, 'Der Kurs „Leer“ geht an', 'Niemanden');
+	await remove.click();
 	await expect(admin.getByRole('row', { name: lena.name })).toHaveCount(0);
 	const next = await school.open(browser, tom.login);
+	await next.getByRole('link', { name: 'Aufgaben' }).click();
 	await expect(next.getByRole('link', { name: `Von ${lena.name}` })).toBeVisible();
+	const left = await school.api<{ id: string }[]>('GET', 'courses');
+	expect(left.map((c) => c.id)).toEqual(expect.arrayContaining([course, shared]));
+	expect(left.map((c) => c.id)).not.toContain(empty);
 	for (const page of [theirs, admin, next]) await page.context().close();
 });
 
@@ -349,7 +376,7 @@ test('a project becomes the solution of another one, and the last course is reme
 	const field = page.getByRole('combobox', { name: 'Projekt' });
 	await expect(field).toBeFocused();
 	await page.keyboard.type('gibt es nicht');
-	await expect(page.getByRole('option')).toHaveCount(0);
+	await expect(page.getByRole('listbox').getByRole('option')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(page.getByRole('listbox')).toHaveCount(0);
 	await expect(field).toBeVisible();
@@ -375,13 +402,25 @@ test('a project becomes the solution of another one, and the last course is reme
 	await more('Vorlage A').click();
 	await page.getByRole('menuitem', { name: 'Zur Aufgabe für einen Kurs machen' }).click();
 	await choose(page, 'Kurs', 'Kurs B');
+	await expect(page.getByLabel('Bearbeitungszeit bis')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
-	await expect(page.getByText('Aufgabe in Kurs B')).toBeVisible();
+	await expect(page.getByText('Als Aufgabe in Kurs B')).toBeVisible();
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+	// The course has a copy: another name for the private project is not one for it.
+	await more('Vorlage A').click();
+	await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
+	await page.getByRole('dialog').getByRole('textbox').fill('Mein Original');
+	await page.getByRole('dialog').getByRole('button', { name: 'Umbenennen' }).click();
+	await expect(page.getByRole('link', { name: 'Mein Original' })).toBeVisible();
 	await page.getByRole('link', { name: 'Aufgaben' }).click();
 	const course = page.getByRole('combobox', { name: 'Kurs' });
 	await course.selectOption('Kurs B');
 	await page.getByRole('button', { name: 'Veröffentlichen' }).click();
+	await page.getByRole('dialog').getByRole('combobox', { name: 'Bearbeitungszeit' }).selectOption('Ohne Ende');
+	await expect(page.getByLabel('Bearbeitungszeit bis')).toHaveCount(0);
+	await expect(page.getByText('werden aber nicht gefragt')).toBeVisible();
+	await page.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+	await expect(page.getByText('Ohne Ende der Bearbeitungszeit')).toBeVisible();
 	await expect(page.getByText('0 von 0 haben begonnen.')).toBeVisible();
 	// Into a folder by dragging, and out again.
 	await page.getByRole('button', { name: 'Neuer Ordner' }).click();
@@ -394,6 +433,14 @@ test('a project becomes the solution of another one, and the last course is reme
 	await expect(page.getByRole('button', { name: 'Thema 0' })).toBeVisible();
 	await page.reload();
 	await expect(course.locator('option:checked')).toHaveText('Kurs B');
+	// Away from the course again. It is gone, and the private project is still there.
+	await page.getByRole('link', { name: 'Vorlage A' }).click();
+	await page.getByRole('button', { name: 'Zuweisung aufheben' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Zuweisung aufheben' }).click();
+	await expect(page.getByText('In diesem Kurs gibt es noch keine Aufgabe.')).toBeVisible();
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByRole('link', { name: 'Mein Original' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Vorlage A' })).toHaveCount(0);
 	await page.context().close();
 });
 
@@ -402,8 +449,7 @@ test('the text of a task cannot run anything', async ({ browser, school }) => {
 	const mira = await school.person('Mira');
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `X ${lena.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
-	const { task } = await school.project('Böse');
-	await school.assign(task, course, null);
+	const { task } = await school.assign((await school.project('Böse')).task, course, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 	const run = 'window.hacked=1';
 	const text = [
@@ -422,6 +468,7 @@ test('the text of a task cannot run anything', async ({ browser, school }) => {
 	await school.api('PATCH', `tasks/${task}`, { text });
 	const page = await school.open(browser, mira.login);
 	const shown = page.locator('.markdown');
+	await page.getByRole('button', { name: 'Karten' }).click();
 	await expect(shown).toContainText('Ende');
 	const found = await shown.evaluate((root) => {
 		const all = [...root.querySelectorAll('*')];
@@ -444,8 +491,7 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 		await school.api('PUT', `courses/${id}/teachers/${lena.id}`, { substitute: false });
 		await school.api('POST', `courses/${id}/members`, { users: [mira.id] });
 	}
-	const { task } = await school.project('Bank');
-	await school.assign(task, courses[0].id, null);
+	const { task } = await school.assign((await school.project('Bank')).task, courses[0].id, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 
 	const page = await school.open(browser, lena.login);
@@ -486,6 +532,7 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 
 	// The card shows it, but not all at once.
 	await page.getByRole('link', { name: `Aufgaben A ${lena.login}` }).click();
+	await page.getByRole('button', { name: 'Karten' }).click();
 	await expect(card.locator('strong')).toHaveText('zwei');
 	await expect(card.getByText('<b>Konto</b>')).toBeVisible();
 	const text = card.locator('.markdown');
@@ -499,7 +546,7 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await card.getByRole('link', { name: 'Bank' }).click();
 	await expect(page.getByRole('link', { name: `Aufgaben A ${lena.login}` })).toBeVisible();
 	await page.getByRole('button', { name: 'Weiterem Kurs geben' }).click();
-	await expect(page.getByText('Der andere Kurs bekommt eine eigene Kopie')).toBeVisible();
+	await expect(page.getByText('mit dem aktuellen Stand der Vorlage')).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Kurs' })).toHaveValue(`B ${lena.login}`);
 	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
 	await expect(page.getByRole('link', { name: `Aufgaben B ${lena.login}` })).toBeVisible();
@@ -518,15 +565,13 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await page.getByRole('dialog').getByRole('button', { name: 'Zurück zum Entwurf' }).click();
 	await expect(page.getByText('Diese Aufgabe ist noch ein Entwurf')).toBeVisible();
 	await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
-	const again = page.getByRole('dialog').getByRole('button', { name: /eröffentlichen$/ });
-	await expect(again.or(page.getByRole('button', { name: 'Zurück zum Entwurf' }))).toBeVisible();
-	if (await again.isVisible()) await again.click();
+	await page.getByRole('dialog').getByRole('button', { name: /eröffentlichen$/ }).click();
 	await expect(page.getByRole('button', { name: 'Zurück zum Entwurf' })).toBeVisible();
 
 	// Only the time can be changed there.
 	await page.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
 	await expect(page.getByLabel('Bearbeitungszeit bis')).toBeVisible();
-	await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(0);
+	await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(1);
 	await page.getByRole('button', { name: 'Abbrechen' }).click();
 
 	const student = await school.open(browser, mira.login);
@@ -536,6 +581,7 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 		await student.reload();
 		await expect(theirs).toHaveValue(id);
 	}
+	await student.getByRole('button', { name: 'Karten' }).click();
 	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
 	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(student.locator('strong', { hasText: 'zwei' })).toBeVisible();
@@ -550,9 +596,8 @@ test('running tasks and those opened last come first, and a teacher works along'
 	const tasks: Record<string, string> = {};
 	const hour = 3_600_000;
 	for (const [name, due] of [['A', null], ['B', null], ['C', -hour], ['D', null], ['E', null], ['Morgen', 24 * hour], ['Jetzt', hour]] as const) {
-		const { task } = await school.project(name);
+		const { task } = await school.assign((await school.project(name)).task, course, due && Date.now() + due);
 		tasks[name] = task;
-		await school.assign(task, course, due && Date.now() + due);
 		await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 	}
 	await school.api('PUT', `tasks/${tasks.A}/courses/${course}`, { folder });
@@ -560,7 +605,7 @@ test('running tasks and those opened last come first, and a teacher works along'
 
 	const student = await school.open(browser, mira.login);
 	const card = (page: Page, name: string) => page.locator('main li').filter({ has: page.getByRole('heading', { name, exact: true }) });
-	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Weitere Aufgaben: A B C D E']);
+	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Weitere Aufgaben: E D C B A']);
 	for (const name of ['E', 'B', 'D', 'C', 'Morgen']) {
 		await card(student, name).getByRole('button', { name: 'Aufgabe beginnen' }).click();
 		await expect(student.getByRole('heading', { name, exact: true }).first()).toBeVisible();
@@ -568,9 +613,21 @@ test('running tasks and those opened last come first, and a teacher works along'
 		await student.getByRole('link', { name: 'Zurück' }).click();
 		await expect(card(student, name).getByRole('button', { name: 'Weiter bearbeiten' })).toBeVisible();
 	}
-	expect(await lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Zuletzt geöffnet: C D B', 'Weitere Aufgaben: A E']);
+	expect(await lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Zuletzt geöffnet: C D B', 'Weitere Aufgaben: E A']);
+	// Everybody chooses how they are listed, and it is kept.
+	const saves = () => student.waitForResponse((r) => r.url().endsWith('me/settings'));
+	await Promise.all([saves(), student.getByRole('combobox', { name: 'Sortierung' }).selectOption('Name')]);
+	expect((await lists(student))[2]).toBe('Weitere Aufgaben: A E');
+	expect((await card(student, 'A').boundingBox())!.height).toBeLessThan(90);
+	await Promise.all([saves(), student.getByRole('button', { name: 'Karten' }).click()]);
+	await student.reload();
+	await expect(student.getByRole('button', { name: 'Karten' })).toHaveAttribute('aria-pressed', 'true');
+	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Zuletzt geöffnet: C D B', 'Weitere Aufgaben: A E']);
+	expect((await card(student, 'A').boundingBox())!.height).toBeGreaterThan(90);
 	await student.getByRole('button', { name: 'Thema 1' }).click();
 	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'In diesem Ordner: A']);
+	await student.getByRole('button', { name: 'Kein Ordner 6' }).click();
+	await expect.poll(() => lists(student)).toEqual(['Läuft gerade: Jetzt Morgen', 'Kein Ordner: B C D E']);
 
 	// The teacher begins like a student. The class doesn't see that, nor does the table.
 	const teacher = await school.open(browser, 'lea');
@@ -611,8 +668,7 @@ test('a student starts over; without a text there is no tab for it', async ({ br
 	const mira = await school.person('Mira');
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}` });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
-	const { task } = await school.project('Leer');
-	await school.assign(task, course, null);
+	const { task } = await school.assign((await school.project('Leer')).task, course, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 	const page = await school.open(browser, mira.login);
 	const more = page.getByRole('button', { name: 'Mehr zur Aufgabe „Leer“' });

@@ -53,7 +53,10 @@ test('a project started without an account moves into it', async ({ browser, sch
 	await expect(page.getByText('In diesem Browser liegt ein Projekt')).toContainText('Zoo');
 	await page.getByRole('button', { name: 'In mein Konto verschieben' }).click();
 	await expect(page.getByText('In diesem Browser liegt')).toHaveCount(0);
-	await expect(page.getByRole('listitem')).toContainText('2 Klassen, heute');
+	await expect(page.getByRole('listitem')).toContainText(/2 Klassen\s*Letzte Änderung: heute/);
+	const changed = page.getByText('Letzte Änderung: heute');
+	await changed.hover(); // nothing is above it
+	await expect(changed).toHaveAttribute('title', /, \d\d:\d\d Uhr$/);
 	await page.getByRole('link', { name: 'Zoo' }).click();
 	await expect(page.getByRole('button', { name: /^Affe / })).toBeVisible();
 	await expect(page.getByRole('status').first()).toHaveText(status.saved, { timeout: 40_000 });
@@ -86,8 +89,19 @@ test('folders', async ({ browser, school }) => {
 	await page.getByRole('button', { name: 'Mehr zu „Formen“' }).click();
 	await page.getByRole('menuitem', { name: 'In Ordner verschieben' }).click();
 	await choose(page, 'Ordner', 'Kein Ordner');
+	const none = folders.getByRole('button', { name: /^Kein Ordner/ });
+	await expect(none).toHaveCount(0);
 	await page.getByRole('button', { name: 'Verschieben' }).click();
 	await expect(page.getByText('Hier ist noch kein Projekt')).toBeVisible();
+	// What is in no folder has a place of its own, as long as there is something.
+	await expect(none).toHaveText(/1$/);
+	await none.click();
+	await expect(page.getByRole('heading', { name: 'Kein Ordner' })).toBeVisible();
+	await page.getByRole('main').getByRole('listitem').dragTo(folders.getByRole('button', { name: /^Vererbung/ }));
+	await expect(none).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: 'Alle Projekte' })).toBeVisible();
+	await page.getByRole('main').getByRole('listitem').dragTo(folders.getByRole('button', { name: /^Alle Projekte/ }));
+	await expect(none).toHaveText(/1$/);
 	// The same by dragging the card, there and back.
 	const all = folders.getByRole('button', { name: /^Alle Projekte/ });
 	await all.click();

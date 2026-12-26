@@ -22,3 +22,8 @@ export function momentOf(time: number): string {
 	const sameYear = new Date(time).getFullYear() === new Date().getFullYear();
 	return `${(sameYear ? day : dayWithYear).format(time)}, ${clock.format(time)}`;
 }
+
+const short = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'numeric' });
+
+/** "Fr., 15.1., 12:00", where there is little space. */
+export const shortMomentOf = (time: number) => (new Date(time).getFullYear() === new Date().getFullYear() ? `${short.format(time)}, ${clock.format(time)}` : `${dateOf(time)}, ${clock.format(time)}`);

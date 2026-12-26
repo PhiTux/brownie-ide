@@ -38,11 +38,12 @@ func (s *Server) accessTo(project string, user *User) (access, error) {
 		return mayNothing, err
 	}
 	switch kind {
-	case "private", "solution":
-		// Tasks belong to all teachers of their courses.
+	case "private", "template", "solution":
+		// Tasks belong to all teachers of their courses. Those are copies, so
+		// that nobody else gets into a private project this way.
 		may, err = has(s.db, `SELECT 1 FROM tasks t JOIN task_teachers tt ON tt.task_id = t.id WHERE ? IN (t.template_id, t.solution_id) AND tt.user_id = ?`, project, user.ID)
 	case "copy":
-		// Once the time to work on it is over.
+		// Once the time to work on it is over, or if it has no end.
 		may, err = has(s.db, `SELECT 1 FROM copy_due d JOIN copy_teachers ct USING (project_id) WHERE project_id = ? AND d.due <= ? AND ct.user_id = ?`, project, now(), user.ID)
 	}
 	if !may && err == nil {
@@ -75,12 +76,14 @@ type projectEntry struct {
 	Kind    string          `json:"kind"`
 	Name    string          `json:"name"`
 	Changed int64           `json:"changed"`
+	Created int64           `json:"created"`
 	Folder  *string         `json:"folder"`
 	Summary json.RawMessage `json:"summary"`
-	// For teachers: whose task it is, and what there is of it.
-	Task     *string  `json:"task"`
-	Solution *string  `json:"solution"`
-	Courses  []string `json:"courses"`
+	// For teachers: what there is of it.
+	Task     *string `json:"task"`
+	Solution *string `json:"solution"`
+	// Those that have got a copy as a task.
+	Courses []string `json:"courses"`
 }
 
 type folder struct {
@@ -107,12 +110,20 @@ func (s *Server) removeProject(id string) error {
 	if _, err := s.db.Exec(`DELETE FROM projects WHERE id = ?`, id); err != nil {
 		return err
 	}
+	return s.forget([]string{id})
+}
+
+// forget is for projects that are no longer in the database.
+func (s *Server) forget(projects []string) error {
 	s.rooms.recheck()
-	if err := s.rooms.ws.CloseRoom(id, true); err != nil && !errors.Is(err, websocket.ErrRoomNotFound) {
-		return err
+	var problems error
+	for _, id := range projects {
+		if err := s.rooms.ws.CloseRoom(id, true); err != nil && !errors.Is(err, websocket.ErrRoomNotFound) {
+			problems = errors.Join(problems, err)
+		}
+		s.removeRepo(id)
 	}
-	s.removeRepo(id)
-	return nil
+	return problems
 }
 
 // place puts a project into a folder of the user, or into none.
@@ -152,11 +163,11 @@ func (s *Server) projectRoutes() {
 		}
 		projects, err := list(s.db, func(row *sql.Rows, p *projectEntry) error {
 			var summary, courses string
-			err := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Changed, &p.Folder, &summary, &p.Task, &p.Solution, &courses)
+			err := row.Scan(&p.ID, &p.Kind, &p.Name, &p.Changed, &p.Created, &p.Folder, &summary, &p.Task, &p.Solution, &courses)
 			p.Summary = json.RawMessage(summary)
 			return errors.Join(err, json.Unmarshal([]byte(courses), &p.Courses))
-		}, `SELECT p.id, p.kind, p.name, p.changed, l.folder_id, p.summary, t.id, t.solution_id,
-				(SELECT json_group_array(name) FROM (SELECT c.name FROM task_courses tc JOIN courses c ON c.id = tc.course_id WHERE tc.task_id = t.id AND NOT c.archived ORDER BY c.name COLLATE NOCASE))
+		}, `SELECT p.id, p.kind, p.name, p.changed, p.created, l.folder_id, p.summary, t.id, t.solution_id,
+				(SELECT json_group_array(name) FROM (SELECT DISTINCT c.name FROM tasks made JOIN task_courses tc ON tc.task_id = made.id JOIN courses c ON c.id = tc.course_id WHERE made.origin_id = p.id AND NOT c.archived ORDER BY c.name COLLATE NOCASE))
 			FROM projects p LEFT JOIN placements l ON l.project_id = p.id AND l.user_id = p.owner_id LEFT JOIN tasks t ON t.template_id = p.id
 			WHERE p.owner_id = ?1 AND (p.kind = 'private' OR p.kind = 'copy' AND NOT EXISTS (
 				-- Copies are with the tasks of a course, as long as there is one.
@@ -299,38 +310,45 @@ func (s *Server) projectRoutes() {
 // removeTask deletes a project with its solution. What students have made of
 // it stays theirs, as a project of their own.
 func (s *Server) removeTask(project string) error {
-	var solution *string
-	err := s.inTx(func(tx *sql.Tx) error {
-		if err := tx.QueryRow(`SELECT solution_id FROM tasks WHERE template_id = ?`, project).Scan(&solution); err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return err
-		}
-		const copies = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.template_id IN (?1, ?2))`
-		for _, query := range []string{
-			`UPDATE projects SET kind = 'private' WHERE id IN ` + copies,
-			`DELETE FROM results WHERE project_id IN ` + copies,
-			`DELETE FROM copies WHERE project_id IN ` + copies,
-			`DELETE FROM tasks WHERE template_id = ?1`,
-			// A former project of its own has a row as well.
-			`DELETE FROM tasks WHERE template_id = ?2`,
-		} {
-			if _, err := tx.Exec(query, project, solution); err != nil {
-				return err
-			}
-		}
-		return nil
+	var gone []string
+	err := s.inTx(func(tx *sql.Tx) (err error) {
+		gone, err = dropTask(tx, project)
+		return err
 	})
 	if err != nil {
 		return err
 	}
-	if solution != nil {
-		err = s.removeProject(*solution)
+	return s.forget(gone)
+}
+
+// dropTask is removeTask in the database. It returns the projects that are
+// gone, for forget.
+func dropTask(tx *sql.Tx, project string) ([]string, error) {
+	var solution *string
+	if err := tx.QueryRow(`SELECT solution_id FROM tasks WHERE template_id = ?`, project).Scan(&solution); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
 	}
-	if err = errors.Join(err, s.removeProject(project)); err != nil {
-		return err
+	const copies = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.template_id IN (?1, ?2))`
+	for _, query := range []string{
+		`UPDATE projects SET kind = 'private' WHERE id IN ` + copies,
+		`DELETE FROM results WHERE project_id IN ` + copies,
+		`DELETE FROM copies WHERE project_id IN ` + copies,
+		`DELETE FROM tasks WHERE template_id = ?1`,
+		// A former project of its own has a row as well.
+		`DELETE FROM tasks WHERE template_id = ?2`,
+		`DELETE FROM projects WHERE id IN (?1, ?2)`,
+	} {
+		if _, err := tx.Exec(query, project, solution); err != nil {
+			return nil, err
+		}
+	}
+	gone := []string{project}
+	if solution != nil {
+		gone = append(gone, *solution)
 	}
 	// The copies of teachers are now projects like their others.
-	_, err = s.db.Exec(missingTasks)
-	return err
+	_, err := tx.Exec(missingTasks)
+	return gone, err
 }
 
 func (s *Server) renameProject(id, name string) error {
@@ -368,9 +386,9 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 	err = s.db.QueryRow(`SELECT p.kind, coalesce(main.name, p.name), u.name, u.id, main.id,
 			CASE WHEN p.kind = 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) ELSE (SELECT task_id FROM task_teachers WHERE task_id = t.id AND user_id = ?2 AND ?3) END, t.solution_id
 		FROM projects p JOIN users u ON u.id = p.owner_id
-		LEFT JOIN tasks t ON p.kind = 'private' AND t.template_id = p.id OR p.kind = 'solution' AND t.solution_id = p.id
+		LEFT JOIN tasks t ON p.kind IN ('private', 'template') AND t.template_id = p.id OR p.kind = 'solution' AND t.solution_id = p.id
 		LEFT JOIN projects main ON p.kind = 'solution' AND main.id = t.template_id WHERE p.id = ?1`, id, user.ID, user.Role == "teacher").Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Project, &info.Task, &info.Solution)
-	if info.Task == nil || info.Kind != "private" {
+	if info.Task == nil || info.Kind != "private" && info.Kind != "template" {
 		info.Solution = nil
 	}
 	info.Mine = ownerID == user.ID

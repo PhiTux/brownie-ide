@@ -217,9 +217,15 @@ func (s *Server) courseRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		_, err = s.db.Exec(`DELETE FROM courses WHERE id = ?`, id)
-		s.rooms.recheck()
-		return ok, err
+		var gone []string
+		err = s.inTx(func(tx *sql.Tx) (err error) {
+			gone, err = dropCourse(tx, id)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return ok, s.forget(gone)
 	})
 
 	s.handle("POST /api/courses/{id}/code", staff, func(c *call) (any, error) {
@@ -387,4 +393,24 @@ func (s *Server) courseRoutes() {
 		}
 		return ok, s.startSession(c, created[0].ID, false)
 	})
+}
+
+// dropCourse deletes a course with its tasks. They are copies, and what
+// students have made of them stays theirs. It returns the projects that are
+// gone, for forget.
+func dropCourse(tx *sql.Tx, id string) ([]string, error) {
+	tasks, err := strings1(tx, `SELECT t.template_id FROM task_courses tc JOIN tasks t ON t.id = tc.task_id WHERE tc.course_id = ?`, id)
+	if err != nil {
+		return nil, err
+	}
+	var gone []string
+	for _, task := range tasks {
+		dropped, err := dropTask(tx, task)
+		if err != nil {
+			return nil, err
+		}
+		gone = append(gone, dropped...)
+	}
+	_, err = tx.Exec(`DELETE FROM courses WHERE id = ?`, id)
+	return gone, err
 }

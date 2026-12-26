@@ -66,13 +66,17 @@ func TestMigrationOfTasks(t *testing.T) {
 		t.Fatal(kept)
 	}
 	for query, want := range map[string]string{
-		`SELECT count(*) || '' FROM tasks`: "3",
-		`SELECT solution_id || text || (SELECT kind FROM projects WHERE id = template_id) FROM tasks WHERE id = 'task'`:                  "sTextprivate",
-		`SELECT template_id || coalesce(solution_id, '-') FROM tasks WHERE text = ''`:                                                    "own-",
-		`SELECT group_concat(show_solution, '') FROM (SELECT * FROM task_courses ORDER BY course_id)`:                                    "10",
-		`SELECT group_concat(project_id, ' ') FROM (SELECT project_id FROM copies JOIN copy_due USING (project_id) ORDER BY project_id)`: "adas bens copy",
-		`SELECT group_concat(published, '') FROM task_courses`:                                                                           "11",
-		`SELECT count(*) || '' FROM task_versions`:                                                                                       "4",
+		`SELECT count(*) || '' FROM tasks`: "5",
+		`SELECT solution_id || text || (SELECT kind FROM projects WHERE id = template_id) FROM tasks WHERE id = 'task'`: "sTexttemplate",
+		// The owner keeps a private project like each of the two.
+		`SELECT group_concat(kind || name, ' ') FROM projects WHERE owner_id = 'lea' AND kind <> 'solution' AND id NOT IN ('own', 't') ORDER BY kind`:                                                                                                                         "templateKonto privateKonto privateKonto",
+		`SELECT p.kind || o.text || (SELECT kind FROM projects WHERE id = o.solution_id) || (SELECT group_concat(data, '') FROM updates WHERE project_id = p.id) FROM tasks t JOIN projects p ON p.id = t.origin_id JOIN tasks o ON o.template_id = p.id WHERE t.id = 'task'`: "privateTextsolutioneinszwei",
+		`SELECT count(*) || '' FROM placements l JOIN projects p ON p.id = l.project_id WHERE p.kind = 'private'`:                                                                                                                                                             "2",
+		`SELECT template_id || coalesce(solution_id, '-') FROM tasks WHERE text = ''`:                                                                                                                                                                                         "own-",
+		`SELECT group_concat(show_solution, '') FROM (SELECT * FROM task_courses ORDER BY course_id)`:                                                                                                                                                                         "10",
+		`SELECT group_concat(project_id, ' ') FROM (SELECT project_id FROM copies JOIN copy_due USING (project_id) ORDER BY project_id)`:                                                                                                                                      "adas bens copy",
+		`SELECT group_concat(published, '') FROM task_courses`:                                                                                                                                                                                                                "11",
+		`SELECT count(*) || '' FROM task_versions`: "4",
 		// Each course has a task of its own now, with its projects and what its students have made.
 		`SELECT course_id FROM task_courses WHERE task_id = 'task'`:                                                                                                                                                             "c",
 		`SELECT group_concat(project_id, ' ') FROM (SELECT project_id FROM copies WHERE task_id = 'task')`:                                                                                                                      "copy",

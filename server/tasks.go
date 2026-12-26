@@ -52,7 +52,7 @@ func cleanText(text string) (string, error) {
 // ownTask fails unless the user may edit the task of the request.
 func (s *Server) ownTask(c *call) (string, error) {
 	id := c.PathValue("id")
-	may, err := has(s.db, `SELECT 1 FROM task_teachers tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.template_id AND p.kind = 'private' WHERE t.id = ? AND tt.user_id = ?`, id, c.user.ID)
+	may, err := has(s.db, `SELECT 1 FROM task_teachers tt JOIN tasks t ON t.id = tt.task_id JOIN projects p ON p.id = t.template_id AND p.kind IN ('private', 'template') WHERE t.id = ? AND tt.user_id = ?`, id, c.user.ID)
 	if err == nil && !may {
 		err = errNotFound
 	}
@@ -283,7 +283,7 @@ func (s *Server) taskRoutes() {
 	})
 
 	// The solution begins as a copy of the project, or another project of the
-	// same teacher becomes it.
+	// teacher becomes it. That one stays private: a course gets a copy of it.
 	s.handle("POST /api/tasks/{id}/solution", teachers, func(c *call) (any, error) {
 		id, err := s.ownTask(c)
 		if err != nil {
@@ -293,9 +293,9 @@ func (s *Server) taskRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		var owner, project string
+		var owner, project, kind string
 		var summary string
-		if err := s.db.QueryRow(`SELECT t.owner_id, t.template_id, p.summary FROM tasks t JOIN projects p ON p.id = t.template_id WHERE t.id = ?`, id).Scan(&owner, &project, &summary); err != nil {
+		if err := s.db.QueryRow(`SELECT t.owner_id, t.template_id, p.kind, p.summary FROM tasks t JOIN projects p ON p.id = t.template_id WHERE t.id = ?`, id).Scan(&owner, &project, &kind, &summary); err != nil {
 			return nil, err
 		}
 		solution := in.Project
@@ -309,6 +309,15 @@ func (s *Server) taskRoutes() {
 				return nil, err
 			}
 			start.name = in.Name
+			solution, state = newID(), newState(start)
+		} else if kind == "template" {
+			if err := s.db.QueryRow(`SELECT name, summary FROM projects WHERE id = ? AND owner_id = ? AND kind = 'private'`, solution, c.user.ID).Scan(&in.Name, &summary); err != nil {
+				return nil, err
+			}
+			start, err := s.rooms.content(solution)
+			if err != nil {
+				return nil, err
+			}
 			solution, state = newID(), newState(start)
 		}
 		err = s.inTx(func(tx *sql.Tx) error {
@@ -404,8 +413,8 @@ func (s *Server) taskRoutes() {
 		return ok, err
 	})
 
-	// Gives a task to a course. It belongs to one alone: if it has one already,
-	// the course gets a copy with a project and a solution of its own.
+	// Gives a task to a course, which gets a copy with a project and a solution
+	// of its own. The project it is made of stays as it is, and private.
 	s.handle("POST /api/tasks/{id}/courses", teachers, func(c *call) (any, error) {
 		id, err := s.ownTask(c)
 		if err != nil {
@@ -425,16 +434,8 @@ func (s *Server) taskRoutes() {
 		if err := s.folderIn(in.Folder, in.Course); err != nil {
 			return nil, err
 		}
-		// Also if it was with another course before, whose students still have copies.
-		used, err := has(s.db, `SELECT 1 FROM task_courses WHERE task_id = ?1
-			UNION ALL SELECT 1 WHERE (SELECT avg(EXISTS (SELECT 1 FROM course_members WHERE course_id = ?2 AND user_id = c.user_id)) FROM copies c JOIN users u ON u.id = c.user_id AND u.role = 'student' WHERE c.task_id = ?1) < 0.5`, id, in.Course)
-		if err != nil {
+		if id, err = s.copyTask(id, c.user.ID); err != nil {
 			return nil, err
-		}
-		if used {
-			if id, err = s.copyTask(id, c.user.ID); err != nil {
-				return nil, err
-			}
 		}
 		if _, err := s.db.Exec(`INSERT INTO task_courses (task_id, course_id, due, folder_id) VALUES (?, ?, ?, ?)`, id, in.Course, in.Due, in.Folder); err != nil {
 			return nil, err
@@ -475,6 +476,7 @@ func (s *Server) taskRoutes() {
 		return ok, errors.Join(s.dueChanged(), s.courseChanged(course))
 	})
 
+	// The task is a copy that only this course has, so it is deleted.
 	s.handle("DELETE /api/tasks/{id}/courses/{course}", teachers, func(c *call) (any, error) {
 		id, err := s.ownTask(c)
 		if err != nil {
@@ -484,7 +486,11 @@ func (s *Server) taskRoutes() {
 		if teaches, err := s.teaches(course, c.user.ID); err != nil || !teaches {
 			return nil, firstOf(err, errDenied)
 		}
-		if _, err = s.db.Exec(`DELETE FROM task_courses WHERE task_id = ? AND course_id = ?`, id, course); err != nil {
+		var project string
+		if err := s.db.QueryRow(`SELECT t.template_id FROM tasks t JOIN task_courses tc ON tc.task_id = t.id WHERE t.id = ? AND tc.course_id = ?`, id, course).Scan(&project); err != nil {
+			return nil, err
+		}
+		if err := s.removeTask(project); err != nil {
 			return nil, err
 		}
 		return ok, errors.Join(s.dueChanged(), s.courseChanged(course))
@@ -534,14 +540,15 @@ func (s *Server) folderIn(folder *string, course string) error {
 	return err
 }
 
-// copyTask makes a task like another one, which begins without a course and
-// unpublished. Its project is next to the other one, if that is the user's.
+// copyTask makes a task for a course like another one, which begins unpublished.
 func (s *Server) copyTask(task, user string) (string, error) {
 	var text string
 	var team bool
 	var template string
-	var solution *string
-	if err := s.db.QueryRow(`SELECT text, team, template_id, solution_id FROM tasks WHERE id = ?`, task).Scan(&text, &team, &template, &solution); err != nil {
+	var solution, origin *string
+	// Copied from another course, it still comes from the same private project.
+	if err := s.db.QueryRow(`SELECT t.text, t.team, t.template_id, t.solution_id, (SELECT id FROM projects WHERE owner_id = ?2 AND kind = 'private' AND id IN (t.template_id, t.origin_id))
+		FROM tasks t WHERE t.id = ?1`, task, user).Scan(&text, &team, &template, &solution, &origin); err != nil {
 		return "", err
 	}
 	type part struct {
@@ -560,7 +567,7 @@ func (s *Server) copyTask(task, user string) (string, error) {
 		p.state = newState(files)
 		return &p, nil
 	}
-	first, err := load(template, "private")
+	first, err := load(template, "template")
 	if err != nil {
 		return "", err
 	}
@@ -580,10 +587,7 @@ func (s *Server) copyTask(task, user string) (string, error) {
 				return err
 			}
 		}
-		if _, err := tx.Exec(`INSERT INTO placements (user_id, project_id, folder_id) SELECT user_id, ?, folder_id FROM placements WHERE project_id = ? AND user_id = ?`, first.id, template, user); err != nil {
-			return err
-		}
-		_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, text, team, template_id, solution_id, created) VALUES (?, ?, ?, ?, ?, ?, ?)`, id, user, text, team, first.id, end, now())
+		_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, text, team, template_id, solution_id, origin_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, user, text, team, first.id, end, origin, now())
 		return err
 	})
 }
@@ -629,12 +633,12 @@ func firstOf(errs ...error) error {
 // dueChanged is called when a due time or a course of a task has changed.
 func (s *Server) dueChanged() error {
 	err := s.inTx(func(tx *sql.Tx) error {
-		// Time was added: what came late is no longer late.
+		// Time was added, or there is no end any more: what came late is no longer late.
 		for _, query := range []string{
-			`DELETE FROM results WHERE kind = 'own' AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1) AND EXISTS (SELECT 1 FROM results r WHERE r.project_id = results.project_id AND r.kind = 'late')`,
-			`UPDATE results SET kind = 'own' WHERE kind = 'late' AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1)`,
+			`DELETE FROM results WHERE kind = 'own' AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1 OR due = 0) AND EXISTS (SELECT 1 FROM results r WHERE r.project_id = results.project_id AND r.kind = 'late')`,
+			`UPDATE results SET kind = 'own' WHERE kind = 'late' AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1 OR due = 0)`,
 			`DELETE FROM results WHERE kind = 'check' AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1)`,
-			`UPDATE copies SET due_commit = NULL WHERE due_commit IS NOT NULL AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1)`,
+			`UPDATE copies SET due_commit = NULL WHERE due_commit IS NOT NULL AND project_id IN (SELECT project_id FROM copy_due WHERE due > ?1 OR due = 0)`,
 		} {
 			if _, err := tx.Exec(query, now()); err != nil {
 				return err
@@ -687,6 +691,10 @@ type courseTask struct {
 	ShowSolution bool `json:"showSolution"`
 	// When the user has last opened it, 0: never.
 	Opened int64 `json:"opened"`
+	// Of the project of the teacher or the copy of the student. Before there is
+	// a copy, it is when the task was last published.
+	Changed int64 `json:"changed"`
+	Created int64 `json:"created"`
 
 	// For students.
 	Tests  int  `json:"tests"`
@@ -736,7 +744,7 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 	tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error {
 		var tests string
 		var results *string
-		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution, &t.Opened); err != nil {
+		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution, &t.Opened, &t.Changed, &t.Created); err != nil {
 			return err
 		}
 		t.Published = true
@@ -761,7 +769,8 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 			(SELECT json_remove(tests, '$.classes') FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1),
 			(SELECT results FROM results WHERE project_id = cp.project_id AND kind IN ('own', 'late') ORDER BY time DESC LIMIT 1),
 			tc.show_solution AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}',
-			coalesce((SELECT time FROM opened WHERE user_id = ?1 AND task_id = t.id), 0)
+			coalesce((SELECT time FROM opened WHERE user_id = ?1 AND task_id = t.id), 0),
+			coalesce((SELECT changed FROM projects WHERE id = cp.project_id), (SELECT max(created) FROM task_versions WHERE task_id = t.id)), t.created
 		FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id
 		JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
 		LEFT JOIN copies cp ON cp.task_id = t.id AND cp.user_id = ?1
@@ -790,10 +799,10 @@ func (s *Server) assignmentRoutes() {
 		if teaches {
 			tasks, err = list(s.db, func(row *sql.Rows, t *courseTask) error {
 				t.Shared = []sharedCopy{}
-				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun)
+				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun, &t.Changed, &t.Created)
 			}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, tc.due, tc.show_solution, t.template_id, t.solution_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id),
 					(SELECT count(*) FROM copies c JOIN course_members cm ON cm.user_id = c.user_id AND cm.course_id = tc.course_id WHERE c.task_id = t.id),
-					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id)
+					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created
 				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?1`, id, c.user.ID)
 		} else {
 			if in, err := has(s.db, `SELECT 1 FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived WHERE c.id = ? AND cm.user_id = ?`, id, c.user.ID); err != nil || !in {
@@ -1023,7 +1032,7 @@ func (s *Server) restartCopy(task, project string) error {
 			return err
 		}
 		// After the end, the results from before it stay for the teacher.
-		_, err := tx.Exec(`DELETE FROM results WHERE project_id = ?1 AND (kind = 'late' OR NOT EXISTS (SELECT 1 FROM copy_due WHERE project_id = ?1 AND due <= ?2))`, project, now())
+		_, err := tx.Exec(`DELETE FROM results WHERE project_id = ?1 AND (kind = 'late' OR NOT EXISTS (SELECT 1 FROM copy_due WHERE project_id = ?1 AND due BETWEEN 1 AND ?2))`, project, now())
 		return err
 	})
 }

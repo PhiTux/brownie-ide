@@ -284,7 +284,7 @@ func (s *Server) testRoutes() {
 			return nil, err
 		}
 		kind := "own"
-		if over, err := has(s.db, `SELECT 1 FROM copy_due WHERE project_id = ? AND due <= ?`, id, now()); err != nil {
+		if over, err := has(s.db, `SELECT 1 FROM copy_due WHERE project_id = ? AND due BETWEEN 1 AND ?`, id, now()); err != nil {
 			return nil, err
 		} else if over {
 			kind = "late"
@@ -361,7 +361,8 @@ type copyRow struct {
 	Name    string  `json:"name"`
 	Project *string `json:"project"`
 	Changed int64   `json:"changed"`
-	Over    bool    `json:"over"`
+	// Whether the working time is over, or has no end.
+	Over bool `json:"over"`
 	// Whether the teacher may open it now.
 	Open  bool    `json:"open"`
 	Own   *result `json:"own"`

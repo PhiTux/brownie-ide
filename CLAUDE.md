@@ -31,18 +31,28 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Ist IServ eingerichtet, steht sein Knopf auf der Anmeldeseite zuerst, darunter nach „oder“ das Formular.
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
+  Ohne Ende (`due` NULL, 0 in `copy_due`) dürfen sie das von Anfang an.
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
 - Jedes Projekt einer Lehrkraft kann Aufgabe werden: Es hat eine Aufgabenstellung und auf Wunsch
   eine Lösung. Die Lösung ist ein eigenes Projekt, das nirgends einzeln aufgeführt wird und nur
   über das Projekt erreichbar ist. Auch ein vorhandenes Projekt kann zur Lösung werden.
-- Eine Aufgabe gehört genau einem Kurs. Gibt man sie einem weiteren, bekommt der eine eigene Kopie von
-  Vorlage, Lösung und Aufgabenstellung (`copyTask` in `tasks.go`).
+- Eine Aufgabe gehört genau einem Kurs und ist immer eine Kopie (Vorlage, Lösung, Aufgabenstellung, `copyTask` in `tasks.go`) eines
+  privaten Projekts, auch beim ersten Kurs. Das private Projekt bleibt privat: Andere Lehrkräfte kommen nie hinein, und Änderungen gelten
+  nur für eines von beiden. Die Kopie (`kind` `template`) steht nur im Kurs, `tasks.origin_id` sagt, woher sie kommt.
+- Wird ein Kurs gelöscht, werden alle seine Aufgaben gelöscht. Was Schüler geschrieben haben, behalten sie.
+- Zuweisung aufheben löscht die Aufgabe immer, auch wenn sie geändert oder begonnen wurde. Was Schüler geschrieben haben, behalten sie.
+- Wird eine Lehrkraft gelöscht (`leaveCourses` in `accounts.go`), gehen ihre Aufgaben ohne Rückfrage an eine andere Lehrkraft des Kurses.
+  Nur für Kurse ohne eine andere wählt man, wer den Kurs bekommt, oder löscht ihn. Bei einer neuen Rolle verhindern solche Kurse die Änderung.
 - Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail.
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
   gewählte Kurs steht im Konto (`chooseCourse`), nie in der Adresse. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
 - Sprache, Darstellung (hell, dunkel, Gerät) und Blockfarben im Quelltext (`ui/scopes.ts`) stehen im Menü hinter dem Namen
   (`ui/SettingsButton.svelte`) und im Konto. NULL heißt: nie gewählt, dann gilt der Browser.
+- Projekte und Aufgaben zeigt man als Zeilen (Vorgabe) oder Karten, sortiert nach letzter Änderung (Vorgabe bei Projekten),
+  Erstelldatum (Vorgabe bei Aufgaben) oder Name (`ui/ListOptions.svelte`). Die Ansicht gilt für beide gemeinsam, die Sortierung
+  einzeln. Beides steht im Konto. Laufende und zuletzt geöffnete
+  Aufgaben behalten ihre eigene Reihenfolge.
 - Git-Stände entstehen automatisch nach einer Pause, beim Übersetzen, mit Strg+S und beim Benennen
   (`git.go`, Art steht im Commit). Der aktuelle Stand liegt in der Datenbank.
 - Ohne WebSocket gibt es nur eine Meldung (`Connection.blocked`), noch keinen Ersatzweg.
@@ -72,7 +82,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   folgen die drei zuletzt geöffneten (Tabelle `opened`, `noteOpened` in `tasks.go`).
 - Wer aus einem Kurs entfernt wird, behält begonnene Aufgaben unter „Meine Projekte“. Davor erscheint eine Warnung, die das erklärt.
   Kurse ändert man auch unter „Konten“, einzeln (+) oder für mehrere (`ui/CoursesDialog.svelte`).
-- Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`) und lässt sich wieder dazu machen.
+- Eine Aufgabe ist zuerst ein Entwurf (`task_courses.published`) und lässt sich wieder dazu machen. Beim Stellen wählt man nur den
+  Kurs, die Bearbeitungszeit erst beim Veröffentlichen (`ui/TaskFlow.svelte`).
 - Eingabefelder außerhalb der Anmeldung bekommen `{...noFill}` (`ui/noFill.ts`), damit Passwortmanager sie in Ruhe lassen. Wo „Benutzername“ in der Nähe steht, zusätzlich `type="search"`.
 - Auswahl aus langen Listen (Projekte, Personen, Ordner, Kurse) in Dialogen über `ui/Combobox.svelte`.
 - Tests laufen nur im Browser, verschleiert. Testklassen erstellen und sehen nur Lehrkräfte.
@@ -100,8 +111,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 
 ## Zu beachten
 
-- Jedes private Projekt einer Lehrkraft hat eine Zeile in `tasks` (`missingTasks` in `db.go`),
-  `template_id` ist das Projekt selbst, sein Name der Titel. `inUse` sagt, ob es Aufgabe ist.
+- Jedes private Projekt einer Lehrkraft hat eine Zeile in `tasks` (`missingTasks` in `db.go`), genauso jede Aufgabe eines Kurses.
+  `template_id` ist das Projekt selbst, sein Name der Titel. `inUse` sagt, ob ein Kurs oder Schüler damit zu tun haben.
 - Testklassen gehören in die Lösung, ohne Lösung ins Projekt. Aus der Vorlage lässt der Server sie
   beim Veröffentlichen weg. Schüler bekommen sie nur
   übersetzt und verschlüsselt (`tests.go`), Ergebnisse gelten für einen Stand des Quelltexts (Hash).

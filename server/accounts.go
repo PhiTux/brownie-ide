@@ -411,6 +411,10 @@ type userSettings struct {
 	Theme    *string `json:"theme"`
 	Language *string `json:"language"`
 	Scopes   *bool   `json:"scopes"`
+	// How projects and tasks are listed.
+	View     *string `json:"view"`
+	Sort     *string `json:"sort"`
+	TaskSort *string `json:"taskSort"`
 }
 
 func normalLogin(login string) string {
@@ -457,7 +461,7 @@ func (s *Server) accountRoutes() {
 		var settings *userSettings
 		if c.user != nil {
 			settings = new(userSettings)
-			if err := s.db.QueryRow(`SELECT course_id, theme, language, scopes FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language, &settings.Scopes); err != nil {
+			if err := s.db.QueryRow(`SELECT course_id, theme, language, scopes, list_view, list_sort, task_sort FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language, &settings.Scopes, &settings.View, &settings.Sort, &settings.TaskSort); err != nil {
 				return nil, err
 			}
 		}
@@ -474,10 +478,22 @@ func (s *Server) accountRoutes() {
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		if in.Theme != nil && !slices.Contains([]string{"light", "dark", "system"}, *in.Theme) || in.Language != nil && !slices.Contains([]string{"de", "en"}, *in.Language) {
-			return nil, errInvalid
+		for _, choice := range []struct {
+			value   *string
+			allowed []string
+		}{
+			{in.Theme, []string{"light", "dark", "system"}},
+			{in.Language, []string{"de", "en"}},
+			{in.View, []string{"cards", "rows"}},
+			{in.Sort, []string{"changed", "created", "name"}},
+			{in.TaskSort, []string{"changed", "created", "name"}},
+		} {
+			if choice.value != nil && !slices.Contains(choice.allowed, *choice.value) {
+				return nil, errInvalid
+			}
 		}
-		_, err := s.db.Exec(`UPDATE users SET theme = coalesce(?, theme), language = coalesce(?, language), scopes = coalesce(?, scopes) WHERE id = ?`, in.Theme, in.Language, in.Scopes, c.user.ID)
+		_, err := s.db.Exec(`UPDATE users SET theme = coalesce(?, theme), language = coalesce(?, language), scopes = coalesce(?, scopes),
+			list_view = coalesce(?, list_view), list_sort = coalesce(?, list_sort), task_sort = coalesce(?, task_sort) WHERE id = ?`, in.Theme, in.Language, in.Scopes, in.View, in.Sort, in.TaskSort, c.user.ID)
 		return ok, err
 	})
 
@@ -706,7 +722,7 @@ func (s *Server) accountRoutes() {
 		}
 		err = s.inTx(func(tx *sql.Tx) error {
 			if in.Role != u.Role {
-				if err := leaveCourses(tx, u.ID); err != nil {
+				if _, err := leaveCourses(tx, u.ID, nil); err != nil {
 					return err
 				}
 			}
@@ -795,7 +811,14 @@ func (s *Server) accountRoutes() {
 		if u.ID == c.user.ID {
 			return nil, errInvalid
 		}
-		return ok, s.deleteUser(u, c.URL.Query().Get("tasks"))
+		// What happens to courses that have no other teacher.
+		var in struct{ Courses map[string]string }
+		if c.ContentLength != 0 {
+			if err := c.read(&in); err != nil {
+				return nil, err
+			}
+		}
+		return ok, s.deleteUser(u, in.Courses)
 	})
 }
 
@@ -819,40 +842,66 @@ func checkRole(by *User, role *string, admin *bool) error {
 	return nil
 }
 
-// leaveCourses is for somebody who gets another role.
-func leaveCourses(tx *sql.Tx, user string) error {
-	if owns, err := has(tx, `SELECT 1 FROM tasks t WHERE owner_id = ? AND `+inUse, user); err != nil {
-		return err
-	} else if owns {
-		return refuse(http.StatusConflict, "has-tasks")
+// leaveCourses is for somebody who gets another role or is deleted. The tasks
+// they have given to a course go to another teacher there. For each course
+// without another one, next has the teacher who gets it, or "delete". It
+// returns the projects that are gone, for forget.
+func leaveCourses(tx *sql.Tx, user string, next map[string]string) ([]string, error) {
+	alone, err := strings1(tx, `SELECT id FROM courses c WHERE NOT EXISTS (SELECT 1 FROM course_teachers WHERE course_id = c.id AND user_id <> ?1)
+		AND (EXISTS (SELECT 1 FROM course_teachers WHERE course_id = c.id AND user_id = ?1)
+			OR EXISTS (SELECT 1 FROM task_courses tc JOIN tasks t ON t.id = tc.task_id WHERE tc.course_id = c.id AND t.owner_id = ?1))`, user)
+	if err != nil {
+		return nil, err
 	}
-	if _, err := tx.Exec(`DELETE FROM course_members WHERE user_id = ?`, user); err != nil {
-		return err
+	var gone []string
+	for _, course := range alone {
+		if next[course] == "delete" {
+			dropped, err := dropCourse(tx, course)
+			if err != nil {
+				return nil, err
+			}
+			gone = append(gone, dropped...)
+			continue
+		}
+		result, err := tx.Exec(`INSERT INTO course_teachers (course_id, user_id, substitute) SELECT ?, id, 0 FROM users WHERE id = ? AND id <> ? AND role = 'teacher'`, course, next[course], user)
+		if err != nil {
+			return nil, err
+		}
+		if count, _ := result.RowsAffected(); count == 0 {
+			return nil, refuse(http.StatusConflict, "only-teacher")
+		}
 	}
-	_, err := tx.Exec(`DELETE FROM course_teachers WHERE user_id = ?`, user)
-	return err
+	const alien = `(SELECT c.project_id FROM copies c JOIN tasks t ON t.id = c.task_id WHERE t.owner_id = ?1 AND c.user_id <> ?1)`
+	for _, query := range []string{
+		`UPDATE tasks SET owner_id = (SELECT ct.user_id FROM task_courses tc JOIN course_teachers ct ON ct.course_id = tc.course_id JOIN users u ON u.id = ct.user_id
+			WHERE tc.task_id = tasks.id AND ct.user_id <> ?1 ORDER BY u.disabled, ct.substitute, u.name COLLATE NOCASE LIMIT 1)
+			WHERE owner_id = ?1 AND id IN (SELECT task_id FROM task_courses)`,
+		`UPDATE projects SET owner_id = (SELECT owner_id FROM tasks t WHERE projects.id IN (t.template_id, t.solution_id) AND t.owner_id <> ?1)
+			WHERE owner_id = ?1 AND EXISTS (SELECT 1 FROM tasks t WHERE projects.id IN (t.template_id, t.solution_id) AND t.owner_id <> ?1)`,
+		// Also the row that a solution has had as a project of its own.
+		`UPDATE tasks SET owner_id = (SELECT owner_id FROM projects WHERE id = tasks.template_id) WHERE owner_id = ?1`,
+		// Tasks that are in no course any more, from older versions: whoever has begun one keeps that.
+		`UPDATE projects SET kind = 'private' WHERE id IN ` + alien,
+		`DELETE FROM results WHERE project_id IN ` + alien,
+		`DELETE FROM copies WHERE project_id IN ` + alien,
+		`DELETE FROM course_members WHERE user_id = ?1`,
+		`DELETE FROM course_teachers WHERE user_id = ?1`,
+	} {
+		if _, err := tx.Exec(query, user); err != nil {
+			return nil, err
+		}
+	}
+	_, err = tx.Exec(missingTasks)
+	return gone, err
 }
 
-// deleteUser removes an account with its projects. Those that are tasks of a
-// course go to another teacher, whom the request names.
-func (s *Server) deleteUser(u *User, heir string) error {
-	var projects []string
+// deleteUser removes an account with its projects. See leaveCourses for next.
+func (s *Server) deleteUser(u *User, next map[string]string) error {
+	var gone []string
 	err := s.inTx(func(tx *sql.Tx) error {
-		if owns, err := has(tx, `SELECT 1 FROM tasks t WHERE owner_id = ? AND `+inUse, u.ID); err != nil {
+		var err error
+		if gone, err = leaveCourses(tx, u.ID, next); err != nil {
 			return err
-		} else if owns {
-			if is, err := has(tx, `SELECT 1 FROM users WHERE id = ? AND id != ? AND role = 'teacher'`, heir, u.ID); err != nil {
-				return err
-			} else if !is {
-				return refuse(http.StatusConflict, "has-tasks")
-			}
-			if _, err := tx.Exec(`UPDATE projects SET owner_id = ?1 WHERE owner_id = ?2 AND EXISTS (SELECT 1 FROM tasks t WHERE projects.id IN (t.template_id, t.solution_id) AND `+inUse+`)`, heir, u.ID); err != nil {
-				return err
-			}
-			// Also the row that a solution has had as a project of its own.
-			if _, err := tx.Exec(`UPDATE tasks SET owner_id = ?1 WHERE owner_id = ?2 AND template_id IN (SELECT id FROM projects WHERE owner_id = ?1)`, heir, u.ID); err != nil {
-				return err
-			}
 		}
 		// Teachers can have copies of their own tasks.
 		if _, err := tx.Exec(`DELETE FROM copies WHERE user_id = ?`, u.ID); err != nil {
@@ -861,10 +910,11 @@ func (s *Server) deleteUser(u *User, heir string) error {
 		if _, err := tx.Exec(`DELETE FROM tasks WHERE owner_id = ?`, u.ID); err != nil {
 			return err
 		}
-		var err error
-		if projects, err = strings1(tx, `SELECT id FROM projects WHERE owner_id = ?`, u.ID); err != nil {
+		projects, err := strings1(tx, `SELECT id FROM projects WHERE owner_id = ?`, u.ID)
+		if err != nil {
 			return err
 		}
+		gone = append(gone, projects...)
 		if _, err := tx.Exec(`DELETE FROM projects WHERE owner_id = ?`, u.ID); err != nil {
 			return err
 		}
@@ -883,9 +933,5 @@ func (s *Server) deleteUser(u *User, heir string) error {
 	if err != nil {
 		return err
 	}
-	for _, id := range projects {
-		s.removeRepo(id)
-	}
-	s.rooms.recheck()
-	return nil
+	return s.forget(gone)
 }

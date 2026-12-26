@@ -57,7 +57,8 @@
 	{#if info.text}<Markdown text={info.text} />{/if}
 	{#if info.team && !account.isTeacher}<p>{m.task_team_text()}</p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
-	<p class="muted">{account.isTeacher && task.connection.info.mine ? m.task_own_text() : info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>
+	{#if account.isTeacher && task.connection.info.mine}<p class="muted">{m.task_own_text()}</p>
+	{:else if info.course}<p class="muted">{info.over ? m.task_after() : info.due ? m.task_before() : m.task_no_end()}</p>{/if}
 </section>
 
 {#if shown && file}

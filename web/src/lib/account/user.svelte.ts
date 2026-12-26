@@ -3,12 +3,19 @@ import type { Locale } from '../paraglide/runtime';
 import { scopes, setLanguage, theme, type Theme } from '../ui/theme.svelte';
 import { api, ApiError } from './api';
 
+export type View = 'cards' | 'rows';
+export type Sort = 'changed' | 'created' | 'name';
+
 /** null: never chosen, so it is as this browser has it. */
 interface Settings {
 	theme: Theme | null;
 	language: Locale | null;
 	/** Whether the code is coloured by its braces. */
 	scopes: boolean | null;
+	/** How projects and tasks are listed. */
+	view: View | null;
+	sort: Sort | null;
+	taskSort: Sort | null;
 }
 
 export type External = 'iserv' | 'ldap';
@@ -44,6 +51,11 @@ class Account {
 	user = $state.raw<User | null>(null);
 	/** Whose tasks the user has looked at last. */
 	course: string | null = null;
+	/** How projects and tasks are listed. */
+	view = $state<View>('rows');
+	/** Of projects. */
+	sort = $state<Sort>('changed');
+	taskSort = $state<Sort>('created');
 	readonly isTeacher = $derived(this.user?.role === 'teacher');
 	readonly isStaff = $derived(this.isTeacher || !!this.user?.admin);
 
@@ -51,7 +63,7 @@ class Account {
 		if (__ACCOUNTS__) {
 			try {
 				const { user, setup, school, external, course, settings } = await api<{ user: User | null; setup: boolean; school: string; external: External[]; course: string | null; settings: Settings | null }>('GET', 'me');
-				Object.assign(this, { server: true, user, setup, school, external, course });
+				Object.assign(this, { server: true, user, setup, school, external, course, view: settings?.view ?? 'rows', sort: settings?.sort ?? 'changed', taskSort: settings?.taskSort ?? 'created' });
 				if (settings?.theme) theme.set(settings.theme);
 				if (settings && settings.scopes !== null) scopes.set(settings.scopes);
 				if (settings?.language) setLanguage(settings.language);
@@ -68,6 +80,11 @@ class Account {
 		this.course = course;
 		// Not worth a message: it is only where to begin the next time.
 		api('PUT', 'me/course', { course }).catch(() => {});
+	}
+
+	arrange(change: { view?: View; sort?: Sort; taskSort?: Sort }): void {
+		Object.assign(this, change);
+		void this.saveSettings(change);
 	}
 
 	/** Without an account, only this browser remembers them. */

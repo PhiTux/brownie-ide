@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Folder } from '../account/projects';
+	import { m } from '../paraglide/messages';
+	import { NO_FOLDER } from './FolderTree.svelte';
 
 	/** The chosen folder with those it is in, as a heading in one line. If that is too long, the outer ones are cut off. */
 	let { folders, chosen = $bindable(), all }: { folders: Folder[]; chosen: string | null; all: string } = $props();
@@ -20,7 +22,7 @@
 		<!-- From right to left, so that it is cut off on the left; what is in it is not. Links, since a button could only be cut off as a whole. -->
 		<span class="outer"><span>{#each path.slice(0, -1) as folder (folder.id)}<a href={location.hash || '#/'} onclick={(e) => (e.preventDefault(), (chosen = folder.id))}>{folder.name}</a><span aria-hidden="true">&nbsp;→&nbsp;</span>{/each}</span></span>
 	{/if}
-	<h1>{path.at(-1)?.name ?? all}</h1>
+	<h1 class={{ none: chosen === NO_FOLDER }}>{chosen === NO_FOLDER ? m.folder_top() : (path.at(-1)?.name ?? all)}</h1>
 </div>
 
 <style>
@@ -63,5 +65,8 @@
 		font-size: 28px;
 		letter-spacing: -0.01em;
 		overflow-wrap: anywhere;
+	}
+	.none {
+		font-style: italic;
 	}
 </style>

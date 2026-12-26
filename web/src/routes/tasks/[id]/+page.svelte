@@ -42,6 +42,15 @@
 			problem = explain(error);
 		}
 	}
+	async function remove() {
+		problem = '';
+		try {
+			await api('DELETE', `tasks/${id}/courses/${course!.id}`);
+			await goto('#/tasks');
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
 	async function run(what: () => Promise<unknown>) {
 		problem = '';
 		try {
@@ -79,13 +88,15 @@
 			{#if course}
 				<div class="page-head">
 					<p>
-						{course.due ? (course.due > Date.now() ? m.task_until({ time: momentOf(course.due) }) : m.task_over({ time: momentOf(course.due) })) : m.task_no_due()}{course.showSolution ? `. ${m.solution_released()}` : task.solution ? `. ${m.solution_locked()}` : ''}
+						{course.due ? (course.due > Date.now() ? m.task_until({ time: momentOf(course.due) }) : m.task_over({ time: momentOf(course.due) })) : course.published ? m.task_no_due() : m.publish_asks_due()}{course.showSolution ? `. ${m.solution_released()}` : task.solution ? `. ${m.solution_locked()}` : ''}
 					</p>
 					<div class="actions">
 						{#if course.showSolution}<button type="button" class="link-button" onclick={() => run(() => api('PUT', `tasks/${id}/courses/${course.id}`, { showSolution: false }))}>{m.solution_hide()}</button>
 						{:else if task.solution}<button type="button" class="link-button" onclick={() => (dialog = 'release')}>{m.solution_release()}</button>{/if}
-						<button type="button" class="link-button" onclick={() => (dialog = 'time')}>{m.task_edit_time()}</button>
-						{#if course.published}<button type="button" class="link-button" onclick={() => (dialog = 'withdraw')}>{m.publish_withdraw()}</button>{/if}
+						{#if course.published}
+							<button type="button" class="link-button" onclick={() => (dialog = 'time')}>{m.task_edit_time()}</button>
+							<button type="button" class="link-button" onclick={() => (dialog = 'withdraw')}>{m.publish_withdraw()}</button>
+						{/if}
 						<button type="button" class="link-button" onclick={() => (dialog = 'remove')}>{m.task_unassign()}</button>
 					</div>
 				</div>
@@ -106,11 +117,11 @@
 {:else if task && dialog === 'assign'}
 	<TaskFlow mode="assign" task={id} ondone={(made) => (made === id ? void refresh() : void goto(`#/tasks/${made}`))} onclose={close} />
 {:else if task && course && (dialog === 'time' || dialog === 'release' || dialog === 'publish-here')}
-	<TaskFlow mode={dialog === 'time' ? 'assign' : dialog === 'release' ? 'release' : 'publish'} task={id} course={course.id} ondone={refresh} onclose={close} />
+	<TaskFlow mode={dialog === 'publish-here' ? 'publish' : dialog} task={id} course={course.id} ondone={refresh} onclose={close} />
 {:else if task && course && dialog === 'withdraw'}
 	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: task.title })} action={m.publish_withdraw()} onconfirm={() => run(() => api('PUT', `tasks/${id}/courses/${course!.id}`, { published: false }))} onclose={close} />
 {:else if task && course && dialog === 'remove'}
-	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: task.title })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${id}/courses/${course!.id}`))} onclose={close} />
+	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: task.title, withdraw: m.publish_withdraw() })} action={m.task_unassign()} onconfirm={remove} onclose={close} />
 {/if}
 
 <style>

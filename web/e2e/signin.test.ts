@@ -55,8 +55,14 @@ test('set up IServ, log in with it, connect an account that is there', async ({ 
 	await page.goto(`${school.url}/#/projects`);
 	// It comes before the form.
 	await expect(page.getByRole('button').first()).toHaveText('Mit IServ anmelden');
+	// Below both ways, and the same for both.
+	const stay = page.getByRole('checkbox', { name: 'Angemeldet bleiben', exact: true });
+	await expect(stay).toHaveCount(2);
+	await stay.first().check();
+	await expect(stay.last()).toBeChecked();
 	await page.getByRole('button', { name: 'Mit IServ anmelden' }).click();
 	await expect(page).toHaveURL(`${school.url}/#/projects`);
+	expect((await page.context().cookies(school.url)).some((cookie) => cookie.expires > Date.now() / 1000 + 86_400)).toBe(true);
 	await page.getByRole('button', { name: `Nora ${id}` }).click();
 	await expect(page.getByRole('menuitem', { name: 'Abmelden' })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Passwort ändern' })).toHaveCount(0);

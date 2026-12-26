@@ -9,7 +9,8 @@ import { account } from './user.svelte';
 
 export interface ProjectInfo {
 	id: string;
-	kind: 'private' | 'solution' | 'copy';
+	/** template: what a course has as a task, a copy of a private project. */
+	kind: 'private' | 'template' | 'solution' | 'copy';
 	name: string;
 	/** Of a copy, or of what the user teaches with. */
 	task: string | null;

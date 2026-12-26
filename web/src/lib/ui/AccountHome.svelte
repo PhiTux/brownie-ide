@@ -9,9 +9,10 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import FolderDialog from './FolderDialog.svelte';
 	import FolderPath from './FolderPath.svelte';
-	import FolderTree, { isIn } from './FolderTree.svelte';
+	import FolderTree, { isIn, stillThere } from './FolderTree.svelte';
 	import Header from './Header.svelte';
 	import ImportArea from './ImportArea.svelte';
+	import ListOptions, { inOrder } from './ListOptions.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import PickProjectDialog from './PickProjectDialog.svelte';
@@ -24,7 +25,7 @@
 	let folders = $state.raw<Folder[]>([]);
 	let projects = $state.raw<ServerEntry[] | null>(null);
 	let problem = $state('');
-	/** The folder that is shown, or null for all projects. */
+	/** The folder that is shown, NO_FOLDER, or null for all projects. */
 	let chosen = $state<string | null>(null);
 	let search = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
@@ -50,7 +51,7 @@
 	async function refresh() {
 		try {
 			({ folders, projects } = await listProjects());
-			if (chosen && !folders.some((folder) => folder.id === chosen)) chosen = null;
+			chosen = stillThere(folders, projects.map((p) => p.folder), chosen);
 		} catch (error) {
 			problem = explain(error);
 			await account.refresh(); // logged out meanwhile?
@@ -60,11 +61,15 @@
 	const nameOf = (id: string | null) => folders.find((folder) => folder.id === id)?.name;
 	const shown = $derived.by(() => {
 		const words = search.trim().toLowerCase();
-		return (projects ?? []).filter((p) => isIn(folders, p.folder, chosen) && p.name.toLowerCase().includes(words));
+		return inOrder(
+			(projects ?? []).filter((p) => isIn(folders, p.folder, chosen) && p.name.toLowerCase().includes(words)),
+			account.sort,
+			(p) => p.name
+		);
 	});
 
 	const open = (id: string) => goto(`#/s/${id}`);
-	const create = (fill: (project: Project) => void) => createProject(fill, chosen);
+	const create = (fill: (project: Project) => void) => createProject(fill, chosen || null);
 
 	async function createAndOpen(fill: (project: Project) => void) {
 		problem = '';
@@ -76,7 +81,7 @@
 	}
 
 	/** Whether it can become the solution of another project. */
-	const mayBecome = (entry: ServerEntry) => !!entry.task && !entry.solution && !entry.courses.length;
+	const mayBecome = (entry: ServerEntry) => !!entry.task && !entry.solution;
 	/** Projects that have no solution yet. */
 	const targets = (entry: ServerEntry) => (projects ?? []).filter((other) => other.task && !other.solution && other !== entry);
 
@@ -128,12 +133,15 @@
 					<button type="button" class="button primary" onclick={() => (dialog = { kind: 'new' })}>{m.home_new()}</button>
 				</div>
 			</div>
-			<p class="muted">{account.isTeacher ? m.home_private_teacher() : m.home_private()}</p>
+			<div class="page-head">
+				<p class="muted">{account.isTeacher ? m.home_private_teacher() : m.home_private()}</p>
+				<ListOptions order="sort" />
+			</div>
 			{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 			{#if projects}
-				<ul>
+				<ul class={account.view}>
 					{#each shown as entry (entry.id)}
-						<ProjectCard id={entry.id} href="#/s/{entry.id}" name={entry.name} changed={entry.changed} summary={entry.summary} folder={entry.folder !== chosen ? nameOf(entry.folder) : undefined} courses={entry.courses} solution={entry.solution} onmenu={(anchor) => projectMenu(entry, anchor)} />
+						<ProjectCard id={entry.id} href="#/s/{entry.id}" name={entry.name} changed={entry.changed} created={account.sort === 'created' ? entry.created : undefined} row={account.view === 'rows'} summary={entry.summary} folder={entry.folder !== chosen ? nameOf(entry.folder) : undefined} courses={entry.courses} solution={entry.solution} onmenu={(anchor) => projectMenu(entry, anchor)} />
 					{/each}
 				</ul>
 				{#if !shown.length}<p>{search ? m.home_nothing_found() : m.home_empty()}</p>{/if}
@@ -217,6 +225,10 @@
 		gap: 20px;
 		margin: 0;
 		padding: 0;
+	}
+	ul.rows {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 8px;
 	}
 	@media (max-width: 600px) {
 		main {

@@ -62,8 +62,8 @@ type person struct {
 	Teacher bool   `json:"teacher"`
 }
 
-// ownerOf returns whose project that is. Solutions belong to another project
-// and are not shared.
+// ownerOf returns whose project that is. Tasks and
+// solutions belong to the teachers of a course and are not shared.
 func (s *Server) ownerOf(project string) (owner, kind string, err error) {
 	err = s.db.QueryRow(`SELECT owner_id, kind FROM projects WHERE id = ? AND kind IN ('private', 'copy')`, project).Scan(&owner, &kind)
 	return
@@ -94,7 +94,7 @@ func (s *Server) shareRoutes() {
 				continue
 			}
 			visitor := sharing{Project: at.project, User: at.user, State: "open", Present: true}
-			err := s.db.QueryRow(`SELECT p.name, u.name FROM projects p, users u WHERE p.id = ? AND p.owner_id = ? AND p.kind IN ('private', 'copy') AND u.id = ? AND u.id <> p.owner_id`,
+			err := s.db.QueryRow(`SELECT p.name, u.name FROM projects p, users u WHERE p.id = ? AND p.owner_id = ? AND p.kind IN ('private', 'template', 'copy') AND u.id = ? AND u.id <> p.owner_id`,
 				at.project, c.user.ID, at.user).Scan(&visitor.Name, &visitor.Person)
 			if err == nil {
 				owned = append(owned, visitor)

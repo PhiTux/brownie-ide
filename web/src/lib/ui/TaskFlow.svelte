@@ -4,12 +4,14 @@
 	import type { TaskDetails } from '../account/teaching';
 	import AssignDialog from './AssignDialog.svelte';
 	import Dialog from './Dialog.svelte';
+	import { inAWeek } from './DueField.svelte';
 	import PublishDialog from './PublishDialog.svelte';
+	import TimeDialog from './TimeDialog.svelte';
 
 	interface Props {
 		task: string;
-		/** assign: gives it to a course, or changes until when; release: shows the solution to a course; publish: shows the task to a course, or without one what has changed. */
-		mode: 'assign' | 'release' | 'publish';
+		/** assign: gives it to a course, as a draft; time: changes until when; release: shows the solution to a course; publish: shows the task to a course and asks until when, or without a course shows what has changed. */
+		mode: 'assign' | 'time' | 'release' | 'publish';
 		course?: string;
 		/** Of the course, for a new task. */
 		folder?: string | null;
@@ -17,35 +19,45 @@
 		ondone: (task: string) => void;
 		onclose: () => void;
 	}
-	let { task, mode, course, folder, ondone, onclose }: Props = $props();
+	let { task, mode, course, folder = null, ondone, onclose }: Props = $props();
 	let details = $state.raw<TaskDetails | null>(null);
-	let publishing = $state(false);
+	let dialog = $state<'assign' | 'time' | 'publish' | null>(null);
 	let problem = $state('');
+	/** Nothing can be asked again after these. */
+	const orProblem = (what: Promise<void>) => what.catch((error) => void ((dialog = null), (problem = explain(error))));
+	/** Until when, as it is proposed. To publish without an end is always a choice. */
+	const due = $derived(details?.course?.due ?? (mode === 'publish' ? inAWeek() : null));
+
+	function done(id = task) {
+		ondone(id);
+		onclose();
+	}
 	async function change(what: object) {
-		try {
-			await api('PUT', `tasks/${task}/courses/${course}`, what);
-			ondone(task);
-			onclose();
-		} catch (error) {
-			problem = explain(error);
-		}
+		await api('PUT', `tasks/${task}/courses/${course}`, what);
+		done();
+	}
+	async function assign(to: string) {
+		done((await api<{ task: string }>('POST', `tasks/${task}/courses`, { course: to, folder })).task);
 	}
 	/** What follows once students can get the present state. */
-	function published() {
-		if (mode === 'release') return void change({ showSolution: true });
-		if (course) return void change({ published: true });
-		ondone(task);
-		onclose();
+	function published(due?: number | null) {
+		if (mode === 'release') void orProblem(change({ showSolution: true }));
+		else if (course) void orProblem(change({ published: true, due }));
+		else done();
 	}
 	// svelte-ignore state_referenced_locally
 	api<TaskDetails>('GET', `tasks/${task}`).then(
 		(answer) => {
 			details = answer;
-			if (mode === 'assign') return;
 			const { published: last } = answer;
+			if (mode === 'assign') {
+				if (course) void orProblem(assign(course));
+				else dialog = 'assign';
+			} else if (mode === 'time') dialog = 'time';
 			// Without a course, it is about what has changed.
-			if (!last || (mode === 'release' ? !last.solution : !course || answer.changes.length)) publishing = true;
-			else published();
+			else if (!last || (mode === 'release' ? !last.solution : !course || answer.changes.length)) dialog = 'publish';
+			else if (mode === 'release') published();
+			else dialog = 'time';
 		},
 		(error) => (problem = explain(error))
 	);
@@ -56,8 +68,11 @@
 		<p class="error-text" role="alert">{problem}</p>
 		{#snippet actions()}<button type="button" class="button" onclick={onclose}>{m.action_close()}</button>{/snippet}
 	</Dialog>
-{:else if details && publishing}
-	<PublishDialog task={details} quick={!details.published} onpublished={published} {onclose} />
-{:else if details && mode === 'assign'}
-	<AssignDialog task={details} {course} {folder} onsaved={(made) => (ondone(made), onclose())} {onclose} />
+{:else if details && dialog === 'publish'}
+	<PublishDialog task={details} quick={!details.published} due={mode === 'publish' && course ? due : undefined} onpublished={published} {onclose} />
+{:else if details && dialog === 'assign'}
+	<AssignDialog task={details} onassign={assign} {onclose} />
+{:else if details && dialog === 'time'}
+	{const publishing = $derived(mode === 'publish')}
+	<TimeDialog title={publishing ? m.publish_title() : m.task_edit_time()} action={publishing ? m.publish_action() : m.action_save()} {due} onsave={(due) => change(publishing ? { published: true, due } : { due })} {onclose} />
 {/if}

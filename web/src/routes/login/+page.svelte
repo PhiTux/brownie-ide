@@ -26,8 +26,13 @@
 	}
 </script>
 
+{#snippet stayBox()}
+	<label class="check"><input type="checkbox" bind:checked={stay} />{m.login_stay()}</label>
+{/snippet}
+
 {#snippet first()}
 	<button type="button" class="button primary" onclick={() => location.assign(`api/signin/iserv${stay ? '?stay=1' : ''}`)}>{m.login_iserv()}</button>
+	{@render stayBox()}
 {/snippet}
 
 {#if account.user && problem}
@@ -42,7 +47,7 @@
 			<input class="input" autofocus={!iserv} required autocomplete="username" autocapitalize="none" spellcheck="false" bind:value={login} />
 		</label>
 		<PasswordField label={m.login_password()} required autocomplete="current-password" bind:value={password} />
-		<label class="check"><input type="checkbox" bind:checked={stay} />{m.login_stay()}</label>
+		{@render stayBox()}
 		{#snippet more()}
 			<a href="#/register">{m.register_link()}</a><a href="#/">{m.login_without()}</a>
 		{/snippet}

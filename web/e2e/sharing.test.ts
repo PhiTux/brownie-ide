@@ -22,8 +22,7 @@ test('a request during the working time, and writing together', async ({ browser
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
 	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
-	const { task } = await school.project('Zusammen');
-	await school.assign(task, course, Date.now() + 3_600_000);
+	const { task } = await school.assign((await school.project('Zusammen')).task, course, Date.now() + 3_600_000);
 	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
 
 	const student = await school.open(browser, mira.login);
@@ -133,13 +132,13 @@ test('a software project that two students write', async ({ browser, school }) =
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id, ben.id] });
 	const title = `Spiel ${mira.login}`;
-	const { project, task } = await school.project(title);
+	const { project, task: original } = await school.project(title);
 	const teacher = await school.open(browser, 'lea');
 	await teacher.goto(`/#/s/${project}`);
 	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
 	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByRole('checkbox', { name: 'Softwareprojekt' }).check()]);
+	const { task } = await school.assign(original, course, null);
 	await teacher.goto(`/#/tasks/${task}`);
-	await school.assign(task, course, null);
 	await school.api('POST', `tasks/${task}/publish`, { list: [{ id: '1', class: 'T', name: 'Ein Test' }], hidden: [], classes: { T: 'AAAA' } });
 
 	const one = await school.open(browser, mira.login);
