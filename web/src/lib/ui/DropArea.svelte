@@ -30,10 +30,12 @@
 
 	interface Props {
 		text: string;
+		/** Says that nothing can be dropped here; the text says why. */
+		refused?: string;
 		/** Gets a promise, as reading a folder may fail. */
 		ondropped: (files: Promise<Chosen[]>) => void;
 	}
-	let { text, ondropped }: Props = $props();
+	let { text, refused, ondropped }: Props = $props();
 	let dragging = $state(false);
 	const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
 </script>
@@ -56,7 +58,7 @@
 		ondropped(filesOf(e.dataTransfer!));
 	}}
 />
-{#if dragging}<div class="drop">{text}</div>{/if}
+{#if dragging}<div class={['drop', { refused }]}>{#if refused}<p>{refused}</p><small>{text}</small>{:else}{text}{/if}</div>{/if}
 
 <style>
 	.drop {
@@ -73,5 +75,18 @@
 		font-weight: 700;
 		text-align: center;
 		pointer-events: none;
+	}
+	.refused {
+		align-content: center;
+		gap: 16px;
+		border-color: var(--error);
+	}
+	.refused p {
+		color: var(--error);
+	}
+	small {
+		max-width: 34em;
+		font-size: 20px;
+		font-weight: 500;
 	}
 </style>

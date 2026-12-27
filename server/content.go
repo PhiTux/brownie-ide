@@ -21,12 +21,14 @@ type content struct {
 	binaries  map[string][]byte
 	positions map[string]position
 	packages  map[string]map[string]string // package.bluej by directory
+	// Those that were made on purpose; they may be empty.
+	directories map[string]bool
 }
 
 type position struct{ x, y int }
 
 func newContent(name string) *content {
-	return &content{name: name, texts: map[string]string{}, binaries: map[string][]byte{}, positions: map[string]position{}, packages: map[string]map[string]string{}}
+	return &content{name: name, texts: map[string]string{}, binaries: map[string][]byte{}, positions: map[string]position{}, packages: map[string]map[string]string{}, directories: map[string]bool{}}
 }
 
 func number(value any) int {
@@ -96,6 +98,11 @@ func readContent(doc *crdt.Doc) *content {
 		}
 		c.packages[directory] = result
 	}
+	for _, directory := range doc.GetMap("directories").Keys() {
+		if safePath(directory) {
+			c.directories[directory] = true
+		}
+	}
 	return c
 }
 
@@ -124,7 +131,7 @@ func contentOf(state []byte) (*content, error) {
 // newState makes a document without a past.
 func newState(c *content) []byte {
 	doc := crdt.New()
-	info, files, diagram, packages := doc.GetMap("info"), doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages")
+	info, files, diagram, packages, directories := doc.GetMap("info"), doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages"), doc.GetMap("directories")
 	doc.Transact(func(txn *crdt.Transaction) {
 		info.Set(txn, "name", c.name)
 		if c.language != "" {
@@ -145,6 +152,9 @@ func newState(c *content) []byte {
 				properties[key] = value
 			}
 			packages.Set(txn, directory, properties)
+		}
+		for _, directory := range slices.Sorted(maps.Keys(c.directories)) {
+			directories.Set(txn, directory, true)
 		}
 	})
 	return doc.EncodeStateAsUpdate()

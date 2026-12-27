@@ -20,7 +20,7 @@
 		readonly debugOutdated: boolean;
 	}
 	/** compile: what else is to happen when the user saves. */
-	let { workspace, language, compile = () => {}, awareness, fixed }: { workspace: Host; language: CodeLanguage; compile?: () => void; awareness?: Awareness; fixed?: boolean } = $props();
+	let { workspace, language, compile = () => {}, awareness, fixed, empty = m.editor_empty() }: { workspace: Host; language: CodeLanguage; compile?: () => void; awareness?: Awareness; fixed?: boolean; /** What to do while nothing is open. */ empty?: string } = $props();
 	let host: HTMLElement;
 	let editor: Editor | null = null;
 	const undo = new Map<Y.Text, Y.UndoManager>();
@@ -71,7 +71,7 @@
 
 <div class="editor" bind:this={host} hidden={!text} {@attach zoomable}></div>
 {#if text}<Zoom />{/if}
-{#if !text}<p>{m.editor_empty()}</p>{/if}
+{#if !text}<p>{empty}</p>{/if}
 
 <style>
 	.editor {

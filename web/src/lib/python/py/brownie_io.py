@@ -139,13 +139,9 @@ def flush():
         stream.flush()
 
 
-#: While functions of atexit run after the user has stopped the program: they are not to wait for anything.
-stopped = False
-
-
 def pause(milliseconds):
     """Lets time pass, or less of it if something has happened."""
-    if host.wait(milliseconds) or stopped:
+    if host.wait(milliseconds):
         raise KeyboardInterrupt
 
 

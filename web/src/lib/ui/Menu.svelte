@@ -31,30 +31,41 @@
 		choices?: MenuChoice[];
 		more?: MenuItem[];
 	}
+
+	/** From what the last menu opened. */
+	let latest: HTMLElement | null = null;
 </script>
 
 <script lang="ts">
 	let { label, anchor, at, main, empty, groups = [], choices = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
 	let opened = $state<string | null>(null);
+	// svelte-ignore state_referenced_locally
+	const from = anchor;
 
 	function place(menu: HTMLElement) {
+		latest = anchor;
 		menu.showPopover();
 		const update = () => {
-			const from = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect();
+			const box = at ? new DOMRect(at.x, at.y, 0, 0) : anchor.getBoundingClientRect();
 			const { offsetWidth: width, scrollHeight } = menu;
-			const below = innerHeight - from.bottom - 16;
-			const above = from.top - 16;
+			const below = innerHeight - box.bottom - 16;
+			const above = box.top - 16;
 			const down = below >= Math.min(scrollHeight, 260) || below >= above;
 			const room = Math.max(120, down ? below : above);
 			menu.style.maxHeight = `${room}px`;
-			menu.style.left = `${Math.max(8, Math.min(from.left, innerWidth - width - 8))}px`;
-			menu.style.top = down ? `${from.bottom + 6}px` : `${from.top - Math.min(scrollHeight, room) - 6}px`;
+			menu.style.left = `${Math.max(8, Math.min(box.left, innerWidth - width - 8))}px`;
+			menu.style.top = down ? `${box.bottom + 6}px` : `${box.top - Math.min(scrollHeight, room) - 6}px`;
 		};
 		update();
 		const observer = new ResizeObserver(update);
 		for (const child of menu.children) observer.observe(child);
 		menu.querySelector<HTMLElement>('[role^=menuitem]')?.focus({ preventScroll: true });
 		return () => observer.disconnect();
+	}
+
+	/** The browser tells this a little later. If a click has opened the menu of something else by then, that one stays. */
+	function ontoggle(this: HTMLElement, e: ToggleEvent) {
+		if (e.newState === 'closed' && (this.isConnected || latest === from)) onclose();
 	}
 
 	function onkeydown(e: KeyboardEvent) {
@@ -88,9 +99,7 @@
 	aria-label={label}
 	{@attach place}
 	{onkeydown}
-	ontoggle={(e) => {
-		if (e.newState === 'closed') onclose();
-	}}
+	{ontoggle}
 >
 	<div>
 		{#each main as item, i (i)}{@render entry(item)}{:else}{#if empty}<p>{empty}</p>{/if}{/each}

@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import type { Page } from '@playwright/test';
-import { choose, expect, password, test } from './accounts';
+import { choose, expect, password, test, openFile } from './accounts';
 
 const status = { saved: 'Im Konto gespeichert' };
 
@@ -127,8 +127,8 @@ test('two devices, the history, and going back', async ({ browser, school }) => 
 	await two.goto('/#/projects');
 	await two.getByRole('link', { name: 'Ampel' }).click();
 	const code = (page: typeof one) => page.locator('.cm-content');
-	await one.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Lampe' }).click();
-	await two.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Lampe' }).click();
+	await openFile(one, 'Lampe');
+	await openFile(two, 'Lampe');
 
 	// First a version of the start.
 	await one.getByRole('button', { name: 'Verlauf' }).click();
@@ -204,7 +204,7 @@ test('goes on after the connection was lost, and ends with the session', async (
 	down = true;
 	await cut();
 	await expect(saved).toContainText('Keine Verbindung');
-	await page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Lampe' }).click();
+	await openFile(page, 'Lampe');
 	await page.locator('.cm-content').click();
 	await page.keyboard.type('offline');
 	down = false;
@@ -212,7 +212,7 @@ test('goes on after the connection was lost, and ends with the session', async (
 	const second = await school.open(browser, login);
 	await second.getByRole('link', { name: 'Meine Projekte' }).click();
 	await second.getByRole('link', { name: 'Ampel' }).click();
-	await second.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Lampe' }).click();
+	await openFile(second, 'Lampe');
 	await expect(second.locator('.cm-content')).toContainText('offline');
 
 	// Another password ends every session.
@@ -339,6 +339,21 @@ test('the list of accounts is sorted, and only it scrolls', async ({ browser, sc
 	await head('Benutzername').getByRole('button').click();
 	await expect(first).toHaveText(`Person 40 ${unique}`);
 	await expect(page.getByRole('row').nth(1)).toContainText(new Date().toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }));
+
+	// With a menu open, one click opens the one of somebody else, and one more closes it.
+	const size = page.viewportSize()!;
+	await page.setViewportSize({ ...size, height: 1100 }); // it opens downwards and covers no button above
+	const menuOf = (row: number) => page.getByRole('row').nth(row).getByRole('button', { name: 'Mehr zu' });
+	for (const row of [5, 3, 1]) {
+		const name = await page.getByRole('rowheader').nth(row - 1).textContent();
+		await menuOf(row).click();
+		await page.waitForTimeout(200); // the one before is closed a little later
+		await expect(page.getByRole('menu')).toHaveAccessibleName(name!.trim());
+	}
+	await menuOf(1).click();
+	await page.waitForTimeout(200);
+	await expect(page.getByRole('menu')).toHaveCount(0);
+	await page.setViewportSize(size);
 
 	// The search and the names of the columns stay.
 	expect([await scrolls('page'), await scrolls('list')]).toEqual([false, true]);

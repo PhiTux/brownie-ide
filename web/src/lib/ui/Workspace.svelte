@@ -158,7 +158,7 @@
 		if (workspace.compiling) return m.runtime_compiling();
 		return workspace.running ? m.runtime_running() : null;
 	});
-	const tabs = $derived([...workspace.sources.keys(), ...workspace.textFiles]);
+	const titleOf = (path: string) => (path.endsWith('.java') ? className(path) : path);
 </script>
 
 <svelte:window {onkeydown} />
@@ -242,13 +242,17 @@
 			<div class={['card code', { sized: codeShare !== null }]} style:--share={codeShare}>
 				<div class="files">
 					<nav aria-label={m.editor_files()}>
-					{#each tabs as path (path)}
-						<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)} {@attach !path.endsWith('.java') && mayChange && contextMenu((anchor) => openFileMenu(path, anchor))}>{path.endsWith('.java') ? className(path) : path}</button>
+					{#each workspace.tabs as path (path)}
+						<!-- With the middle button as well, as in browsers. -->
+						<div class={['tab', { chosen: workspace.active === path }]} role="presentation" onmousedown={(e) => e.button === 1 && e.preventDefault()} onauxclick={(e) => e.button === 1 && workspace.closeTab(path)}>
+							<button type="button" aria-current={workspace.active === path ? 'true' : undefined} onclick={() => (workspace.active = path)} {@attach !path.endsWith('.java') && mayChange && contextMenu((anchor) => openFileMenu(path, anchor))}>{titleOf(path)}</button>
+							<button type="button" class="close" aria-label={m.tab_close({ name: titleOf(path) })} title={m.tab_close({ name: titleOf(path) })} onclick={() => workspace.closeTab(path)}><CloseIcon /></button>
+						</div>
 					{/each}
 					</nav>
 					{#if mayChange}<button type="button" class="button plain small" title={m.editor_format_title()} disabled={!workspace.active?.endsWith('.java')} onclick={() => editor.format()}>{m.editor_format()}</button>{/if}
 				</div>
-				<Editor {workspace} language={javaCode(workspace)} compile={() => void workspace.compile()} fixed={!mayChange} awareness={connection?.awareness} bind:this={editor} />
+				<Editor {workspace} language={javaCode(workspace)} compile={() => void workspace.compile()} fixed={!mayChange} awareness={connection?.awareness} empty={part === 'diagram' ? undefined : m.editor_empty_diagram()} bind:this={editor} />
 			</div>
 			<Splitter name="code" label={m.split_code()} bind:share={codeShare} min={[130, 150]} />
 			<Output {workspace} hiddenTests={task?.info.hidden} />
@@ -267,7 +271,7 @@
 	<ClassDialog tests={workspace.options.mayTest} problemWith={(name) => workspace.nameProblem(name)} ondone={(name, kind) => createClass(name, kind, near)} onclose={close} />
 {:else if dialog?.kind === 'rename-class'}
 	{const path = $derived(dialog.path)}
-	<ClassDialog current={className(path)} problemWith={(name) => workspace.nameProblem(name, path)} ondone={(name) => (workspace.active = project.renameClass(path, name))} onclose={close} />
+	<ClassDialog current={className(path)} problemWith={(name) => workspace.nameProblem(name, path)} ondone={(name) => workspace.renameClass(path, name)} onclose={close} />
 {:else if dialog?.kind === 'delete-class'}
 	{const path = $derived(dialog.path)}
 	<ConfirmDialog title={m.class_delete()} text={m.class_delete_text({ name: className(path) })} onconfirm={() => project.remove(path)} onclose={close} />
@@ -445,6 +449,40 @@
 	nav button[aria-current] {
 		border-bottom-color: var(--accent);
 		font-weight: 700;
+	}
+	.tab {
+		display: flex;
+		border-bottom: 3px solid transparent;
+	}
+	.tab.chosen {
+		border-bottom-color: var(--accent);
+	}
+	.tab:hover {
+		background: var(--hover);
+	}
+	.tab button {
+		min-height: 43px;
+		padding-right: 4px;
+		border-bottom: 0;
+	}
+	.tab .close {
+		display: inline-flex;
+		width: 30px;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
+		color: var(--muted);
+	}
+	.tab .close:hover {
+		color: var(--ink);
+	}
+	.tab .close :global(svg) {
+		width: 11px;
+		height: 11px;
+	}
+	/* Also without tabs, the button next to them stays where it is. */
+	.files {
+		min-height: 47px;
 	}
 	@media (max-width: 900px) {
 		main {

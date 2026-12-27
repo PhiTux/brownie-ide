@@ -498,7 +498,7 @@ test('suggestions while typing, also in code with mistakes', async ({ page }) =>
 		await page.keyboard.press('Enter');
 	};
 	const code = page.locator('.cm-content');
-	await page.getByRole('navigation').getByRole('button', { name: 'Ampel' }).click();
+	await classBox(page, 'Ampel').click();
 	await page.locator('.cm-line').nth(5).click();
 
 	await page.keyboard.type('        rot.');
@@ -603,8 +603,8 @@ test('files that are no classes are renamed and deleted at their tabs', async ({
 	const read = 'public class Leser { public static void main(String[] a) throws Exception { System.out.println(java.nio.file.Files.readString(java.nio.file.Path.of("neu.csv")) + "!"); } }';
 	await open(page, { 'Leser.java': read, 'alt.txt': 'eins', 'README.TXT': 'Hallo' });
 	const tabs = page.getByRole('navigation', { name: 'Dateien' });
-	await tabs.getByRole('button', { name: 'alt.txt' }).click();
-	await tabs.getByRole('button', { name: 'alt.txt' }).click({ button: 'right' });
+	await page.getByRole('list', { name: 'Weitere Dateien' }).getByRole('button', { name: 'alt.txt', exact: true }).click();
+	await tabs.getByRole('button', { name: 'alt.txt', exact: true }).click({ button: 'right' });
 	await menu(page, 'Umbenennen');
 	const name = page.getByRole('textbox', { name: 'Name der Datei' });
 	for (const [text, problem] of [
@@ -618,15 +618,46 @@ test('files that are no classes are renamed and deleted at their tabs', async ({
 	}
 	await name.fill('neu.csv');
 	await page.keyboard.press('Enter');
-	await expect(tabs.getByRole('button', { name: 'neu.csv' })).toHaveAttribute('aria-current', 'true');
+	await expect(tabs.getByRole('button', { name: 'neu.csv', exact: true })).toHaveAttribute('aria-current', 'true');
 	await expect(page.locator('.cm-content')).toHaveText('eins');
 	await page.getByRole('button', { name: 'Ausführen' }).click();
 	await expect(log(page)).toContainText('eins!');
 
-	await tabs.getByRole('button', { name: 'README.TXT' }).click({ button: 'right' });
+	await page.getByRole('list', { name: 'Weitere Dateien' }).getByRole('button', { name: 'README.TXT', exact: true }).click();
+	await tabs.getByRole('button', { name: 'README.TXT', exact: true }).click({ button: 'right' });
 	await menu(page, 'Löschen');
 	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
 	await expect(tabs).not.toContainText('README');
+});
+
+test('tabs are opened by the user, and can be closed', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A { }', 'B.java': 'public class B { }', 'C.java': 'public class C { }' });
+	const tabs = page.getByRole('navigation', { name: 'Dateien' });
+	const tab = (name: string) => tabs.getByRole('button', { name, exact: true });
+	await expect(tabs.getByRole('button')).toHaveCount(0);
+	await expect(page.getByText('Wähle links eine Klasse.')).toBeVisible();
+	for (const name of ['B', 'A', 'C']) await classBox(page, name).click();
+	await expect(tabs).toHaveText(/B\s*A\s*C/);
+	// A class with another name keeps its place.
+	await classBox(page, 'A').click({ button: 'right' });
+	await menu(page, 'Umbenennen');
+	await page.getByLabel('Name der Klasse').fill('Neu');
+	await page.keyboard.press('Enter');
+	await expect(tabs).toHaveText(/B\s*Neu\s*C/);
+	await expect(tab('Neu')).toHaveAttribute('aria-current', 'true');
+	// The next one is shown, or the one before.
+	await tabs.getByRole('button', { name: 'Neu schließen' }).click();
+	await expect(tab('C')).toHaveAttribute('aria-current', 'true');
+	await tab('C').click({ button: 'middle' });
+	await expect(page.locator('.cm-content')).toContainText('class B');
+	await tabs.getByRole('button', { name: 'B schließen' }).click();
+	await expect(page.getByText('Wähle links eine Klasse.')).toBeVisible();
+	await classBox(page, 'C').click();
+	await expect(page.locator('.cm-content')).toContainText('class C');
+	await expect(tabs).toHaveText(/^\s*C\s*$/);
+	// Of a single class, one wants to see the code.
+	await open(page, { 'Allein.java': 'public class Allein { }', 'notiz.txt': 'eins' }, 'Eins');
+	await expect(tab('Allein')).toHaveAttribute('aria-current', 'true');
 });
 
 test('blocks in the code have colours, unless they are switched off', async ({ page }) => {

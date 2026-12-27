@@ -56,7 +56,7 @@ test('a run can be looked at line by line, back and forth', async ({ page }) => 
 	await expect(log(page).locator('.later').first()).toHaveText('Ende\n');
 	await press(page, 'Schritt vor');
 	await expect(current(page)).toHaveText('        stand += betrag;');
-	await expect(page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Konto' })).toHaveAttribute('aria-current', 'true');
+	await expect(page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Konto', exact: true })).toHaveAttribute('aria-current', 'true');
 	await expect(panel(page)).toContainText('Statische Felder von Konto');
 
 	// The method that waits, and back.

@@ -103,6 +103,20 @@ export async function choose(page: Page, label: string, text: string) {
 	await page.getByRole('option', { name: text }).first().click();
 }
 
+/** A class in the diagram, which the task may cover. */
+export const classBox = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(`^(«.*» )?${name} (übersetzt|nicht übersetzt|Fehler)$`) });
+
+/** Shows a file: by its tab, or else in Java by its class in the diagram. */
+export async function openFile(page: Page, name: string) {
+	const tab = page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name, exact: true });
+	const diagram = page.getByRole('button', { name: 'Klassendiagramm', exact: true });
+	if (name.includes('.') || (await tab.count())) return tab.click();
+	const covered = (await diagram.count()) > 0 && (await diagram.getAttribute('aria-current')) !== 'true';
+	if (covered) await diagram.click();
+	await classBox(page, name).click();
+	if (covered) await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+}
+
 /** Playwright's global setup: builds the server once. */
 export default function setup() {
 	execFileSync('go', ['build', '-o', binary, '.'], { cwd: '../server' });

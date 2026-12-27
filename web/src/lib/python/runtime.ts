@@ -56,7 +56,11 @@ export class Python {
 	#files: Files = new Map();
 	/** What it is to have. */
 	#wanted: Files = new Map();
+	#directories: string[] = [];
+	/** The directories as the worker has got them. */
+	#made = '';
 	#timer: ReturnType<typeof setInterval> | undefined;
+	#running = false;
 	#closed = false;
 
 	private constructor(private readonly events: PythonEvents) {}
@@ -72,6 +76,7 @@ export class Python {
 		this.#output = new Messages(new Ring(shared.output));
 		this.#input = new Messages(new Ring(shared.input));
 		this.#files = new Map();
+		this.#made = '';
 		this.#worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 		this.#worker.onmessage = ({ data }: MessageEvent<Answer>) => this.#receive(data);
 		this.#worker.onerror = (event) => this.#restart('crashed', event.message);
@@ -108,6 +113,7 @@ export class Python {
 			case 'window':
 				return events.onWindow(new Picture(message.width, message.height, message.buffer));
 			case 'closed':
+				if (!this.#running) this.#rest();
 				return events.onWindow(null);
 			case 'caption':
 				return events.onCaption(message.text);
@@ -125,9 +131,16 @@ export class Python {
 		for (const { kind, data } of this.#output.read()) this.events.onOutput(kind, data);
 	};
 
+	/** Nothing comes any more until something runs again. */
+	#rest() {
+		clearInterval(this.#timer);
+		this.#timer = undefined;
+	}
+
 	#restart(reason: 'stopped' | 'crashed', message: string = reason): void {
 		if (this.#closed) return;
 		this.#read();
+		this.#rest();
 		this.#worker.terminate();
 		this.#speaker?.stop();
 		const waiting = [...this.#waiting.values()];
@@ -139,7 +152,8 @@ export class Python {
 	}
 
 	/** The files as they are now. The worker gets what has changed before it runs something. */
-	setFiles(files: Files) {
+	setFiles(files: Files, directories: string[] = []) {
+		this.#directories = directories;
 		this.#wanted = files;
 	}
 
@@ -148,21 +162,28 @@ export class Python {
 		for (const [path, data] of this.#wanted) if (this.#files.get(path) !== data) changed[path] = data;
 		const removed = [...this.#files.keys()].filter((path) => !this.#wanted.has(path));
 		this.#files = new Map(this.#wanted);
-		if (removed.length || Object.keys(changed).length) await this.#ask({ type: 'files', changed, removed });
+		const directories = this.#directories;
+		const made = directories.join('\n');
+		if (removed.length || Object.keys(changed).length || made !== this.#made) await this.#ask({ type: 'files', changed, removed, directories });
+		this.#made = made;
 	}
 
 	async #run(request: Request): Promise<Ended> {
 		this.#timer ??= setInterval(this.#read, 30);
+		this.#running = true;
+		let window = false;
 		try {
 			await this.#sync();
 			const ended: Ended = await this.#ask(request);
+			window = !!ended.window;
 			// What the program has written, the worker has already.
 			for (const path of ended.files?.removed ?? []) this.#files.delete(path);
 			for (const [path, data] of Object.entries(ended.files?.changed ?? {})) this.#files.set(path, data);
 			return ended;
 		} finally {
-			clearInterval(this.#timer);
-			this.#timer = undefined;
+			this.#running = false;
+			// Its buttons may still print something.
+			if (!window) this.#rest();
 			if (!this.#closed) this.#read();
 			this.#speaker?.stop();
 		}
@@ -174,8 +195,8 @@ export class Python {
 	}
 
 	/** Runs what was typed into the console. */
-	evaluate(source: string, { record = false } = {}): Promise<Ended> {
-		return this.#run({ type: 'evaluate', source, record });
+	evaluate(source: string): Promise<Ended> {
+		return this.#run({ type: 'evaluate', source });
 	}
 
 	complete(text: string): Promise<{ word: string; names: string[]; calls: string[] }> {

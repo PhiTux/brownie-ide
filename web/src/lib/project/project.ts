@@ -13,18 +13,21 @@ import { writeZip } from './zip';
  *   files     path → Y.Text, or Uint8Array for a binary file
  *   diagram   path of a class → { x, y }
  *   packages  directory → what package.bluej held
+ *   directories  those of a project in Python that somebody has made, as they may be empty
  */
 export class Project {
 	readonly info: Y.Map<string>;
 	readonly files: Y.Map<Y.Text | Uint8Array>;
 	readonly diagram: Y.Map<Position>;
 	readonly packages: Y.Map<Properties>;
+	readonly directories: Y.Map<boolean>;
 
 	constructor(readonly doc: Y.Doc = new Y.Doc()) {
 		this.info = doc.getMap('info');
 		this.files = doc.getMap('files');
 		this.diagram = doc.getMap('diagram');
 		this.packages = doc.getMap('packages');
+		this.directories = doc.getMap('directories');
 	}
 
 	get name(): string {
@@ -221,6 +224,26 @@ export class Project {
 		return target;
 	}
 
+	/** Removes a directory with all that is in it. */
+	removeDirectory(directory: string): void {
+		this.doc.transact(() => {
+			for (const path of [...this.files.keys()]) if (path.startsWith(`${directory}/`)) this.remove(path);
+			for (const other of [...this.directories.keys()]) if (other === directory || other.startsWith(`${directory}/`)) this.directories.delete(other);
+		});
+	}
+
+	/** Gives a directory another path, with all that is in it. */
+	moveDirectory(directory: string, target: string): void {
+		this.doc.transact(() => {
+			for (const path of [...this.files.keys()]) if (path.startsWith(`${directory}/`)) this.movePath(path, target + path.slice(directory.length));
+			for (const other of [...this.directories.keys()]) if (other === directory || other.startsWith(`${directory}/`)) {
+				this.directories.delete(other);
+				this.directories.set(target + other.slice(directory.length), true);
+			}
+			this.directories.set(target, true);
+		});
+	}
+
 	toZip(): Promise<Uint8Array> {
 		const files = exportFiles({
 			language: this.language,
@@ -229,6 +252,7 @@ export class Project {
 			positions: new Map(this.diagram),
 			packages: new Map(this.packages)
 		});
+		for (const directory of this.directories.keys()) files.set(`${directory}/`, new Uint8Array());
 		const root = fileName(this.name);
 		return writeZip(new Map([...files].map(([path, data]) => [`${root}/${path}`, data])));
 	}

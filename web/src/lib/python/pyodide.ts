@@ -11,6 +11,7 @@ export interface PyodideAPI {
 		readFile(path: string, options?: { encoding: 'utf8' }): Uint8Array | string;
 		mkdirTree(path: string): void;
 		unlink(path: string): void;
+		rmdir(path: string): void;
 		analyzePath(path: string): { exists: boolean };
 	};
 	canvas: { setCanvas2D(canvas: object): void };

@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import type { Page } from '@playwright/test';
-import { choose, expect, test } from './accounts';
+import { choose, classBox, expect, openFile, test } from './accounts';
 
 const KONTO = `public class Konto {
     private int stand;
@@ -27,7 +27,7 @@ public class GeheimTest {
 `;
 
 const editor = (page: Page) => page.locator('.cm-content');
-const file = (page: Page, name: string) => page.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name, exact: true }).click();
+const file = openFile;
 const files = (page: Page) => page.getByRole('navigation', { name: 'Dateien' });
 const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
 
@@ -76,7 +76,8 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.getByRole('button', { name: 'Lösung anlegen' }).click();
 	await teacher.getByRole('dialog').getByRole('button', { name: 'Lösung anlegen' }).click();
 	await expect(teacher.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
-	await expect(files(teacher).getByRole('button', { name: 'KontoTest', exact: true })).toBeVisible();
+	await teacher.getByRole('button', { name: 'Klassendiagramm', exact: true }).click();
+	await expect(classBox(teacher, 'KontoTest')).toBeVisible();
 	// More can be imported there.
 	await teacher.locator('input[type=file]').setInputFiles({ name: 'Zusatz.java', mimeType: 'text/plain', buffer: Buffer.from('public class Zusatz {}') });
 	await expect(files(teacher).getByRole('button', { name: 'Zusatz', exact: true })).toBeVisible();
@@ -204,6 +205,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await two.getByRole('link', { name: 'Lösung', exact: true }).click();
 	await expect(two.getByRole('heading', { name: 'Konto (Lösung)' })).toBeVisible();
 	await expect(two.getByRole('link', { name: 'Zu meinem Projekt' })).toHaveCount(0);
+	await file(two, 'Konto');
 	await expect(editor(two)).toContainText('stand += betrag');
 	const before = await editor(two).textContent();
 	await editor(two).click();
@@ -645,7 +647,7 @@ test('running tasks and those opened last come first, and a teacher works along'
 	await teacher.getByRole('link', { name: 'Jetzt', exact: true }).click();
 	await expect(teacher.getByRole('rowheader')).toHaveCount(1);
 	await teacher.getByRole('button', { name: 'Selbst weiterarbeiten' }).click();
-	await expect(files(teacher).getByRole('button', { name: 'Vorgemacht' })).toBeVisible();
+	await expect(files(teacher).getByRole('button', { name: 'Vorgemacht', exact: true })).toBeVisible();
 
 	// Removing a student warns first.
 	await teacher.goto(`/#/courses/${course}`);
@@ -682,7 +684,7 @@ test('a student starts over; without a text there is no tab for it', async ({ br
 	await page.getByRole('button', { name: 'Neue Klasse' }).click();
 	await page.getByRole('dialog').getByRole('textbox').fill('Meins');
 	await page.getByRole('button', { name: 'Anlegen' }).click();
-	await expect(files(page).getByRole('button', { name: 'Meins' })).toBeVisible();
+	await expect(files(page).getByRole('button', { name: 'Meins', exact: true })).toBeVisible();
 	await saved(page);
 	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
 
@@ -707,13 +709,15 @@ test('a student starts over; without a text there is no tab for it', async ({ br
 	await saved(page);
 	await expect(tab).toBeVisible();
 	await expect(page.getByText('Schreibe etwas.')).toBeVisible();
-	await expect(files(page).getByRole('button', { name: 'Meins' })).toHaveCount(0);
+	await expect(files(page).getByRole('button', { name: 'Meins', exact: true })).toHaveCount(0);
 
 	// What there was can be fetched back.
 	await page.getByRole('button', { name: 'Verlauf' }).click();
 	await page.getByRole('list', { name: 'Verlauf' }).getByRole('listitem').nth(1).getByRole('button').click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Ganzen Stand wiederherstellen' }).click();
-	await expect(files(page).getByRole('button', { name: 'Meins' })).toBeVisible();
+	await page.getByRole('dialog').getByRole('button', { name: 'Schließen' }).click();
+	await page.getByRole('button', { name: 'Klassendiagramm', exact: true }).click();
+	await expect(classBox(page, 'Meins')).toBeVisible();
 	await page.context().close();
 });
 
@@ -767,4 +771,29 @@ test('a task in Python', async ({ browser, school }) => {
 	// The teacher looks at it, and can run it.
 	await teacher.getByRole('link', { name: 'Schleifen', exact: true }).first().click();
 	await expect(teacher.getByText(/^Veröffentlicht/)).toBeVisible();
+});
+
+test('files dropped on the tasks: it says where they belong', async ({ browser, school }) => {
+	const [lena, mira] = [await school.person('Lena', 'teacher'), await school.person('Mira')];
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${lena.login}`, year: '' });
+	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	for (const [person, text] of [[lena, 'Danach machst du daraus hier im Kurs mit „Projekt als Aufgabe hinzufügen“ eine Aufgabe.'], [mira, 'Aufgaben stellt deine Lehrkraft.']] as const) {
+		const page = await school.open(browser, person.login);
+		await page.getByRole('link', { name: 'Aufgaben' }).click();
+		await expect(page.getByText('In diesem Kurs gibt es noch keine Aufgabe.')).toBeVisible();
+		const data = await page.evaluateHandle(() => {
+			const data = new DataTransfer();
+			data.items.add(new File(['class A {}'], 'A.java'));
+			return data;
+		});
+		await page.locator('body').dispatchEvent('dragover', { dataTransfer: data });
+		await expect(page.getByText('Aufgaben lassen sich nicht direkt hochladen')).toBeVisible();
+		await expect(page.getByText(text)).toBeVisible();
+		await page.locator('body').dispatchEvent('drop', { dataTransfer: data });
+		await expect(page.getByRole('dialog')).toContainText(text);
+		await page.getByRole('button', { name: 'Zu „Meine Projekte“' }).click();
+		await expect(page.getByRole('heading', { name: 'Meine Projekte' }).or(page.getByRole('button', { name: 'Neues Projekt' })).first()).toBeVisible();
+		await page.context().close();
+	}
 });

@@ -32,6 +32,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
   Ohne Ende (`due` NULL, 0 in `copy_due`) dürfen sie das von Anfang an.
+- Aufgaben lassen sich nicht direkt hochladen. Zieht man Dateien in den Aufgabenbereich, erklärt ein Hinweis den Weg über „Meine Projekte“
+  (`ui/NoDrop.svelte`).
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
 - Jedes Projekt einer Lehrkraft kann Aufgabe werden: Es hat eine Aufgabenstellung und auf Wunsch
   eine Lösung. Die Lösung ist ein eigenes Projekt, das nirgends einzeln aufgeführt wird und nur
@@ -57,6 +59,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   (`git.go`, Art steht im Commit). Der aktuelle Stand liegt in der Datenbank.
 - Ohne WebSocket gibt es nur eine Meldung (`Connection.blocked`), noch keinen Ersatzweg.
 - Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
+- In Java öffnet man Reiter selbst (Diagramm, „Weitere Dateien“) und schließt sie mit dem Kreuz. Anfangs ist nichts offen, außer es gibt genau
+  eine Klasse (`tabs` in `workspace.svelte.ts`).
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
 - Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
 - Zu jedem Konto gibt es eine gemeinsame Notiz (`notes`), die alle Lehrkräfte und Admins sehen und ändern. Hat sie inzwischen jemand
@@ -98,6 +102,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   in reinem Python kommen nur auf Wunsch von PyPI: `requirements.txt` im Projekt oder `micropip`, sonst lüde ein Tippfehler Fremdes.
   Ausgeliefert werden nur Python selbst und die häufigsten (`static/python`). Den Rest holt der Server bei Bedarf und prüft ihn
   (`packages.go`), auf GitHub Pages der Browser direkt von jsDelivr. Schüler erreichen so nur den eigenen Server, außer bei PyPI.
+- Ordner in Python-Projekten: verschieben durch Ziehen im Dateibaum (`ui/FileTree.svelte`) oder im Menü. Leere Ordner stehen in der Yjs-Map
+  `directories`, Programme sehen sie auch. Beim Umbenennen und Verschieben bleiben `import`-Zeilen, wie sie sind.
 - Ein Python-Programm darf Dateien schreiben: Neue und geänderte kommen danach ins Projekt, vorhandener Quelltext wird nie überschrieben.
 
 ## Aufbau
@@ -153,9 +159,14 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - SDL erwartet ein `window`. Das gibt es nur, während `screen.ts` ein Ereignis meldet, weil Bibliotheken sonst glauben, auf einer Webseite zu sein.
 - Neue Fassung von Pyodide: Adresse und Namen in `python.lock.json` ändern, dann `node scripts/python.mjs --update`. Ohne Zugang zu jsDelivr
   geht beides mit einem Verzeichnis: `BROWNIE_PYTHON` für den Bau, `BROWNIE_PACKAGES` (oder `-packages`) für den Server.
+- In Python debuggt man nur Programme, nicht die Eingaben in der Konsole (vom Projektinhaber so entschieden).
 - In Python zeichnet der Debugger auch auf, was ein Fenster von pygame, tkinter oder turtle bei jedem Schritt zeigt, und nur den Ordner der
   gestarteten Datei, außer man wählt auch die anderen. Anders als in Java gehören Klicks dazu. Von Objekten eigener Klassen, die eine aus einer
   Bibliothek erweitern (etwa `tk.Frame`), erscheinen nur die Attribute, die das Projekt selbst setzt.
+- Nach einem Python-Programm geht es in der Konsole weiter wie in Thonny: Funktionen von `atexit` laufen nur, wenn das Programm Python selbst
+  beendet (`exit()`), sonst bliebe etwa Jellys Welt in `mainloop()` hängen. Fenster von `tkinter` und `turtle` leben weiter, während die Konsole
+  wartet (`between` in `worker.ts`), dann ohne „Programm beendet“. Nach „Stopp“, `exit()` oder beim Debuggen stehen sie still.
+- Python-Projekte aus dem Unterricht, die laufen müssen, liegen in `test-worlds` (nicht im Repo). Jellys Welt (Klasse 8) ist durchprobiert.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
 - Erfolgreiches Übersetzen verwirft alle Objekte.

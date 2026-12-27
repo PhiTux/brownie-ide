@@ -377,6 +377,16 @@ def idle():
         tk.idle()
 
 
+def is_open():
+    tk = sys.modules.get("brownie_tkinter")
+    return bool(tk and tk.is_open())
+
+
+def between():
+    if tk := sys.modules.get("brownie_tkinter"):
+        tk.between()
+
+
 def silence():
     """After a program: its last picture stays, its sounds do not."""
     idle()

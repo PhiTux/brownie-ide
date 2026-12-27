@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { choose, expect, test } from './accounts';
+import { choose, expect, test, openFile } from './accounts';
 
 const editor = (page: Page) => page.locator('.code .cm-content');
 const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
@@ -48,7 +48,7 @@ test('a request during the working time, and writing together', async ({ browser
 	await expect(student.getByText(`${lena.name} sieht deinen Code und kann mitschreiben.`)).toBeVisible();
 
 	// Both write, see each other's cursor, and undo only their own.
-	await teacher.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Hund', exact: true }).click();
+	await openFile(teacher, 'Hund');
 	await write(teacher, '// Lehrkraft\n');
 	await expect(editor(student)).toContainText('// Lehrkraft');
 	await expect(student.locator('.cm-ySelectionInfo')).toHaveText(lena.name);
@@ -118,7 +118,7 @@ test('one user in two tabs', async ({ browser, school }) => {
 	await two.goto(one.url());
 	await saved(two);
 	await newClass(one, 'Hund');
-	await two.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Hund', exact: true }).click();
+	await openFile(two, 'Hund');
 	await write(two, '// zwei\n');
 	await expect(editor(one)).toContainText('// zwei');
 	// That is nobody else.
@@ -155,7 +155,7 @@ test('a software project that two students write', async ({ browser, school }) =
 	await expect(two.getByRole('heading', { name: `${mira.name}: ${title}` })).toBeVisible();
 	await expect(two.getByRole('button', { name: 'Testen' })).toBeVisible();
 	await expect(two.getByRole('button', { name: 'Einladen' })).toHaveCount(0);
-	await two.getByRole('navigation', { name: 'Dateien' }).getByRole('button', { name: 'Figur', exact: true }).click();
+	await openFile(two, 'Figur');
 	await write(two, '// Ben\n');
 	await expect(editor(one)).toContainText('// Ben');
 	await expect(one.getByText(`${ben.name} sieht deinen Code`)).toBeVisible();

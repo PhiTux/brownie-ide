@@ -9,6 +9,7 @@
 	import CopyTable from '#lib/ui/CopyTable.svelte';
 	import { momentOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
+	import NoDrop from '#lib/ui/NoDrop.svelte';
 	import PublishState from '#lib/ui/PublishState.svelte';
 	import TaskFlow from '#lib/ui/TaskFlow.svelte';
 	import TaskText from '#lib/ui/TaskText.svelte';
@@ -64,6 +65,7 @@
 
 <svelte:head><title>{task?.title ?? m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
+<NoDrop />
 <main class="page-main">
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#if task}

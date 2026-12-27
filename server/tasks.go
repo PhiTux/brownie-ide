@@ -994,9 +994,9 @@ func (s *Server) restartCopy(task, project string) error {
 		return err
 	}
 	err = s.rooms.change(project, func(doc *crdt.Doc, transact func(func(*crdt.Transaction))) {
-		files, diagram, packages := doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages")
+		files, diagram, packages, directories := doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages"), doc.GetMap("directories")
 		// Reading within the transaction would wait for its end forever.
-		had := map[*crdt.YMap][]string{files: files.Keys(), diagram: diagram.Keys(), packages: packages.Keys()}
+		had := map[*crdt.YMap][]string{files: files.Keys(), diagram: diagram.Keys(), packages: packages.Keys(), directories: directories.Keys()}
 		transact(func(txn *crdt.Transaction) {
 			for all, keys := range had {
 				for _, key := range keys {
@@ -1018,6 +1018,9 @@ func (s *Server) restartCopy(task, project string) error {
 					values[key] = value
 				}
 				packages.Set(txn, directory, values)
+			}
+			for directory := range template.directories {
+				directories.Set(txn, directory, true)
 			}
 		})
 	})

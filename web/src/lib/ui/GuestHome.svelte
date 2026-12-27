@@ -101,7 +101,7 @@
 	</footer>
 </div>
 
-{#if menu}<Menu {...menu} onclose={() => (menu = null)} />{/if}
+{#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new'}
 	<NewProjectDialog create={create} onclose={() => (dialog = null)} />
 {:else if dialog?.kind === 'rename'}

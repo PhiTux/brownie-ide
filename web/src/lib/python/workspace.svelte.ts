@@ -45,12 +45,17 @@ const MAX_PLOTS = 30;
 /** How long nothing is typed before the code is looked at. */
 const PAUSE = 900;
 
+/** On any computer. */
+const isPossible = (path: string) => isSafePath(path) && !path.split('/').some((part) => /[\\:*?"<>|\x00-\x1f]/.test(part) || /[. ]$/.test(part) || part.startsWith(' ')) && path.length <= 200;
+
 export const isPython = (path: string) => path.endsWith('.py');
 
 export class PythonWorkspace {
 	name = $state('');
 	/** All files, in the order of their names. */
 	paths = $state.raw<string[]>([]);
+	/** Those with files in them, and those that were made on purpose. */
+	directories = $state.raw<string[]>([]);
 	active = $state<string | null>(null);
 	/** Where the editor should go; a new object each time. */
 	jump = $state.raw<Place | null>(null);
@@ -67,7 +72,7 @@ export class PythonWorkspace {
 
 	/** The window of a program. It stays when the program has ended. */
 	picture = $state.raw<Picture | null>(null);
-	/** Whether the program still looks after it. */
+	/** Whether the program still looks after it, also while only the console waits. */
 	live = $state(false);
 	caption = $state('');
 	cursor = $state('default');
@@ -85,8 +90,6 @@ export class PythonWorkspace {
 
 	/** The run that is looked at step by step. */
 	debug = $state.raw<Debugger | null>(null);
-	/** Whether what is typed into the console is looked at as well. */
-	debugConsole = $state(false);
 	/** Whether to go into the files of other directories. */
 	debugEverywhere = $state(false);
 	/** Whether a run is being recorded. */
@@ -129,6 +132,7 @@ export class PythonWorkspace {
 		this.#refresh();
 		this.active = this.#first ?? this.paths[0] ?? null;
 		project.files.observeDeep(this.#onFiles);
+		project.directories.observe(this.#refresh);
 		project.info.observe(this.#refresh);
 	}
 
@@ -139,6 +143,9 @@ export class PythonWorkspace {
 		this.name = project.name;
 		const paths = [...project.files.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 		if (paths.join('\n') !== this.paths.join('\n')) this.paths = paths;
+		const directories = new Set<string>();
+		for (const path of [...paths, ...[...project.directories.keys()].filter(isPossible).map((path) => `${path}/`)]) for (let at = path.indexOf('/'); at > 0; at = path.indexOf('/', at + 1)) directories.add(path.slice(0, at));
+		if ([...directories].join('\n') !== this.directories.join('\n')) this.directories = [...directories];
 		if (this.active && !project.files.has(this.active)) this.active = this.#first ?? paths[0] ?? null;
 	};
 
@@ -171,17 +178,26 @@ export class PythonWorkspace {
 
 	/** Why a file can't have this path, or null. */
 	pathProblem(path: string, except?: string): 'invalid' | 'taken' | 'sort' | null {
-		if (!isSafePath(path) || path.split('/').some((part) => /[\\:*?"<>|\x00-\x1f]/.test(part) || /[. ]$/.test(part) || part.startsWith(' ')) || path.length > 200) return 'invalid';
-		const lower = path.toLowerCase();
-		for (const other of this.paths) {
-			if (other === except) continue;
-			const taken = other.toLowerCase();
-			// A file can't be a directory at the same time.
-			if (taken === lower || taken.startsWith(`${lower}/`) || lower.startsWith(`${taken}/`)) return 'taken';
-		}
+		if (!isPossible(path)) return 'invalid';
+		if (this.#taken(path, this.paths.filter((other) => other !== except), this.directories)) return 'taken';
 		// A picture does not become a text by its name.
 		if (except && !this.project.text(except) && ['source', 'text'].includes(sortOf(path))) return 'sort';
 		return sortOf(path) === 'none' ? 'invalid' : null;
+	}
+
+	/** Why a directory can't have this path, or null. except: the one that is to get it. */
+	directoryProblem(path: string, except?: string): 'invalid' | 'taken' | null {
+		if (!isPossible(path) || sortOf(`${path}/a.py`) === 'none') return 'invalid';
+		if (except !== undefined && `${path}/`.startsWith(`${except}/`) && path !== except) return 'invalid';
+		if (except !== undefined && this.paths.some((file) => file.startsWith(`${except}/`) && !isPossible(path + file.slice(except.length)))) return 'invalid';
+		const others = (all: string[]) => (except === undefined ? all : all.filter((other) => other !== except && !other.startsWith(`${except}/`)));
+		return this.#taken(path, others(this.paths), others(this.directories)) ? 'taken' : null;
+	}
+
+	/** A file can't be a directory at the same time. */
+	#taken(path: string, files: string[], directories: string[]): boolean {
+		const lower = path.toLowerCase();
+		return directories.some((other) => other.toLowerCase() === lower) || files.some((other) => other.toLowerCase() === lower || lower.startsWith(`${other.toLowerCase()}/`));
 	}
 
 	create(path: string) {
@@ -189,15 +205,67 @@ export class PythonWorkspace {
 		this.active = path;
 	}
 
+	createDirectory(path: string) {
+		this.project.directories.set(path, true);
+	}
+
 	rename(path: string, target: string) {
-		const active = this.active === path;
-		this.project.movePath(path, target);
-		if (this.#last === path) this.#last = target;
-		if (active) this.active = target;
+		if (path === target) return;
+		this.#moving((other) => (other === path ? target : other), () => {
+			this.project.movePath(path, target);
+			this.#keep(path);
+		});
+	}
+
+	renameDirectory(directory: string, target: string) {
+		if (directory === target) return;
+		this.#moving((path) => (path.startsWith(`${directory}/`) ? target + path.slice(directory.length) : path), () => {
+			this.project.moveDirectory(directory, target);
+			this.#keep(directory);
+		});
+	}
+
+	/** Puts a file or a directory, which has a slash at its end, into another directory; "" is the project itself. */
+	move(item: string, into: string) {
+		const isDirectory = item.endsWith('/');
+		const path = isDirectory ? item.slice(0, -1) : item;
+		const name = path.slice(path.lastIndexOf('/') + 1);
+		const target = into ? `${into}/${name}` : name;
+		// Already there, or into itself.
+		if (target === path || (isDirectory && `${into}/`.startsWith(item))) return;
+		const problem = isDirectory ? this.directoryProblem(target, path) : this.pathProblem(target, path);
+		if (problem) return this.note('error', problem === 'taken' ? m.python_move_taken({ name }) : m.python_path_invalid());
+		if (isDirectory) this.renameDirectory(path, target);
+		else this.rename(path, target);
+	}
+
+	/** What is open and what was started last go along. */
+	#moving(place: (path: string) => string, move: () => void) {
+		const { active } = this;
+		const last = this.#last;
+		this.project.doc.transact(move);
+		if (last) this.#last = place(last);
+		if (active) this.active = place(active);
+	}
+
+	/** A directory does not go away by itself when it has become empty. */
+	#keep(removed: string) {
+		const directory = removed.slice(0, Math.max(0, removed.lastIndexOf('/')));
+		if (directory && ![...this.project.files.keys()].some((path) => path.startsWith(`${directory}/`))) this.project.directories.set(directory, true);
 	}
 
 	remove(path: string) {
-		this.project.remove(path);
+		this.project.doc.transact(() => {
+			this.project.remove(path);
+			this.#keep(path);
+		});
+	}
+
+	removeDirectory(directory: string) {
+		this.project.doc.transact(() => {
+			this.project.removeDirectory(directory);
+			this.#keep(directory);
+		});
 	}
 
 	async add(imported: Imported, replace: boolean) {
@@ -235,6 +303,7 @@ export class PythonWorkspace {
 					this.#restarts++;
 					this.debug = null;
 					this.waiting = false;
+					this.live = false;
 					this.packages = [];
 					this.log.print(reason === 'crashed' ? 'error' : 'info', reason === 'crashed' ? m.python_crashed() : m.python_stopped_restarted());
 				}
@@ -270,7 +339,7 @@ export class PythonWorkspace {
 	/** The program is asked to end, and its window goes with it. */
 	closeWindow() {
 		if (!this.live) return this.closeGraphics();
-		this.#closing = true;
+		this.#closing = !!this.running;
 		this.send({ type: 'quit' });
 	}
 	#closing = false;
@@ -288,6 +357,7 @@ export class PythonWorkspace {
 		this.#closed = true;
 		clearTimeout(this.#timer);
 		this.project.files.unobserveDeep(this.#onFiles);
+		this.project.directories.unobserve(this.#refresh);
 		this.project.info.unobserve(this.#refresh);
 		this.closeGraphics();
 		this.#helper.close();
@@ -315,8 +385,7 @@ export class PythonWorkspace {
 	async evaluate(source: string): Promise<boolean> {
 		if (!this.ready || this.running) return true;
 		const entry = this.log.print('call', source.replace(/\s+$/, '').split('\n').map((line, i) => (i ? '... ' : '>>> ') + line).join('\n'));
-		const debug = this.debugConsole;
-		const ended = await this.#guard('console', debug, entry, (python) => python.evaluate(source, { record: debug }));
+		const ended = await this.#guard('console', false, entry, (python) => python.evaluate(source));
 		if (ended?.status !== 'incomplete') return true;
 		this.log.remove(entry);
 		return false;
@@ -332,22 +401,25 @@ export class PythonWorkspace {
 		this.debug = null;
 		if (what === 'program') this.#mistake = null;
 		const sources = this.project.sources();
-		python.setFiles(new Map<string, string | Uint8Array>([...this.project.texts(), ...this.project.binaries()]));
+		python.setFiles(new Map<string, string | Uint8Array>([...this.project.texts(), ...this.project.binaries()]), this.directories);
 		const restarts = this.#restarts;
+		let window = false;
 		try {
 			const ended = await start(python);
+			window = !!ended.window;
 			if (this.#closed || ended.status === 'incomplete') return ended;
 			this.log.flush();
 			if (ended.files && this.options.mayChange()) this.#take(ended.files);
 			if (ended.status === 'stopped') this.note('info', m.output_stopped());
-			else if (what === 'program' && ended.status === 'ended') this.note('info', m.output_finished());
+			else if (what === 'program' && ended.status === 'ended' && !window) this.note('info', m.output_finished());
 			const { error } = ended;
 			const text = error && sources.get(error.file);
 			if (error && text !== undefined && text !== null) {
 				this.#mistake = diagnosticOf(error.file, text, error);
 				this.#mistaken = text;
 				this.#typing = null;
-				if (!debug) this.active = error.file;
+				// Who tries something in the console stays where they are.
+				if (!debug && what === 'program') this.active = error.file;
 			}
 			if (debug) this.#show(ended, sources, begin);
 			return ended;
@@ -360,8 +432,8 @@ export class PythonWorkspace {
 			this.running = null;
 			this.recording = false;
 			this.waiting = false;
-			this.live = false;
-			if (this.#closing) this.picture = null;
+			this.live = window;
+			if (this.#closing && !window) this.picture = null;
 			this.#closing = false;
 			this.packages = [];
 			resolve();
@@ -400,7 +472,7 @@ export class PythonWorkspace {
 
 	/** A line for the program. */
 	input(line: string) {
-		if (!this.running || !this.#python) return;
+		if (!(this.running || this.waiting) || !this.#python) return;
 		this.log.print('input', `${line}\n`);
 		this.waiting = false;
 		this.#python.input(`${line}\n`);
@@ -410,7 +482,7 @@ export class PythonWorkspace {
 	}
 	/** Something has happened to the window. */
 	send(event: WindowEvent) {
-		if (this.running) this.#python?.send(event);
+		if (this.running || this.live) this.#python?.send(event);
 	}
 
 	// ---- help while typing ----

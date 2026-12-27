@@ -58,6 +58,14 @@
 		if (workspace.waiting) field?.focus();
 	});
 
+	// After a program with a window one goes on here, unless one is writing the program.
+	let before: typeof workspace.running = null;
+	$effect(() => {
+		const { running } = workspace;
+		if (before === 'program' && !running && workspace.live && !document.activeElement?.closest('.cm-editor')) field?.focus();
+		before = running;
+	});
+
 	async function put(value: string, at = value.length) {
 		text = value;
 		await tick();
@@ -66,7 +74,7 @@
 
 	async function submit() {
 		names = [];
-		if (workspace.running) {
+		if (workspace.running || workspace.waiting) {
 			workspace.input(text);
 			text = '';
 			return;

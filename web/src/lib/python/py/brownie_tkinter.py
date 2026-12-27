@@ -257,6 +257,8 @@ _windows = weakref.WeakSet()
 _closed = False
 #: While windows of a program before are removed, nothing of it runs any more.
 _ending = False
+#: While nothing runs but the windows, see between(): whether one of them has ended the program. Otherwise None.
+_left = None
 
 
 def change(tkinter):
@@ -269,14 +271,17 @@ def change(tkinter):
         _windows.add(self)
 
     def __call__(self, *args):
+        global _left
         if _ending:
             return None
         try:
             if self.subst:
                 args = self.subst(*args)
             return self.func(*args)
-        except (SystemExit, KeyboardInterrupt):
-            raise
+        except (SystemExit, KeyboardInterrupt) as error:
+            if _left is None:
+                raise
+            _left = _left or isinstance(error, SystemExit)  # Only mainloop() would pass it on.
         except:  # noqa: E722 as in tkinter
             self.widget._report_exception()
 
@@ -313,6 +318,35 @@ def idle():
         except _tkinter.TclError:
             pass  # It was closed.
     _hook.show()
+
+
+def _exists(window):
+    try:
+        return window.winfo_exists()
+    except _tkinter.TclError:
+        return False
+
+
+def is_open():
+    return bool(_hook.shown) and any(map(_exists, _windows))
+
+
+def between():
+    """Windows work without mainloop() while the console waits, as in IDLE and Thonny."""
+    global _left
+    _left = False
+    try:
+        for window in list(_windows):
+            try:
+                window.update()
+                if _left:
+                    window.destroy()
+            except _tkinter.TclError:
+                pass  # It was closed.
+    finally:
+        _left = None
+    if not any(map(_exists, _windows)):
+        _hook.show()
 
 
 def again():

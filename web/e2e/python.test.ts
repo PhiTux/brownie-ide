@@ -272,12 +272,6 @@ zahlen.append({"a": (1, 2)})
 	await press('Debugger schließen');
 	await expect(panel).toHaveCount(0);
 
-	// What is typed into the console.
-	await debug('Eingaben in der Konsole debuggen');
-	await enter(page, 'k = Konto("Bob")');
-	await expect(panel).toContainText('Schritt 1 von');
-	await debug('Eingaben in der Konsole nicht mehr debuggen');
-
 	await file(page, 'Spiel.py').click();
 	await debug('Spiel.py debuggen');
 	await expect(panel).toContainText('Schritt 1 von', { timeout: 40_000 });
@@ -379,6 +373,64 @@ test('turtle: drawing, keys, clicks and questions', async ({ page }) => {
 	await page.keyboard.press('Control+End');
 	await page.keyboard.type('\nturtle.begin_f');
 	await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option', { name: /begin_fill/ })).toBeVisible({ timeout: 40_000 });
+});
+
+test('a window goes on while the console waits, as in Thonny', async ({ page }) => {
+	const world = `import atexit, tkinter
+root = tkinter.Tk()
+canvas = tkinter.Canvas(root, width=200, height=100, bg='#ff0000')
+canvas.pack()
+def click(event): print('Klick', event.x)
+canvas.bind('<Button-1>', click)
+def later(): print('Uhr')
+def color(name):
+    canvas.configure(bg=name)
+def end():
+    print('Noch nicht gelöst')
+    root.mainloop()
+atexit.register(end)
+print('Aufgabe: Bewege dich.')
+`;
+	await open(page, { 'level.py': 'from src.world import *\n', 'src/world.py': world, 'ende.py': "import atexit\natexit.register(print, 'Tschüss')\nexit()\n" });
+	await file(page, 'level.py').click();
+	await run(page);
+	await expect(log(page)).toContainText('Aufgabe: Bewege dich.', { timeout: 40_000 });
+	// Nobody has to stop it, and one can type right away.
+	await expect(prompt(page)).toBeFocused();
+	const canvas = page.getByRole('application');
+	const pixel = () => canvas.evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(100, 50, 1, 1).data].join());
+	await expect.poll(pixel).toBe('255,0,0,255');
+	await enter(page, "color('#0000ff')");
+	await expect.poll(pixel).toBe('0,0,255,255');
+	await canvas.click();
+	await expect(log(page)).toContainText(/Klick \d+/);
+	await enter(page, 'root.after(300, later) and None');
+	await expect(log(page)).toContainText('\nUhr', { useInnerText: true });
+	// Neither code that goes on nor a mistake keeps it from working.
+	await enter(page, 'if True:');
+	await prompt(page).fill('');
+	await enter(page, 'color(');
+	await prompt(page).fill('');
+	await enter(page, "color('#00ff00'))");
+	await expect(log(page)).toContainText('SyntaxError');
+	await enter(page, 'root.after(100, color, "#00ff00") and None');
+	await expect.poll(pixel).toBe('0,255,0,255');
+	// The mistake is in another file, which nobody has asked for.
+	await enter(page, "color('nichts')");
+	await expect(log(page)).toContainText('unknown color name');
+	await expect(prompt(page)).toBeVisible();
+	await expect(file(page, 'level.py')).toHaveAttribute('aria-current', 'true');
+	await expect(log(page)).not.toContainText('Noch nicht gelöst');
+	await expect(log(page)).not.toContainText('Programm beendet');
+	await page.getByRole('button', { name: 'Fenster schließen' }).click();
+	await expect(canvas).toHaveCount(0);
+	await enter(page, '6 * 7');
+	await expect(log(page)).toContainText('42');
+
+	// Who ends Python has its last words.
+	await file(page, 'ende.py').click();
+	await run(page);
+	await expect(log(page)).toContainText('Tschüss\nProgramm beendet', { useInnerText: true });
 });
 
 test('tkinter: buttons, fields, dialogs, and the debugger', async ({ page }) => {
@@ -532,6 +584,78 @@ print(open('daten/werte.csv').read().strip(), stand)
 	await page.getByRole('menuitem', { name: 'Löschen' }).click();
 	await page.getByRole('button', { name: 'Löschen' }).click();
 	await expect(file(page, 'probe.py')).toHaveCount(0);
+});
+
+test('folders: made, filled by dragging, renamed, deleted', async ({ page }) => {
+	await open(page, { 'main.py': "import os\nprint(sorted(os.listdir('daten')), sorted(os.listdir()))\n", 'eins.txt': '1', 'zwei.txt': '2', 'tief/drei.txt': '3' });
+	const dialog = page.getByRole('dialog');
+	const folder = async (name: string) => {
+		await dialog.getByRole('textbox').fill(name);
+		await page.keyboard.press('Enter');
+	};
+	const more = (name: string) => page.getByRole('button', { name: `Mehr zum Ordner „${name}“` }).click();
+	const choose = (name: string) => page.getByRole('menuitem', { name, exact: true }).click();
+	await page.getByRole('button', { name: 'Neuer Ordner' }).click();
+	await folder('eins.txt');
+	await expect(dialog).toContainText('Diesen Namen gibt es hier schon.');
+	await folder('daten');
+	await expect(file(page, 'daten')).toBeVisible();
+	// It is there for programs, although it is empty.
+	await file(page, 'main.py').click();
+	await run(page);
+	await expect(log(page)).toContainText("[] ['daten', 'eins.txt', 'main.py', 'tief', 'zwei.txt']", { timeout: 40_000 });
+
+	await file(page, 'eins.txt').click();
+	await file(page, 'eins.txt').dragTo(file(page, 'daten'));
+	await expect(files(page).locator('[data-directory="daten/"]').getByRole('button', { name: 'eins.txt', exact: true })).toHaveAttribute('aria-current', 'true');
+	// Onto a file in the folder counts as well.
+	await file(page, 'zwei.txt').dragTo(file(page, 'eins.txt'));
+	await expect(files(page).locator('[data-directory="daten/"]').getByRole('button', { name: 'zwei.txt', exact: true })).toBeVisible();
+	await run(page);
+	await expect(log(page)).toContainText("['eins.txt', 'zwei.txt'] ['daten', 'main.py', 'tief']");
+	// A whole folder into another one, and a file out again to the free space below.
+	await file(page, 'tief').dragTo(file(page, 'daten'));
+	await expect(files(page).locator('[data-directory="daten/tief/"]')).toBeVisible();
+	await file(page, 'daten').dragTo(files(page).locator('[data-directory="daten/tief/"] button').first());
+	await expect(files(page).locator('[data-directory="daten/tief/"]')).toBeVisible(); // not into itself
+	const box = (await files(page).boundingBox())!;
+	await file(page, 'zwei.txt').dragTo(files(page), { targetPosition: { x: box.width / 2, y: box.height - 12 } });
+	await expect(files(page).locator('[data-directory="daten/"]').getByRole('button', { name: 'zwei.txt', exact: true })).toHaveCount(0);
+	await expect(file(page, 'zwei.txt')).toBeVisible();
+
+	// The same without dragging.
+	await page.getByRole('button', { name: 'Datei zwei.txt' }).click();
+	await choose('In Ordner verschieben');
+	await dialog.getByRole('combobox').fill('tief');
+	await page.getByRole('option', { name: 'daten / tief' }).click();
+	await dialog.getByRole('button', { name: 'Verschieben' }).click();
+	await expect(files(page).locator('[data-directory="daten/tief/"]').getByRole('button', { name: 'zwei.txt', exact: true })).toBeVisible();
+	await more('daten');
+	await choose('Umbenennen');
+	await folder('werte');
+	await file(page, 'eins.txt').click();
+	await more('werte/tief');
+	await choose('Neue Datei darin');
+	await dialog.getByRole('textbox').fill('werte/tief/neu');
+	await page.keyboard.press('Enter');
+	await expect(file(page, 'neu.py')).toHaveAttribute('aria-current', 'true');
+
+	// Empty ones stay, also after loading the page again.
+	await more('werte');
+	await choose('Neuer Ordner darin');
+	await folder('leer');
+	await expect(page.getByRole('status').first()).toHaveText('In diesem Browser gespeichert');
+	await page.waitForTimeout(1500);
+	await page.reload();
+	await ready(page);
+	await file(page, 'werte').click();
+	await expect(file(page, 'leer')).toBeVisible();
+	await more('werte');
+	await choose('Löschen');
+	await expect(dialog).toContainText('mit allen Dateien darin');
+	await dialog.getByRole('button', { name: 'Löschen' }).click();
+	await expect(files(page).getByRole('button', { name: 'main.py', exact: true })).toBeVisible();
+	await expect(file(page, 'werte')).toHaveCount(0);
 });
 
 test('help while typing', async ({ page }) => {

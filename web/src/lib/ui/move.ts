@@ -3,7 +3,7 @@
 import type { Attachment } from 'svelte/attachments';
 
 /** A type of its own, so that files and links from elsewhere aren't meant. */
-const TYPE = 'application/x-brownie';
+export const TYPE = 'application/x-brownie';
 
 /** The element can be dragged. The folder gets the id. */
 export const movable =
@@ -12,6 +12,7 @@ export const movable =
 		element.draggable = true;
 		const start = (e: DragEvent) => {
 			if (!e.dataTransfer) return;
+			e.stopPropagation();
 			e.dataTransfer.setData(TYPE, id);
 			e.dataTransfer.effectAllowed = 'move';
 			// The link in it would be shown instead of the card.

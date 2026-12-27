@@ -51,7 +51,17 @@ export class Workspace {
 	binaryFiles = $state.raw<string[]>([]);
 	positions = $state.raw<Map<string, { x: number; y: number }>>(new Map());
 	arrows = $derived(arrows(this.sources));
-	active = $state<string | null>(null);
+	/** The files with a tab, in the order in which they were opened. */
+	tabs = $state.raw<string[]>([]);
+	#active = $state<string | null>(null);
+	/** The one that the editor shows. */
+	get active(): string | null {
+		return this.#active;
+	}
+	set active(path: string | null) {
+		if (path && !this.tabs.includes(path)) this.tabs = [...this.tabs, path];
+		this.#active = path;
+	}
 	/** Where the editor should go; a new object each time. */
 	jump = $state.raw<Place | null>(null);
 
@@ -117,7 +127,8 @@ export class Workspace {
 		readonly options: WorkspaceOptions = {}
 	) {
 		this.#refresh();
-		this.active = [...this.sources.keys()][0] ?? this.textFiles[0] ?? null;
+		// Of several, the user chooses.
+		if (this.sources.size === 1) this.active = [...this.sources.keys()][0];
 		project.files.observeDeep(this.#refresh);
 		project.diagram.observe(this.#refreshPositions);
 		project.info.observe(this.#refresh);
@@ -133,10 +144,31 @@ export class Workspace {
 		this.sources = infos;
 		this.textFiles = [...project.texts().keys()].filter((path) => !path.endsWith('.java'));
 		this.binaryFiles = [...project.binaries().keys()];
-		if (this.active && !project.files.has(this.active)) this.active = [...infos.keys()][0] ?? this.textFiles[0] ?? null;
+		for (const path of this.tabs) if (!project.files.has(path)) this.closeTab(path);
 		this.#refreshPositions();
 		this.#refreshStale();
 	};
+
+	/** The one next to it is shown then. */
+	closeTab(path: string) {
+		const at = this.tabs.indexOf(path);
+		if (at < 0) return;
+		this.tabs = this.tabs.filter((other) => other !== path);
+		if (this.active === path) this.active = this.tabs[Math.min(at, this.tabs.length - 1)] ?? null;
+	}
+
+	/** A file gets another path, and its tab stays where it is. */
+	#renamed(path: string, rename: () => string): string {
+		const { tabs, active } = this;
+		const target = rename();
+		this.tabs = tabs.map((other) => (other === path ? target : other));
+		this.#active = active === path ? target : active;
+		return target;
+	}
+
+	renameClass(path: string, name: string) {
+		this.#renamed(path, () => this.project.renameClass(path, name));
+	}
 
 	#refreshPositions = () => {
 		this.positions = new Map(this.project.diagram);
@@ -198,10 +230,8 @@ export class Workspace {
 
 	/** Renames a file that is no class, also for the running JVM. */
 	async renameFile(path: string, name: string) {
-		const active = this.active === path;
-		const target = this.project.renameOther(path, name);
+		const target = this.#renamed(path, () => this.project.renameOther(path, name));
 		if (target === path) return;
-		if (active) this.active = target;
 		if (isLibrary(path)) return this.#findLibraries(); // The classes in it are the same.
 		try {
 			await this.#session?.deleteFile(path);
@@ -370,8 +400,8 @@ export class Workspace {
 	#renameFilesByType() {
 		for (const [path, info] of this.sources) {
 			if (!info.name || info.name === className(path) || !info.isPublic || this.nameProblem(info.name, path)) continue;
-			const target = this.project.renameFile(path, info.name);
-			if (this.active === path || this.active === null) this.active = target;
+			const { name } = info;
+			this.#renamed(path, () => this.project.renameFile(path, name));
 		}
 	}
 

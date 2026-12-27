@@ -13,9 +13,9 @@ const modules = import.meta.glob<string>('./py/brownie_*.py', { query: '?raw', i
 
 export type Request =
 	| { type: 'start'; base: string; version: string; packages: string; shared: Shared; size: { width: number; height: number }; language: string }
-	| { type: 'files'; changed: Record<string, Uint8Array | string>; removed: string[] }
+	| { type: 'files'; changed: Record<string, Uint8Array | string>; removed: string[]; /** All, also those that are empty. */ directories: string[] }
 	| { type: 'run'; path: string; record: boolean; everywhere: boolean }
-	| { type: 'evaluate'; source: string; record: boolean }
+	| { type: 'evaluate'; source: string }
 	| { type: 'complete'; text: string }
 	| { type: 'step'; number: number }
 	/** To what waits for the browser; the rest is stopped by Shared.interrupt. */
@@ -33,6 +33,8 @@ export interface Mistake {
 export interface Ended {
 	status: 'ended' | 'error' | 'stopped' | 'incomplete';
 	error: Mistake | null;
+	/** Whether a window goes on, although nothing runs any more. */
+	window?: boolean;
 	/** Files that the program has written or removed. */
 	files?: { changed: Record<string, Uint8Array>; removed: string[] };
 	/** The recording as brownie_recorder.py describes it. */
@@ -170,9 +172,21 @@ const host = {
 
 const PROJECT = '/project/';
 
-function writeFiles(changed: Record<string, Uint8Array | string>, removed: string[]) {
+/** The directories of the project that the page knows of. */
+let known: string[] = [];
+function writeFiles(changed: Record<string, Uint8Array | string>, removed: string[], directories: string[]) {
 	const { FS } = python;
 	for (const path of removed) if (FS.analyzePath(PROJECT + path).exists) FS.unlink(PROJECT + path);
+	// Those within others first.
+	for (const path of known.filter((path) => !directories.includes(path)).sort().reverse()) {
+		try {
+			FS.rmdir(PROJECT + path);
+		} catch {
+			// A program has put something into it, or has removed it.
+		}
+	}
+	known = directories;
+	for (const path of directories) FS.mkdirTree(PROJECT + path);
 	for (const [path, data] of Object.entries(changed)) {
 		const directory = path.slice(0, path.lastIndexOf('/') + 1);
 		if (directory) FS.mkdirTree(PROJECT + directory);
@@ -215,7 +229,8 @@ async function install() {
 
 async function finish(result: string | (Promise<string> & { destroy?(): void })): Promise<Ended> {
 	const answer = JSON.parse(typeof result === 'string' ? result : await result) as Ended;
-	if (answer.status === 'incomplete') return answer;
+	if (answer.status === 'incomplete') return { ...answer, window: alive };
+	alive = !!answer.window;
 	const [changed, removed] = JSON.parse(runner.changed_files()) as [string[], string[]];
 	answer.files = { changed: Object.fromEntries(changed.map((path) => [path, python.FS.readFile(PROJECT + path) as Uint8Array])), removed };
 	answer.recording = runner.recording() as string;
@@ -230,6 +245,27 @@ function begin() {
 	ended = quit = sounding = false;
 	picture = null;
 	runner.again();
+}
+
+/** Whether there is a window that has to be looked after while nothing runs. */
+let alive = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+function between() {
+	try {
+		alive = runner.between() as boolean;
+	} catch (error) {
+		console.error(error);
+		alive = false;
+	}
+	if (alive) timer = setTimeout(between, 20);
+}
+async function running(run: () => Promise<Ended>): Promise<Ended> {
+	clearTimeout(timer);
+	try {
+		return await run();
+	} finally {
+		if (alive) timer = setTimeout(between, 20);
+	}
 }
 
 async function handle(request: Request): Promise<unknown> {
@@ -250,19 +286,23 @@ async function handle(request: Request): Promise<unknown> {
 			return;
 		}
 		case 'files':
-			return writeFiles(request.changed, request.removed);
-		case 'run': {
-			begin();
-			await install();
-			await need(JSON.parse(runner.imports([PROJECT + request.path])));
-			// While packages were loading, it could be stopped, too.
-			if (Atomics.compareExchange(shared.interrupt, 0, 2, 0) === 2) return { status: 'stopped', error: null } satisfies Ended;
-			return finish(runner.run(request.path, request.record, request.everywhere));
-		}
+			return writeFiles(request.changed, request.removed, request.directories);
+		case 'run':
+			return running(async () => {
+				alive = false;
+				begin();
+				await install();
+				await need(JSON.parse(runner.imports([PROJECT + request.path])));
+				// While packages were loading, it could be stopped, too.
+				if (Atomics.compareExchange(shared.interrupt, 0, 2, 0) === 2) return { status: 'stopped', error: null } satisfies Ended;
+				return finish(runner.run(request.path, request.record, request.everywhere));
+			});
 		case 'evaluate':
-			begin();
-			await need(JSON.parse(runner.imports_of(request.source)));
-			return finish(runner.evaluate(request.source, request.record));
+			return running(async () => {
+				begin();
+				await need(JSON.parse(runner.imports_of(request.source)));
+				return finish(runner.evaluate(request.source));
+			});
 		case 'complete':
 			return JSON.parse(runner.complete(request.text));
 		case 'step': {

@@ -33,6 +33,8 @@ _AWAIT = ast.PyCF_ALLOW_TOP_LEVEL_AWAIT
 _environment = {}
 _exits = []
 _task = None
+#: Whether the last program was stopped or has ended itself. Its windows no longer do anything then.
+_over = False
 recorder = None
 _usual_hook = sys.excepthook
 
@@ -352,10 +354,11 @@ def run(path, record=False, everywhere=False):
 _incomplete = object()
 
 
-def evaluate(source, record=False):
+def evaluate(source):
     """What was typed into the console, with everything the last program has left."""
     try:
         if codeop.compile_command(source, CONSOLE, "single") is None:
+            brownie_windows.idle()
             return json.dumps({"status": "incomplete"})
     except (OverflowError, SyntaxError, ValueError):
         pass  # Also for several statements, or for await.
@@ -365,9 +368,9 @@ def evaluate(source, record=False):
         codes = iter([compile(ast.Interactive([node]), CONSOLE, "single", _AWAIT, dont_inherit=True) for node in statements])
     except (OverflowError, SyntaxError, ValueError) as error:
         report(error)
+        brownie_windows.idle()
         return _result("error", None)
-    own = (lambda name: name.startswith(PROJECT + "/")) if record else None
-    return _guard(lambda: codes, sys.modules["__main__"].__dict__, own, lambda: None, several=True)
+    return _guard(lambda: codes, sys.modules["__main__"].__dict__, None, lambda: None, several=True)
 
 
 def _guard(compiled, namespace, own, restore, several=False):
@@ -380,8 +383,9 @@ def _guard(compiled, namespace, own, restore, several=False):
         brownie_windows.record(recorder)
 
     def ended(error=None):
-        """Whatever has happened: what a process does at its end."""
-        global _task
+        """Whatever has happened. Python goes on for the console, as in Thonny or with `python -i`,
+        so functions of atexit only run if the program itself has ended Python."""
+        global _task, _over
         _task = None
         sys.settrace(None)
         sys.setprofile(None)
@@ -402,14 +406,14 @@ def _guard(compiled, namespace, own, restore, several=False):
                 status, place = "error", _place(error)
                 report(error)
             if not several:
-                brownie_io.stopped = status == "stopped"
-                _run_exits()
+                _over = status == "stopped" or isinstance(error, SystemExit)
+                if isinstance(error, SystemExit):
+                    _run_exits()
         except KeyboardInterrupt:
             status = "stopped"
         except BaseException as failed:
             report(failed)
         finally:
-            brownie_io.stopped = False
             brownie_windows.silence()
             restore()
             try:
@@ -454,7 +458,22 @@ def cancel():
 
 
 def _result(status, place):
-    return json.dumps({"status": status, "error": place})
+    return json.dumps({"status": status, "error": place, "window": _lives()})
+
+
+def _lives():
+    """Whether there is a window that goes on while the console waits. What is recorded stays as it was."""
+    return not _over and not recorder and brownie_windows.is_open()
+
+
+def between():
+    """Again and again while nothing runs: buttons and timers of windows work. False: there is none any more."""
+    try:
+        brownie_windows.between()
+        brownie_io.flush()
+    except KeyboardInterrupt:
+        pass  # Only what was going on ends.
+    return _lives()
 
 
 def _register(function, /, *args, **options):

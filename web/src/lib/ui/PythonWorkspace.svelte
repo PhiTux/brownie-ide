@@ -7,6 +7,7 @@
 	import DebugPanel from './DebugPanel.svelte';
 	import Editor from './Editor.svelte';
 	import FileTree from './FileTree.svelte';
+	import FolderDialog from './FolderDialog.svelte';
 	import Graphics from './Graphics.svelte';
 	import Bug from './icons/Bug.svelte';
 	import CloseIcon from './icons/Close.svelte';
@@ -30,7 +31,7 @@
 	// svelte-ignore state_referenced_locally
 	let left = $state<'task' | 'files'>(hasTask ? 'task' : 'files');
 	let menu = $state.raw<MenuContent | null>(null);
-	let dialog = $state.raw<{ kind: 'new' } | { kind: 'rename' | 'delete'; path: string } | null>(null);
+	let dialog = $state.raw<{ kind: 'new' | 'new-directory'; inside: string } | { kind: 'rename' | 'delete' | 'move' | 'rename-directory' | 'delete-directory' | 'move-directory'; path: string } | null>(null);
 	const close = () => (dialog = null);
 	let frame: ProjectFrame;
 	let editor = $state<Editor>();
@@ -77,19 +78,12 @@
 	}
 
 	function openDebugMenu(anchor: HTMLElement) {
-		const { program, debugConsole, debugEverywhere, paths } = workspace;
+		const { program, debugEverywhere, paths } = workspace;
 		menu = {
 			label: m.debug_title(),
 			anchor,
 			main: [
 				...(program ? [{ text: m.python_debug_run({ name: program }), run: () => void workspace.run(program, { debug: true }) }] : []),
-				{
-					text: debugConsole ? m.python_debug_console_off() : m.python_debug_console_on(),
-					run: () => {
-						workspace.debugConsole = !debugConsole;
-						if (!debugConsole) workspace.note('info', m.python_debug_console_hint());
-					}
-				},
 				...(paths.some((path) => isPython(path) && path.includes('/')) ? [{ text: debugEverywhere ? m.python_debug_here() : m.python_debug_everywhere(), run: () => (workspace.debugEverywhere = !debugEverywhere) }] : [])
 			]
 		};
@@ -105,11 +99,32 @@
 			...(mayChange
 				? [
 						{ text: m.action_rename(), run: () => (dialog = { kind: 'rename', path }) },
+						...(workspace.directories.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move' as const, path }) }] : []),
 						{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete', path }) }
 					]
 				: [])
 		];
 		if (main.length) menu = { label: m.file_menu({ name: path }), anchor, main };
+	}
+	function openDirectoryMenu(path: string, anchor: HTMLElement) {
+		menu = {
+			label: m.folder_more({ name: path }),
+			anchor,
+			main: [
+				{ text: m.python_new_file_inside(), run: () => (dialog = { kind: 'new', inside: `${path}/` }) },
+				{ text: m.folder_new_inside(), run: () => (dialog = { kind: 'new-directory', inside: `${path}/` }) },
+				{ text: m.action_rename(), run: () => (dialog = { kind: 'rename-directory', path }) },
+				...(folders.length > 1 ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move-directory' as const, path }) }] : []),
+				{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'delete-directory', path }) }
+			]
+		};
+	}
+	const above = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+	const folders = $derived(workspace.directories.map((path) => ({ id: path, name: path.slice(path.lastIndexOf('/') + 1), parent: above(path) || null })));
+	const directoryProblems = { invalid: m.python_path_invalid, taken: m.python_folder_taken };
+	function directoryProblem(path: string, except?: string): string {
+		const problem = workspace.directoryProblem(path, except);
+		return problem ? directoryProblems[problem]() : '';
 	}
 	/** Without an ending, it is meant to be a program. */
 	const withEnding = (path: string) => (/\.[^/.]+$/.test(path) ? path : `${path}.py`);
@@ -135,6 +150,13 @@
 
 <svelte:window {onkeydown} />
 
+{#snippet add()}
+	<div class="add">
+		<button type="button" onclick={() => (dialog = { kind: 'new', inside: directory })}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg>{m.python_new_file()}</button>
+		<button type="button" onclick={() => (dialog = { kind: 'new-directory', inside: '' })}><svg width="20" height="18" viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.500 8V5.500A1.500 1.500 0 0 0 17 4H9.500L7.500 1.500H3A1.500 1.500 0 0 0 1.500 3v11A1.500 1.500 0 0 0 3 15.500h7M15.500 11v6M12.500 14h6" /></svg>{m.folder_new()}</button>
+	</div>
+{/snippet}
+
 <ProjectFrame
 	bind:this={frame}
 	{opened}
@@ -151,7 +173,7 @@
 		<button type="button" class="button primary" title={workspace.program ? m.python_run_title({ name: workspace.program }) : undefined} disabled={!workspace.ready || !workspace.program} onclick={run}
 			><svg width="14" height="16" viewBox="0 0 14 16" aria-hidden="true"><path d="M2 1.500v13L12.500 8z" fill="currentColor" stroke="currentColor" stroke-width="1.500" stroke-linejoin="round" /></svg>{m.action_run()}</button
 		>
-		<button type="button" class={['button plain bug', { on: workspace.debugConsole }]} aria-label={m.debug_title()} title={workspace.debugConsole ? m.python_debug_console_active() : m.debug_run_title()} aria-haspopup="menu" disabled={!workspace.ready || !!workspace.running} onclick={(e) => openDebugMenu(e.currentTarget)}><Bug /></button>
+		<button type="button" class="button plain bug" aria-label={m.debug_title()} title={m.debug_run_title()} aria-haspopup="menu" disabled={!workspace.ready || !!workspace.running || !workspace.program} onclick={(e) => openDebugMenu(e.currentTarget)}><Bug /></button>
 		{#if stoppable}<button type="button" class="button plain stop" onclick={() => void workspace.stop()}>{m.action_stop()}</button>{/if}
 	{/snippet}
 	<main>
@@ -163,11 +185,10 @@
 						<button type="button" aria-current={left === 'files' ? 'true' : undefined} onclick={() => (left = 'files')}>{m.editor_files()}</button>
 					</nav>
 				{:else}<h2>{m.editor_files()}</h2>{/if}
-				{#if mayChange && left === 'files'}<button type="button" class="button plain small new" aria-label={m.python_new_file()} title={m.python_new_file()} onclick={() => (dialog = { kind: 'new' })}><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2" stroke-linecap="round" /></svg></button>{/if}
 			</div>
 			{#if left === 'task' && task && hasTask}<TaskPanel {task} />
 			{:else if left === 'task' && teaches}<TeachPanel task={teaches} before={opened.flushed} doc={project.doc} />
-			{:else}<FileTree paths={workspace.paths} active={workspace.active} running={workspace.running === 'program' ? workspace.program : null} choose={(path) => (workspace.active = path)} openMenu={openFileMenu} />{/if}
+			{:else}<FileTree paths={workspace.paths} directories={workspace.directories} openDirectoryMenu={mayChange ? openDirectoryMenu : undefined} move={mayChange ? (item, into) => workspace.move(item, into) : undefined} active={workspace.active} running={workspace.running === 'program' ? workspace.program : null} choose={(path) => (workspace.active = path)} openMenu={openFileMenu} header={mayChange ? add : undefined} />{/if}
 		</div>
 		<Splitter name="files" label={m.python_split_files()} upright bind:share={filesShare} min={[170, 500]} />
 		<div class={['middle', { sized: middleShare !== null && (hasGraphics || workspace.debug) }]} style:--share={middleShare}>
@@ -178,7 +199,7 @@
 				</div>
 				{#if picture}<div class="picture"><img src={picture} alt={workspace.active} /></div>
 				{:else if workspace.active && !project.text(workspace.active)}<p class="muted">{m.python_no_text()}</p>{/if}
-				<div class={['editor', { hidden: !!workspace.active && !project.text(workspace.active) }]}><Editor {workspace} language={pythonCode(workspace)} fixed={!mayChange} awareness={connection?.awareness} bind:this={editor} /></div>
+				<div class={['editor', { hidden: !!workspace.active && !project.text(workspace.active) }]}><Editor {workspace} language={pythonCode(workspace)} fixed={!mayChange} awareness={connection?.awareness} empty={m.python_editor_empty()} bind:this={editor} /></div>
 			</div>
 			<Splitter name="python-code" label={m.python_split_console()} bind:share={codeShare} min={[130, 130]} />
 			<PythonConsole {workspace} />
@@ -204,7 +225,23 @@
 
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new'}
-	<NameDialog title={m.python_new_file()} label={m.file_name()} current={directory} action={m.project_create()} problemWith={(path) => problemWith(path)} ondone={(path) => workspace.create(withEnding(path))} onclose={close} />
+	<NameDialog title={m.python_new_file()} label={m.file_name()} current={dialog.inside} action={m.project_create()} problemWith={(path) => problemWith(path)} ondone={(path) => workspace.create(withEnding(path))} onclose={close} />
+{:else if dialog?.kind === 'new-directory'}
+	{const { inside } = $derived(dialog)}
+	<NameDialog title={inside ? m.folder_new_inside() : m.folder_new()} label={m.folder_name()} current="" action={m.project_create()} problemWith={(name) => directoryProblem(inside + name)} ondone={(name) => workspace.createDirectory(inside + name)} onclose={close} />
+{:else if dialog?.kind === 'rename-directory'}
+	{const path = $derived(dialog.path)}
+	{const inside = $derived(above(path) && `${above(path)}/`)}
+	<NameDialog title={m.folder_rename()} label={m.folder_name()} current={path.slice(inside.length)} action={m.action_rename()} problemWith={(name) => directoryProblem(inside + name, path)} ondone={(name) => workspace.renameDirectory(path, inside + name)} onclose={close} />
+{:else if dialog?.kind === 'delete-directory'}
+	{const path = $derived(dialog.path)}
+	<ConfirmDialog title={m.folder_delete()} text={m.python_folder_delete_text({ name: path })} onconfirm={() => workspace.removeDirectory(path)} onclose={close} />
+{:else if dialog?.kind === 'move'}
+	{const path = $derived(dialog.path)}
+	<FolderDialog {folders} current={above(path) || null} ondone={(into) => workspace.move(path, into ?? '')} onclose={close} />
+{:else if dialog?.kind === 'move-directory'}
+	{const path = $derived(dialog.path)}
+	<FolderDialog folders={folders.filter(({ id }) => id !== path && !id.startsWith(`${path}/`))} current={above(path) || null} ondone={(into) => workspace.move(`${path}/`, into ?? '')} onclose={close} />
 {:else if dialog?.kind === 'rename'}
 	{const path = $derived(dialog.path)}
 	<NameDialog title={m.file_rename()} label={m.python_path()} current={path} action={m.action_rename()} problemWith={(name) => problemWith(name, path)} ondone={(name) => workspace.rename(path, /\.[^/.]+$/.test(path) ? withEnding(name) : name)} onclose={close} />
@@ -308,16 +345,42 @@
 		border-bottom-color: var(--accent);
 		font-weight: 700;
 	}
-	.new {
+	/* Below each other where there is no room for both. */
+	.add {
+		display: flex;
+		flex: none;
+		flex-wrap: wrap;
+		padding: 4px;
+		border-bottom: 1px solid var(--line);
+	}
+	.add button {
+		display: flex;
+		min-height: 36px;
+		flex: 1 1 auto;
+		align-items: center;
+		gap: 5px;
+		padding: 4px 6px;
+		border: 0;
+		border-radius: 10px;
+		background: transparent;
+		font-size: 13px;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.add button:first-child {
+		border-top-left-radius: 16px;
+	}
+	.add button:hover {
+		background: var(--hover);
+	}
+	.add svg {
+		width: 16px;
+		flex: none;
 		color: var(--accent);
 	}
 	.bug {
 		width: 46px;
 		padding: 0;
-	}
-	.bug.on {
-		background: var(--accent);
-		color: var(--on-accent);
 	}
 	.stop {
 		color: var(--error);

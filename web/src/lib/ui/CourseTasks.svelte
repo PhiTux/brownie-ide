@@ -20,6 +20,7 @@
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import { movable } from './move';
 	import NameDialog from './NameDialog.svelte';
+	import NoDrop from './NoDrop.svelte';
 	import PickProjectDialog from './PickProjectDialog.svelte';
 	import TakeOver from './TakeOver.svelte';
 	import TaskFlow from './TaskFlow.svelte';
@@ -189,6 +190,7 @@
 
 <svelte:head><title>{m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
+<NoDrop />
 
 {#snippet card(t: CourseTask)}
 	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
