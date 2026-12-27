@@ -24,7 +24,7 @@ export async function startPyodide({ base, version, packages }: Place, onProgres
 	};
 	const [found, here] = await Promise.all([get<Lock>('pyodide-lock.json'), get<{ files: Record<string, number> }>('files.json')]);
 	lock = found;
-	turtle = `${base}turtle.py${query}`;
+	tkinter = `${base}tkinter.zip${query}`;
 	// The names of packages have their versions in them, and Pyodide wants nothing after them.
 	for (const entry of Object.values(lock.packages)) entry.file_name = entry.file_name in here.files ? base + entry.file_name : packages + entry.file_name;
 
@@ -60,15 +60,15 @@ export async function startPyodide({ base, version, packages }: Place, onProgres
 	}
 }
 
-let turtle = '';
+let tkinter = '';
 let wanted: Promise<void> | undefined;
 
-/** Pyodide leaves out Python's own turtle.py, since there is no tkinter. For brownie_tk.py it is what Python has. */
-export function loadTurtle(python: PyodideAPI): Promise<void> {
-	return (wanted ??= fetch(turtle)
+/** Pyodide has neither Tk nor what uses it, tkinter and turtle. These are made in web/tk. */
+export function loadTkinter(python: PyodideAPI): Promise<void> {
+	return (wanted ??= fetch(tkinter)
 		.then(async (response) => {
-			if (!response.ok) throw new Error(`turtle.py: ${response.status}`);
-			python.FS.writeFile('/lib/python3.14/site-packages/turtle.py', new Uint8Array(await response.arrayBuffer()));
+			if (!response.ok) throw new Error(`tkinter.zip: ${response.status}`);
+			python.unpackArchive(await response.arrayBuffer(), 'zip', { extractDir: '/lib' });
 		})
 		.catch((error) => {
 			wanted = undefined;

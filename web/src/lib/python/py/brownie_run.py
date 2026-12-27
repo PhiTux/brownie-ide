@@ -80,14 +80,14 @@ def _functions():
     return json.dumps({name: sorted(functions) for name, (_, functions) in found.items()})
 
 
-def begin():
+def begin(language):
     _protect()
     importlib.machinery.SourceFileLoader.source_to_code = _compile_module
     os.makedirs(PROJECT, exist_ok=True)
     os.chdir(PROJECT)
     sys.path.insert(0, PROJECT)
     sys.dont_write_bytecode = True
-    os.environ.update(MPLBACKEND=brownie_windows.BACKEND, TERM="dumb", PYGAME_HIDE_SUPPORT_PROMPT="1", HOME="/home/pyodide")
+    os.environ.update(MPLBACKEND=brownie_windows.BACKEND, TERM="dumb", PYGAME_HIDE_SUPPORT_PROMPT="1", DISPLAY=":0", LC_MESSAGES=language, HOME="/home/pyodide")
     _environment.update(os.environ)
     brownie_io.install()
     brownie_loop.install()
@@ -185,10 +185,6 @@ def _directories():
         yield directory
 
 
-def _has_pictures():
-    return any(name.lower().endswith((".gif", ".png", ".ppm", ".pgm")) for _, _, files in os.walk(PROJECT) for name in files)
-
-
 def missing(names):
     result = []
     for name in names:
@@ -197,10 +193,8 @@ def missing(names):
             result.append("pyodide_http")
         if top == "zoneinfo":
             result.append("tzdata")
-        if top == "turtle":
-            result.append(top)
-            if _has_pictures():
-                result.append("PIL")
+        if top in ("tkinter", "turtle"):
+            result.append("tkinter")
             continue
         if top in sys.stdlib_module_names and top != "pydoc_data" or top in sys.builtin_module_names:
             continue
@@ -406,12 +400,14 @@ def _guard(compiled, namespace, own, restore, several=False):
                 status, place = "error", _place(error)
                 report(error)
             if not several:
+                brownie_io.stopped = status == "stopped"
                 _run_exits()
         except KeyboardInterrupt:
             status = "stopped"
         except BaseException as failed:
             report(failed)
         finally:
+            brownie_io.stopped = False
             brownie_windows.silence()
             restore()
             try:

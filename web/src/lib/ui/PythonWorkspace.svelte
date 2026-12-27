@@ -15,7 +15,6 @@
 	import ProjectFrame from './ProjectFrame.svelte';
 	import { pythonCode } from './python';
 	import PythonConsole from './PythonConsole.svelte';
-	import QuestionDialog from './QuestionDialog.svelte';
 	import Splitter, { storedShare } from './Splitter.svelte';
 	import TaskPanel from './TaskPanel.svelte';
 	import TeachPanel from './TeachPanel.svelte';
@@ -136,8 +135,6 @@
 
 <svelte:window {onkeydown} />
 
-{#if workspace.question}{#key workspace.question}<QuestionDialog question={workspace.question} answer={(text) => workspace.answer(text)} />{/key}{/if}
-
 <ProjectFrame
 	bind:this={frame}
 	{opened}
@@ -145,7 +142,7 @@
 	{doing}
 	loading={workspace.runtime.state === 'loading' ? workspace.runtime.share : null}
 	failed={workspace.runtime.state === 'failed'}
-	busy={!!dialog || !!workspace.question}
+	busy={!!dialog}
 	note={(kind, text) => workspace.note(kind, text)}
 	add={(imported, replace) => workspace.add(imported, replace)}
 	onleave={() => workspace.close()}

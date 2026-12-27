@@ -1,4 +1,4 @@
-"""Pygame, turtle, matplotlib and Pillow, as far as they show something.
+"""Pygame, tkinter, matplotlib and Pillow, as far as they show something.
 
 Pygame has a real SDL below it, which draws and gets its events through
 screen.ts. What is changed here is only how it waits.
@@ -24,10 +24,8 @@ class _Finder:
 
     @classmethod
     def find_spec(cls, name, path=None, target=None):
-        if name in cls.busy or name not in _hooks and name != "turtle":
+        if name in cls.busy or name not in _hooks:
             return None
-        if name == "turtle":
-            return _turtle()
         cls.busy.add(name)
         try:
             spec = importlib.util.find_spec(name)
@@ -310,8 +308,8 @@ def record(recorder):
     """From now on, also what windows show is recorded; None ends it."""
     global _recorder
     _recorder = recorder
-    if tk := sys.modules.get("brownie_tk"):
-        tk.record(recorder)
+    if tk := sys.modules.get("brownie_tkinter"):
+        tk.recorder = recorder
     if owner := _pygame():
         owner.recorder = recorder
 
@@ -319,46 +317,14 @@ def record(recorder):
 _recorder = None
 
 
-# ---- turtle ----
+# ---- tkinter ----
 
 
-class _Turtle:
-    """Python's own turtle.py, with brownie_tk where it expects tkinter."""
+@after_import("tkinter")
+def _change_tkinter(module):
+    import brownie_tkinter
 
-    code = None
-
-    def create_module(self, spec):
-        return None
-
-    def exec_module(self, module):
-        import brownie_tk
-
-        if _Turtle.code is None:
-            with open(module.__file__, "rb") as file:
-                _Turtle.code = compile(file.read(), module.__file__, "exec", dont_inherit=True)
-        names = ("tkinter", "tkinter.simpledialog")
-        before = {name: sys.modules.get(name) for name in names}
-        sys.modules.update(zip(names, (brownie_tk, brownie_tk.simpledialog)))
-        try:
-            exec(_Turtle.code, module.__dict__)
-        finally:
-            for name in names:
-                del sys.modules[name]
-                if before[name]:
-                    sys.modules[name] = before[name]
-
-
-def _turtle():
-    """None if it was not loaded, or if a file of the project has this name."""
-    _Finder.busy.add("turtle")
-    importlib.invalidate_caches()
-    try:
-        spec = importlib.util.find_spec("turtle")
-    finally:
-        _Finder.busy.discard("turtle")
-    if spec is None or not (spec.origin or "").startswith("/lib/"):
-        return spec
-    return importlib.util.spec_from_file_location("turtle", spec.origin, loader=_Turtle())
+    brownie_tkinter.change(module)
 
 
 # ---- pictures ----
@@ -384,7 +350,7 @@ def reset():
     """Before another program: what the last one has left is gone."""
     if owner := _pygame():
         owner.reset()
-    if tk := sys.modules.get("brownie_tk"):
+    if tk := sys.modules.get("brownie_tkinter"):
         tk.reset()
         sys.modules.pop("turtle", None)  # It keeps its screen.
     if plots := sys.modules.get("matplotlib.pyplot"):
@@ -394,19 +360,19 @@ def reset():
 
 def again():
     """Before anything runs."""
-    if tk := sys.modules.get("brownie_tk"):
+    if tk := sys.modules.get("brownie_tkinter"):
         tk.again()
 
 
 def is_end(error):
     """Whether closing the window has led to this."""
-    tk = sys.modules.get("brownie_tk")
+    tk = sys.modules.get("brownie_tkinter")
     return bool(tk and tk.is_end(error))
 
 
 def silence():
     """After a program: its last picture stays, its sounds do not."""
-    if tk := sys.modules.get("brownie_tk"):
+    if tk := sys.modules.get("brownie_tkinter"):
         tk.idle()
     pygame = sys.modules.get("pygame")
     mixer = pygame and getattr(pygame, "mixer", None)

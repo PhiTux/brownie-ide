@@ -10,7 +10,7 @@ import type { RecordedStep, Recording } from '../runtime/runtime';
 import type { RuntimeState } from '../workspace.svelte';
 import { Helper, type PythonMistake } from './helper';
 import { Python, Restarted, type Ended } from './runtime';
-import type { Picture, Question, WindowEvent } from './shared';
+import type { Picture, WindowEvent } from './shared';
 import { pythonTraces } from './traces';
 
 export interface PythonDiagnostic {
@@ -72,8 +72,6 @@ export class PythonWorkspace {
 	caption = $state('');
 	cursor = $state('default');
 	plots = $state.raw<Plot[]>([]);
-	/** What the program asks in a dialog. */
-	question = $state.raw<Question | null>(null);
 
 	/** Of the last run. */
 	#mistake = $state.raw<PythonDiagnostic | null>(null);
@@ -232,7 +230,6 @@ export class PythonWorkspace {
 				},
 				onCaption: (text) => (this.caption = text),
 				onCursor: (name) => (this.cursor = name),
-				onQuestion: (question) => (this.question = question),
 				onImage: this.#onImage,
 				onRestart: (reason) => {
 					this.#restarts++;
@@ -363,7 +360,6 @@ export class PythonWorkspace {
 			this.running = null;
 			this.recording = false;
 			this.waiting = false;
-			this.question = null;
 			this.live = false;
 			if (this.#closing) this.picture = null;
 			this.#closing = false;
@@ -411,11 +407,6 @@ export class PythonWorkspace {
 	}
 	endInput() {
 		this.#python?.endInput();
-	}
-	/** null: the dialog was closed. */
-	answer(text: string | null) {
-		this.question = null;
-		if (this.running) this.#python?.answer(text);
 	}
 	/** Something has happened to the window. */
 	send(event: WindowEvent) {
