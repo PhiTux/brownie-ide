@@ -4,6 +4,8 @@ node_modules/
 /web/src/lib/paraglide/
 # Downloaded by `npm run runtime`
 /web/static/runtime/
+# Downloaded by `npm run python`
+/web/static/python/
 /web/test-results/
 /web/playwright-report/
 # The built web app, copied there to be embedded

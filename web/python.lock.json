@@ -1,0 +1,18 @@
+{
+	"url": "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/",
+	"files": {
+		"pyodide.mjs": "1bb8cc14f9405aaa7cd4e00c12edd0a8539de9cc026618d6ee5a9663f367dc70",
+		"pyodide.asm.mjs": "22514b8be6980e28a02c8b1d6387ce8dfe666fc4edf8d547cff5dce29ff4d972",
+		"pyodide.asm.wasm": "e14d49ceca9b4a0e274ea918f3a898de2d3880b6e5573a6cfe1a2267ecc70329",
+		"python_stdlib.zip": "2bd3394a145bfbbe5bbc9d9d6ab9136abbb986c6fef6c142b3a2962227aa5c28",
+		"pyodide-lock.json": "5dc2fc119108bc148c7457dc86e7675b5c87e1cafd420b9c34c1eaef7b36c010",
+		"https://files.pythonhosted.org/packages/1a/79/7b343620c5f45e08b04bb977bd23e52fb539f97955674f2029dbcbcff925/autopep8-2.4.0-py2.py3-none-any.whl": "20c0468256613ef38cee0e6555bc562380bff1251eb215d02d63c82ed7516daa",
+		"https://files.pythonhosted.org/packages/56/e2/480bcdb153feecde4d736b18c908c7eee4846f11d7547d2e0c71499af630/pycodestyle-2.15.0-py2.py3-none-any.whl": "12fd2f73c7b8ee8845a0431111df8faf4c1a07d6e64e2ee7f0c74014dab14181",
+		"pygame_ce-2.5.7-cp314-cp314-pyemscripten_2026_0_wasm32.whl": "4113d62cc8dfabb110b6cc0921167ae10ee0cd2c8c5778f9b3c467a92847af8f",
+		"jedi-0.19.2-py2.py3-none-any.whl": "14346bd3f7aabb699b9e1223afdfae706f9a391212659d2cbf74c66c715095b4",
+		"parso-0.8.6-py2.py3-none-any.whl": "6a4e296bc54f0e3489ce61ff9f30e9538dc382bdae10fa6413b34000883385d8",
+		"micropip-0.11.1-py3-none-any.whl": "e2d52886594fd4cd0d0847110a1c34ae0134d3a970eb4496d3b5eb31ee2d8af6",
+		"pyodide_http-0.2.2-py3-none-any.whl": "f987d500bccd6ef49b6a9b8dcdb9b2fc41fd6f5b0e7305cef06acfcd74bbc55f",
+		"tzdata-2025.3-py2.py3-none-any.whl": "9ce669f4f075843c7ff6a3f3dc306ebafa504717ec7beb6aa2233693722ddcfc"
+	}
+}
