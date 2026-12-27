@@ -6,7 +6,7 @@ return before anything has happened.
 
 import asyncio
 import contextlib
-from asyncio import base_events, events
+from asyncio import base_events, events, tasks
 
 import brownie_io
 
@@ -61,11 +61,15 @@ def _alone():
     if isinstance(running, Loop):
         yield  # let asyncio complain
         return
+    # Also of what runs in it, if the code outside of functions uses await.
+    task = tasks._swap_current_task(running, None) if running else None
     events._set_running_loop(None)
     try:
         yield
     finally:
         events._set_running_loop(running)
+        if task:
+            tasks._swap_current_task(running, task)
 
 
 def run(main, *, debug=None, loop_factory=None):

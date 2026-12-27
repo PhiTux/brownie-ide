@@ -34,7 +34,7 @@ test('log in with a given password, choose an own one, log out', async ({ page, 
 	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
 	await page.getByRole('button', { name: 'Neu Hier' }).click();
 	await page.getByRole('menuitem', { name: 'Abmelden' }).click();
-	await expect(page.getByRole('heading', { name: 'Java, direkt im Browser' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Java und Python, direkt im Browser' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible();
 });
 

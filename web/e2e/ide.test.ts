@@ -331,9 +331,9 @@ async function drop(page: Page, target: string, files: Record<string, string | U
 		Object.entries(files).map(([name, data]) => [name, [...(typeof data === 'string' ? strToU8(data) : data)]] as const)
 	);
 	await page.locator(target).dispatchEvent('dragover', { dataTransfer: data });
-	await expect(page.getByText(/BlueJ-Projekt hier ablegen/)).toBeVisible();
+	await expect(page.getByText(/Projekt hier ablegen/)).toBeVisible();
 	await page.locator(target).dispatchEvent('drop', { dataTransfer: data });
-	await expect(page.getByText(/BlueJ-Projekt hier ablegen/)).toHaveCount(0);
+	await expect(page.getByText(/Projekt hier ablegen/)).toHaveCount(0);
 }
 
 test('BlueJ projects are dropped on the overview and into an open project', async ({ page }) => {
@@ -472,7 +472,7 @@ test('what is no project is refused with a reason', async ({ page }) => {
 	await choose('kaputt.zip', Buffer.from('kein ZIP'));
 	await expect(page.getByRole('alert')).toContainText('kein lesbares ZIP');
 	await choose('leer.zip', Buffer.from(zipSync({ 'a.txt': strToU8('a') })));
-	await expect(page.getByRole('alert')).toContainText('keine Java-Quelltexte');
+	await expect(page.getByRole('alert')).toContainText('keine Quelltexte in Java oder Python');
 });
 
 test('suggestions while typing, also in code with mistakes', async ({ page }) => {

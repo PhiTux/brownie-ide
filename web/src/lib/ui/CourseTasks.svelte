@@ -193,7 +193,8 @@
 {#snippet card(t: CourseTask)}
 	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
 		<div class="name">
-			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if} <LanguageLabel language={t.language} /></h3>
+			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
+			<div><LanguageLabel language={t.language} /></div>
 			{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
 		</div>
 		{#if t.text && !row}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}
