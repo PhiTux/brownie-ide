@@ -386,6 +386,8 @@ def _guard(compiled, namespace, own, restore, several=False):
         sys.settrace(None)
         sys.setprofile(None)
         if recorder:
+            if error is None:
+                brownie_windows.idle()
             recorder.finish(error is None)
             brownie_windows.record(None)
         status, place = "ended", None

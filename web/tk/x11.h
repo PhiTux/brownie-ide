@@ -90,6 +90,8 @@ extern Display display;
 extern Win *root;
 /* Whether the picture has changed. */
 extern Bool dirty;
+/* Whether it has since it was last recorded. */
+extern Bool unseen;
 #define FRAME_TITLE 26
 #define FRAME_EDGE 1
 

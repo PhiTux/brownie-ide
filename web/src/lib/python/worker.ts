@@ -48,6 +48,7 @@ export type Answer =
 	| { type: 'package-failed'; names: string[] }
 	| { type: 'waiting'; on: boolean }
 	| { type: 'window'; width: number; height: number; buffer: SharedArrayBuffer }
+	| { type: 'closed' }
 	| { type: 'caption'; text: string }
 	| { type: 'cursor'; name: string }
 	| { type: 'image'; data: Uint8Array; title: string; slot: number }
@@ -152,6 +153,10 @@ const host = {
 	/** Whether the window of Tk gets what the user does, instead of SDL's. */
 	canvas(on: boolean) {
 		tk = on ? { events: [] } : null;
+	},
+	closed() {
+		tk = picture = null;
+		post({ type: 'closed' });
 	},
 	events(): string {
 		if (!tk?.events.length) return '[]';

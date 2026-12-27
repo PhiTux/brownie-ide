@@ -226,7 +226,7 @@ export class PythonWorkspace {
 				onWindow: (picture) => {
 					this.#fresh();
 					this.picture = picture;
-					this.live = true;
+					this.live = !!picture;
 				},
 				onCaption: (text) => (this.caption = text),
 				onCursor: (name) => (this.cursor = name),

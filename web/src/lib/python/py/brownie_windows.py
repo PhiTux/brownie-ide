@@ -309,7 +309,7 @@ def record(recorder):
     global _recorder
     _recorder = recorder
     if tk := sys.modules.get("brownie_tkinter"):
-        tk.recorder = recorder
+        tk.record(recorder)
     if owner := _pygame():
         owner.recorder = recorder
 
@@ -325,6 +325,7 @@ def _change_tkinter(module):
     import brownie_tkinter
 
     brownie_tkinter.change(module)
+    brownie_tkinter.record(_recorder)
 
 
 # ---- pictures ----
@@ -370,10 +371,15 @@ def is_end(error):
     return bool(tk and tk.is_end(error))
 
 
-def silence():
-    """After a program: its last picture stays, its sounds do not."""
+def idle():
+    """What a program has changed last is shown."""
     if tk := sys.modules.get("brownie_tkinter"):
         tk.idle()
+
+
+def silence():
+    """After a program: its last picture stays, its sounds do not."""
+    idle()
     pygame = sys.modules.get("pygame")
     mixer = pygame and getattr(pygame, "mixer", None)
     if mixer and hasattr(mixer, "get_init") and mixer.get_init():

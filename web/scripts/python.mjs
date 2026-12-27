@@ -1,5 +1,6 @@
 // Downloads Python (Pyodide, pyodide.org) to static/python: itself, the
-// packages that every project may need, and tools of the editor.
+// packages that every project may need, and tools of the editor. tkinter,
+// which it lacks, comes from tk/tkinter.zip.
 // python.lock.json says which files these are.
 //
 //   node scripts/python.mjs               download what is missing
@@ -70,6 +71,10 @@ for (const [source, expected] of Object.entries(lock.stubs)) {
 	await writeFile(path, zip);
 	console.log(`${name}: ${(zip.length / 1e6).toFixed(1)} MB`);
 }
+// Built from web/tk, see there.
+const tkinter = await readFile(join(web, 'tk', 'tkinter.zip'));
+sizes['tkinter.zip'] = tkinter.length;
+await writeFile(join(target, 'tkinter.zip'), tkinter);
 if (failed.length) {
 	console.error(`Not the version in python.lock.json: ${failed.join(', ')}.`);
 	process.exit(1);
@@ -79,5 +84,5 @@ for (const name of await readdir(target)) if (!(name in sizes) && name !== 'file
 if (update) await writeFile(lockFile, JSON.stringify(lock, null, '\t') + '\n');
 await writeFile(join(target, 'files.json'), JSON.stringify({ source: lock.url, files: Object.fromEntries(Object.entries(sizes).sort()) }) + '\n');
 // Part of each URL, so that browsers can keep the files until they change.
-const id = sha256(JSON.stringify([lock.files, lock.stubs])).slice(0, 12);
+const id = sha256(JSON.stringify([lock.files, lock.stubs, sha256(tkinter)])).slice(0, 12);
 await writeFile(join(web, 'src/lib/python/version.json'), JSON.stringify({ id, packages: lock.url }) + '\n');

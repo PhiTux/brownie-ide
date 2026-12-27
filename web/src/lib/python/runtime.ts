@@ -18,11 +18,10 @@ export interface PythonEvents {
 	onPackagesFailed(names: string[]): void;
 	/** Whether the program waits for a line. */
 	onWaiting(on: boolean): void;
-	/** A window was opened, or has another size now. */
-	onWindow(picture: Picture): void;
+	/** A window was opened, or has another size now; null: it was closed. */
+	onWindow(picture: Picture | null): void;
 	onCaption(text: string): void;
 	onCursor(name: string): void;
-	/** The program asks something in a dialog; null: no longer. */
 	/** A picture (PNG). One with the same slot, if that is not negative, is a newer version of it. */
 	onImage(data: Uint8Array, title: string, slot: number): void;
 	/** Python was started again, so everything that was in it is gone. */
@@ -108,6 +107,8 @@ export class Python {
 				return events.onWaiting(message.on);
 			case 'window':
 				return events.onWindow(new Picture(message.width, message.height, message.buffer));
+			case 'closed':
+				return events.onWindow(null);
 			case 'caption':
 				return events.onCaption(message.text);
 			case 'cursor':

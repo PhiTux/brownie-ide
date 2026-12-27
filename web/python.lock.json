@@ -13,8 +13,7 @@
 		"parso-0.8.6-py2.py3-none-any.whl": "6a4e296bc54f0e3489ce61ff9f30e9538dc382bdae10fa6413b34000883385d8",
 		"micropip-0.11.1-py3-none-any.whl": "e2d52886594fd4cd0d0847110a1c34ae0134d3a970eb4496d3b5eb31ee2d8af6",
 		"pyodide_http-0.2.2-py3-none-any.whl": "f987d500bccd6ef49b6a9b8dcdb9b2fc41fd6f5b0e7305cef06acfcd74bbc55f",
-		"tzdata-2025.3-py2.py3-none-any.whl": "9ce669f4f075843c7ff6a3f3dc306ebafa504717ec7beb6aa2233693722ddcfc",
-		"https://raw.githubusercontent.com/python/cpython/v3.14.2/Lib/turtle.py": "6074e63c2aab6998418e55b0ebc74c8a64c2813a8c079e12a0fbee8ddf2c13c5"
+		"tzdata-2025.3-py2.py3-none-any.whl": "9ce669f4f075843c7ff6a3f3dc306ebafa504717ec7beb6aa2233693722ddcfc"
 	},
 	"stubs": {
 		"https://files.pythonhosted.org/packages/8f/ed/8e3c6f5d4ac763f6766c2043f842b2c52028b30a4ce2ce2f5dced5961354/pygame_ce-2.5.7-cp313-cp313-win32.whl": "f6439100bdee81da96f5acffb280f20511c93dd67178d8a8cf29d6cfd1aa46dd"

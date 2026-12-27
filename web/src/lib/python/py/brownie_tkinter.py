@@ -23,7 +23,7 @@ _spec = importlib.util.spec_from_file_location("_brownie_tk", _tkinter.__file__,
 _x = importlib.util.module_from_spec(_spec)
 _loader.exec_module(_x)
 
-#: Of a recorded run, see brownie_windows.record().
+#: Of a recorded run, see record().
 recorder = None
 
 FRAME = 1 / 60
@@ -42,6 +42,7 @@ class _Hook:
         self.drawn = 0.0  # when the page has got the last picture
         self.asked = 0.0  # when the page was asked for events
         self.shown = None  # the size of the picture
+        self.old = False  # whether the page still shows what was there before
         self.caption = "tk"
 
     # ---- time ----
@@ -79,21 +80,21 @@ class _Hook:
         picture = _x.picture()
         self.drawn = time.monotonic()
         if picture is None:
-            if self.shown:
-                self.shown = None
-                host.canvas(False)
+            if self.shown or self.old:
+                self.shown, self.old = None, False
+                host.closed()
             return
-        if not self.shown:
+        new, self.old = not self.shown, False
+        if new:
             host.canvas(True)
-            host.caption(self.caption)
         self.shown = picture[1:]
         host.show(*picture)
-        if recorder:
-            recorder.later = self.record
+        if new:
+            host.caption(self.caption)  # only now does the page have the window
 
-    def record(self):
+    def look(self):
         """The picture for the step that comes now."""
-        if picture := _x.pixels():
+        if _x.unseen() and recorder and (picture := _x.pixels()):
             width, height, data = picture
             recorder.picture(width, height, lambda: data)
 
@@ -202,6 +203,50 @@ def _symbol(key, location):
     return symbol, text
 
 
+# ---- the debugger ----
+
+
+def record(new):
+    global recorder
+    recorder = new
+    if new:
+        new.look, new.describe = _hook.look, _describe
+
+
+def _describe(value):
+    """How the variables show what belongs to a window, or None."""
+    kind = type(value)
+    if kind.__module__ == "turtle":
+        if hasattr(value, "_position"):
+            x, y = value._position
+            return f"{kind.__name__} ({round(x, 2) + 0:g}, {round(y, 2) + 0:g})"
+        return None
+    if not kind.__module__.startswith("tkinter"):
+        return None
+    tkinter = sys.modules["tkinter"]
+    text = None
+    try:
+        if isinstance(value, tkinter.Variable):
+            # Reading it may call the program.
+            if not any("read" in str(trace) or "r" == str(trace)[:1] for trace in value._tk.splitlist(value._tk.call("trace", "info", "variable", value._name))):
+                text = repr(value.get())
+        elif isinstance(value, tkinter.Image):
+            text = f"{value.width()} × {value.height()}"
+        elif isinstance(value, tkinter.Wm):
+            text = repr(value.wm_title())
+        elif isinstance(value, tkinter.Entry):  # and those of ttk
+            text = repr(value.get())
+        elif isinstance(value, (tkinter.Scale, tkinter.Spinbox)):
+            text = str(value.get())
+        elif isinstance(value, tkinter.Misc):
+            text = repr(str(value.tk.call(value._w, "cget", "-text")))
+        else:
+            return None
+    except _tkinter.TclError, ValueError:
+        pass  # It has none, or was destroyed.
+    return f"{kind.__name__} {text}" if text else kind.__name__
+
+
 # ---- the runs of programs ----
 
 _hook = _Hook()
@@ -272,7 +317,8 @@ def idle():
 
 def again():
     """The page has forgotten the window meanwhile."""
-    _hook.shown = None
+    if _hook.shown:
+        _hook.shown, _hook.old = None, True
 
 
 def reset():
@@ -291,5 +337,5 @@ def reset():
     if tkinter := sys.modules.get("tkinter"):
         tkinter._default_root = None
         tkinter._support_default_root = True
-    _hook.shown, _hook.caption = None, "tk"
+    _hook.shown, _hook.old, _hook.caption = None, False, "tk"
     host.canvas(False)

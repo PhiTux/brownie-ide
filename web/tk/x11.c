@@ -10,9 +10,11 @@
 #include "x11.h"
 
 Win *root;
-Bool dirty;
+Bool dirty, unseen;
 Display display;
 static Screen screen;
+/* The title that the page has. */
+static char told[256];
 static Visual visual = { .class = TrueColor, .red_mask = 0xff0000, .green_mask = 0xff00, .blue_mask = 0xff, .bits_per_rgb = 8, .map_entries = 256, .visualid = 0x21 };
 static Depth depths[2] = { { 24, 1, &visual }, { 1, 0, NULL } };
 /* Changes with every change of the tree. */
@@ -411,7 +413,7 @@ static void settle(Win *top)
     if (top->client)
         draw_frame(top);
     region_clear(&d);
-    dirty = True;
+    dirty = unseen = True;
 }
 
 static void settle_all(void)
@@ -431,7 +433,7 @@ static void damage_in(Win *w, Box b)
         return;
     within(w, top, &x, &y);
     region_add(&top->damage, (Box){ b.x1 + x, b.y1 + y, b.x2 + x, b.y2 + y });
-    dirty = True;
+    dirty = unseen = True;
 }
 
 Bool target_of(Drawable d, int mode, Target *t)
@@ -459,7 +461,7 @@ Bool target_of(Drawable d, int mode, Target *t)
         return False;
     top = top_of(w);
     settle(top);
-    dirty = True;
+    dirty = unseen = True;
     t->s = &top->surface;
     within(w, top, &t->ox, &t->oy);
     t->clip = clip_of(w, mode == IncludeInferiors);
@@ -537,7 +539,7 @@ static void damage_place(Win *w)
 {
     if (w->mapped && !w->input_only && w->parent) {
         if (w->parent == root)
-            dirty = True;
+            dirty = unseen = True;
         else
             damage_in(w->parent, (Box){ w->x, w->y, w->x + w->w, w->y + w->h });
     }
@@ -560,7 +562,7 @@ static void set_place(Win *w, int x, int y, int width, int height)
             region_add(&w->damage, (Box){ ow, 0, width, height });
             region_add(&w->damage, (Box){ 0, oh, width, height });
         }
-        dirty = True;
+        dirty = unseen = True;
     } else
         damage_place(w);
 }
@@ -642,7 +644,7 @@ static void raise_frame(Win *f)
             }
         }
     tree++;
-    dirty = True;
+    dirty = unseen = True;
 }
 
 static void frame_place(Win *f, int x, int y, int w, int h)
@@ -733,7 +735,7 @@ static void map(Win *w)
         surface_size(&w->surface, w->w, w->h);
         w->damage.n = 0;
         region_add(&w->damage, (Box){ 0, 0, w->w, w->h });
-        dirty = True;
+        dirty = unseen = True;
     } else
         damage_place(w);
     if (!w->client) {
@@ -784,7 +786,7 @@ static void unmap(Win *w)
     if (w->parent == root) {
         free(w->surface.px);
         w->surface.px = NULL, w->surface.w = w->surface.h = 0;
-        dirty = True;
+        dirty = unseen = True;
     }
     release(w);
     if (!w->client) {
@@ -1179,7 +1181,7 @@ static void focus_on(Win *w)
         if (top_of(w)->client)
             region_add(&top_of(w)->damage, (Box){ 0, 0, top_of(w)->w, FRAME_TITLE });
     }
-    dirty = True;
+    dirty = unseen = True;
 }
 
 int XSetInputFocus(Display *dpy, Window id, int revert, Time time)
@@ -1733,6 +1735,7 @@ void x11_reset(void)
     grab_button = False;
     mouse_x = mouse_y = -10000, mouse_state = 0;
     memset(&shown, 0, sizeof shown);
+    told[0] = 0;
     show_cursor();
 }
 
@@ -1925,7 +1928,6 @@ uint8_t *x11_picture(int *width, int *height)
     }
     {
         Win *f = root->last;
-        static char last[256];
         Prop *p;
         while (f && !(f->mapped && f->client))
             f = f->prev;
@@ -1934,9 +1936,9 @@ uint8_t *x11_picture(int *width, int *height)
             if (w->mapped && w->client && w->client->id < f->client->id)
                 f = w;
         p = f ? prop_of(f->client, A_name) : NULL;
-        if (p && strncmp(last, (char *) p->data, sizeof last - 1)) {
-            strncpy(last, (char *) p->data, sizeof last - 1);
-            host_title(last);
+        if (p && strncmp(told, (char *) p->data, sizeof told - 1)) {
+            strncpy(told, (char *) p->data, sizeof told - 1);
+            host_title(told);
         }
     }
     return px;
@@ -1990,7 +1992,7 @@ int XChangeProperty(Display *dpy, Window id, Atom name, Atom type, int format, i
     p->n += n;
     p->data[p->n * unit] = 0;
     if (name == A_name && w->parent && w->parent->client == w && w->parent->mapped)
-        region_add(&w->parent->damage, (Box){ 0, 0, w->parent->w, FRAME_TITLE }), dirty = True;
+        region_add(&w->parent->damage, (Box){ 0, 0, w->parent->w, FRAME_TITLE }), dirty = unseen = True;
     e.xproperty.type = PropertyNotify, e.xproperty.atom = name, e.xproperty.time = now(), e.xproperty.state = PropertyNewValue;
     send(w, PropertyChangeMask, &e);
     return 1;

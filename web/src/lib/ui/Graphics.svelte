@@ -9,6 +9,8 @@
 	/** null: the window; otherwise the key of a plot. */
 	let chosen = $state<number | null>(null);
 	let large = $state(false);
+	let screen = $state<Screen>();
+	const touch = matchMedia('(any-pointer: coarse)').matches;
 	const still = $derived(workspace.still);
 	const hasWindow = $derived(!!workspace.picture || !!still);
 	const plot = $derived(still ? undefined : (workspace.plots.find((plot) => plot.key === chosen) ?? (hasWindow ? undefined : workspace.plots.at(-1))));
@@ -44,6 +46,12 @@
 			</nav>
 		{:else}<h2>{title}</h2>{/if}
 		{#if plot}<a class="button plain small" href={plot.url} download="{plot.title || m.python_plot()}.png">{m.action_save()}</a>{/if}
+		{#if touch && !plot && !still && workspace.live}
+			<!-- The field must keep the focus, to be able to give it back. -->
+			<button type="button" class="button plain small" aria-label={m.python_keyboard()} title={m.python_keyboard()} onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()} onclick={() => screen?.toggleKeyboard()}
+				><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.500 3h13a1.500 1.500 0 0 1 1.500 1.500v7a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 1 11.500v-7A1.500 1.500 0 0 1 2.500 3M4.500 6.500h0M7.500 6.500h0M10.500 6.500h0M13.500 6.500h0M6 10h6" /></svg></button
+			>
+		{/if}
 		<button type="button" class="button plain small" aria-pressed={large} aria-label={large ? m.python_smaller() : m.python_larger()} title={large ? m.python_smaller() : m.python_larger()} onclick={() => (large = !large)}
 			><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={large ? 'M14 6h-4V2M2 10h4v4M10 6l4-4M6 10l-4 4' : 'M10 2h4v4M6 14H2v-4M14 2 9.500 6.500M2 14l4.500-4.500'} /></svg></button
 		>
@@ -51,7 +59,7 @@
 	</header>
 	{#if plot}<div class="plot"><img src={plot.url} alt={plot.title || m.python_plot()} /></div>
 	{:else}
-		<Screen picture={workspace.picture} {still} label={title} cursor={workspace.cursor} live={workspace.live && !still} {large} focused={workspace.running === 'program'} send={(event) => workspace.send(event)} />
+		<Screen bind:this={screen} {touch} picture={workspace.picture} {still} label={title} cursor={workspace.cursor} live={workspace.live && !still} {large} focused={workspace.running === 'program'} send={(event) => workspace.send(event)} />
 	{/if}
 </section>
 

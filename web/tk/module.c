@@ -163,13 +163,16 @@ static PyObject *picture(PyObject *self, PyObject *none)
     return Py_BuildValue("nii", (Py_ssize_t) px, w, h);
 }
 
-/* The last picture, three bytes for each pixel. */
+/* What is shown now, three bytes for each pixel. */
 static PyObject *pixels(PyObject *self, PyObject *none)
 {
     int w, h;
+    Bool was = dirty;
     uint8_t *px = x11_picture(&w, &h), *to;
     PyObject *all;
 
+    dirty = was; /* The page still has to get it. */
+    unseen = False;
     if (!px)
         Py_RETURN_NONE;
     all = PyBytes_FromStringAndSize(NULL, 3 * w * h);
@@ -280,13 +283,14 @@ static PyObject *reset(PyObject *self, PyObject *none)
 
 /* Whether there is something to draw, and whether something has happened. */
 static PyObject *is_dirty(PyObject *self, PyObject *none) { return PyBool_FromLong(dirty); }
+static PyObject *is_unseen(PyObject *self, PyObject *none) { return PyBool_FromLong(unseen); }
 static PyObject *pending(PyObject *self, PyObject *none) { return PyBool_FromLong(display.p.qlen > 0); }
 
 static PyMethodDef methods[] = {
     { "hook", set_hook, METH_O }, { "picture", picture, METH_NOARGS }, { "mouse", mouse, METH_VARARGS },
     { "button", button, METH_VARARGS }, { "key", key, METH_VARARGS }, { "wheel", wheel, METH_VARARGS },
     { "outside", outside, METH_NOARGS }, { "close", close_top, METH_NOARGS }, { "dirty", is_dirty, METH_NOARGS },
-    { "pending", pending, METH_NOARGS }, { "pixels", pixels, METH_NOARGS }, { "reset", reset, METH_NOARGS }, { 0 }
+    { "pending", pending, METH_NOARGS }, { "pixels", pixels, METH_NOARGS }, { "unseen", is_unseen, METH_NOARGS }, { "reset", reset, METH_NOARGS }, { 0 }
 };
 static struct PyModuleDef module = { PyModuleDef_HEAD_INIT, "_brownie_tk", NULL, -1, methods };
 
