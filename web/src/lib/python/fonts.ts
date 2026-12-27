@@ -8,6 +8,7 @@ export class Fonts {
 	#canvas = new OffscreenCanvas(256, 64);
 	#context = this.#canvas.getContext('2d', { willReadFrequently: true })!;
 	#names = new Map<string, string>();
+	#fixed = new Map<string, boolean>();
 	#font = '';
 
 	#use(font: string) {
@@ -34,8 +35,30 @@ export class Fonts {
 	advance(font: string, code: number): number {
 		// Control characters take no space.
 		if (code < 32) return 0;
+		return this.#width(font, String.fromCodePoint(code));
+	}
+	/** Tk counts the width of its fields in digits of whole pixels. So these have that, and all letters of a font where they are equally wide. */
+	#width(font: string, letter: string): number {
 		this.#use(font);
-		return this.#context.measureText(String.fromCodePoint(code)).width;
+		const { width } = this.#context.measureText(letter);
+		return this.#isFixed(font) || (letter >= '0' && letter <= '9') ? Math.round(width) : width;
+	}
+	#isFixed(font: string): boolean {
+		let fixed = this.#fixed.get(font);
+		if (fixed === undefined) this.#fixed.set(font, (fixed = this.#context.measureText('i').width === this.#context.measureText('W').width));
+		return fixed;
+	}
+	/** The parts of a text that are drawn on their own, and where each begins. */
+	#parts(font: string, text: string): [string, number][] {
+		const fixed = this.#isFixed(font);
+		// Not what belongs together: accents, scripts whose letters change next to each other, and pictures made of others.
+		if ((!fixed && !/\d/.test(text)) || /[\u0300-\u036f\u0590-\u0fff\u200d\ufe0f]/.test(text)) return [[text, 0]];
+		let x = 0;
+		return (fixed ? [...text] : text.split(/(\d)/)).filter(Boolean).map((part) => {
+			const at = x;
+			x += part.length > 1 && !fixed ? this.#context.measureText(part).width : this.#width(font, part);
+			return [part, at];
+		});
 	}
 
 	/** Ascent, descent, and whether all letters have the same width. */
@@ -43,7 +66,7 @@ export class Fonts {
 		this.#use(font);
 		const context = this.#context;
 		const m = context.measureText('Mg');
-		return [Math.round(m.fontBoundingBoxAscent), Math.round(m.fontBoundingBoxDescent), context.measureText('i').width === context.measureText('W').width ? 1 : 0];
+		return [Math.round(m.fontBoundingBoxAscent), Math.round(m.fontBoundingBoxDescent), this.#isFixed(font) ? 1 : 0];
 	}
 
 	/** Five numbers as described above, then a byte for each pixel, or four. null: there is nothing to see. */
@@ -51,7 +74,10 @@ export class Fonts {
 		this.#use(font);
 		const context = this.#context;
 		const m = context.measureText(text);
-		const box = [-m.actualBoundingBoxLeft - 1, -m.actualBoundingBoxAscent - 1, m.actualBoundingBoxRight + 2, m.actualBoundingBoxDescent + 1];
+		const parts = this.#parts(font, text);
+		const last = parts.at(-1)!;
+		const right = parts.length > 1 ? Math.max(m.actualBoundingBoxRight, last[1] + context.measureText(last[0]).actualBoundingBoxRight) : m.actualBoundingBoxRight;
+		const box = [-m.actualBoundingBoxLeft - 1, -m.actualBoundingBoxAscent - 1, right + 2, m.actualBoundingBoxDescent + 1];
 		const turn = (-angle * Math.PI) / 180;
 		const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
 		const corners = [0, 2].flatMap((i) => [1, 3].map((j) => [box[i] * cos - box[j] * sin, box[i] * sin + box[j] * cos]));
@@ -70,8 +96,7 @@ export class Fonts {
 			context.clearRect(0, 0, width, height);
 			if (angle) context.setTransform(cos, sin, -sin, cos, -x, -y);
 			context.fillStyle = color;
-			if (angle) context.fillText(text, 0, 0);
-			else context.fillText(text, -x, -y);
+			for (const [part, at] of parts) context.fillText(part, angle ? at : at - x, angle ? 0 : -y);
 			if (angle) context.setTransform(1, 0, 0, 1, 0, 0);
 			return context.getImageData(0, 0, width, height).data;
 		};

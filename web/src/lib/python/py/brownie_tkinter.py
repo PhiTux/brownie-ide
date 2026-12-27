@@ -281,7 +281,7 @@ def reset():
     try:
         for window in list(_windows):
             try:
-                window.tk.call("destroy", ".")
+                window.tk.eval("foreach timer [after info] {after cancel $timer}; destroy .")
             except _tkinter.TclError:
                 pass
     finally:

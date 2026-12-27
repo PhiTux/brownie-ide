@@ -2308,6 +2308,8 @@ static int no_wire(Display *d) { return 0; }
 
 Display *XOpenDisplay(const char *name)
 {
+    if (name && *name && strcmp(name, ":0") && strcmp(name, ":0.0"))
+        return NULL;
     if (!root) {
         extern int host_size(int);
         XInternAtom(&display, "", False);

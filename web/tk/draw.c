@@ -308,6 +308,7 @@ static void fill_shapes(Target *t, GC gc, int rule)
                     by *= 1 - part, x1 = MAX_(x1, 0), x2 = MAX_(x2, 0);
                 }
                 if (MAX_(x1, x2) > width) {
+                    to = width;
                     if (MIN_(x1, x2) >= width)
                         continue;
                     by *= (width - MIN_(x1, x2)) / fabs(x2 - x1);
