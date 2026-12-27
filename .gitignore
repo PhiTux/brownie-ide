@@ -12,4 +12,5 @@ node_modules/
 /server/www/*
 !/server/www/.gitkeep
 /server/brownie*
+__pycache__/
 /data/
