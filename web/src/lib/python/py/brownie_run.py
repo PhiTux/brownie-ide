@@ -7,6 +7,7 @@ import builtins
 import codeop
 import ctypes
 import importlib
+import importlib.machinery
 import importlib.util
 import inspect
 import json
@@ -36,17 +37,34 @@ recorder = None
 _usual_hook = sys.excepthook
 
 
-def _protect():
+def _protect(limit=0):
     """Makes endless recursion through C (__str__, __eq__, properties …) a RecursionError.
 
     Python knows how much of its own stack is left, but the browser's is full
     much earlier, and then nothing of Python is usable any more.
     """
     top = ctypes.pythonapi.emscripten_stack_get_base()
-    size = host.stack + 16384  # The last 16 KB are what Python itself keeps free.
+    size = max(limit, host.stack) + 16384  # The last 16 KB are what Python itself keeps free.
     state = ctypes.pythonapi.PyThreadState_Get
     state.restype = ctypes.c_void_p
     ctypes.pythonapi.PyUnstable_ThreadState_SetStackProtection(ctypes.c_void_p(state()), ctypes.c_void_p(top - size), ctypes.c_size_t(size))
+
+
+_compile = importlib.machinery.SourceFileLoader.source_to_code
+
+
+def _compile_module(self, data, path, *more, **options):
+    """Libraries import each other over many levels, and the compiler then needs more of the stack.
+
+    It uses little of the browser's, and their code is known to be no endless nesting.
+    """
+    if str(path).startswith(PROJECT + "/"):
+        return _compile(self, data, path, *more, **options)
+    _protect(1_000_000)
+    try:
+        return _compile(self, data, path, *more, **options)
+    finally:
+        _protect()
 
 
 def _functions():
@@ -64,6 +82,7 @@ def _functions():
 
 def begin():
     _protect()
+    importlib.machinery.SourceFileLoader.source_to_code = _compile_module
     os.makedirs(PROJECT, exist_ok=True)
     os.chdir(PROJECT)
     sys.path.insert(0, PROJECT)
@@ -142,6 +161,8 @@ def _imported(tree, path):
                 yield f"{base}.{alias.name}".strip(".")
         elif isinstance(node, ast.Attribute) and node.attr in ("surfarray", "sndarray"):
             yield "numpy"  # Pygame needs it for these.
+        elif isinstance(node, ast.Name) and node.id == "help":
+            yield "pydoc_data"  # What it says about keywords.
 
 
 def _local(name, directory):
@@ -172,7 +193,7 @@ def missing(names):
             result.append("pyodide_http")
         if top == "zoneinfo":
             result.append("tzdata")
-        if top in sys.stdlib_module_names or top in sys.builtin_module_names:
+        if top in sys.stdlib_module_names and top != "pydoc_data" or top in sys.builtin_module_names:
             continue
         result += [top, name]
     return [name for name in dict.fromkeys(result) if name.partition(".")[0] not in sys.modules]

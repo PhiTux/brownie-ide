@@ -378,4 +378,9 @@ print(x.shape)
 	await expect(log(page)).toContainText('(50,)');
 	const picture = page.getByRole('region', { name: 'Grafik' }).getByRole('img');
 	await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
+	// Its modules import each other over many levels, which takes much of the stack.
+	await enter(page, 'import xlrd; print("Excel", xlrd.__version__[0])');
+	await expect(log(page)).toContainText('Excel 2', { timeout: 40_000 });
+	await enter(page, 'help("while")');
+	await expect(log(page)).toContainText('The "while" statement', { timeout: 40_000 });
 });

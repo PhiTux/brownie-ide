@@ -22,7 +22,7 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
   libraries (`+libs/*.jar`)
 - Python: programs of several files, a console (`>>>`), input, files that programs write, plots,
   windows and sound with pygame, and all [packages of Pyodide](https://pyodide.org/en/stable/usage/packages-in-pyodide.html),
-  which are loaded when a program imports them
+  which are loaded when a program imports them; other pure Python ones with a `requirements.txt`
 - A debugger for both languages that goes through a run forwards and backwards
 - Projects are kept in the browser, without an account
 - With an account they are on the server: in folders, open on several devices at once, and

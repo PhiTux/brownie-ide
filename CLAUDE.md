@@ -94,7 +94,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Python läuft mit Pyodide im Browser, der Code dafür liegt in diesem Repo (kein eigenes für die Laufzeit). Ein Projekt ist entweder
   in Java oder in Python (`project.language`), gewählt beim Anlegen, erkannt beim Importieren. Python hat eine eigene Oberfläche
   (Dateibaum, Code, Konsole mit `>>>`, Grafik), grün statt blau. In allen Listen steht die Sprache dabei (`ui/LanguageLabel.svelte`).
-- Alle Pakete von Pyodide gehen, dazu solche von PyPI in reinem Python. Sie werden geladen, sobald ein Programm sie importiert.
+- Alle Pakete von Pyodide gehen und werden geladen, sobald ein Programm sie importiert (jedes einmal in Chromium importiert). Andere
+  in reinem Python kommen nur auf Wunsch von PyPI: `requirements.txt` im Projekt oder `micropip`, sonst lüde ein Tippfehler Fremdes.
   Ausgeliefert werden nur Python selbst und die häufigsten (`static/python`). Den Rest holt der Server bei Bedarf und prüft ihn
   (`packages.go`), auf GitHub Pages der Browser direkt von jsDelivr. Schüler erreichen so nur den eigenen Server, außer bei PyPI.
 - Ein Python-Programm darf Dateien schreiben: Neue und geänderte kommen danach ins Projekt, vorhandener Quelltext wird nie überschrieben.
@@ -142,6 +143,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   deshalb erst bei einem normalen Aufruf ohne Objekte in der Leiste. Klicks in Fenstern werden nicht aufgezeichnet.
 - Python läuft im Worker ohne Pausen: `input`, `sleep` und Fenster warten mit `Atomics.wait` (`shared.ts`). „Stopp“ löst einen
   `KeyboardInterrupt` aus; reagiert das Programm nicht in 1,5 s, wird Python neu gestartet und die Variablen sind weg.
+- Der Stack ist in Chromium knapp, `_protect` in `brownie_run.py` macht deshalb früh einen `RecursionError`. Nur beim Übersetzen von
+  Bibliotheken ist mehr erlaubt (`_compile_module`), sonst scheitern solche, die sich tief gegenseitig importieren (`xlrd`, `yt`).
 - SDL erwartet ein `window`. Das gibt es nur, während `screen.ts` ein Ereignis meldet, weil Bibliotheken sonst glauben, auf einer Webseite zu sein.
 - Neue Fassung von Pyodide: Adresse und Namen in `python.lock.json` ändern, dann `node scripts/python.mjs --update`. Ohne Zugang zu jsDelivr
   geht beides mit einem Verzeichnis: `BROWNIE_PYTHON` für den Bau, `BROWNIE_PACKAGES` (oder `-packages`) für den Server.
