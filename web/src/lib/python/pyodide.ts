@@ -20,6 +20,6 @@ export interface PyodideAPI {
 	unpackArchive(data: ArrayBuffer, format: string, options: { extractDir: string }): void;
 	registerJsModule(name: string, module: object): void;
 	setInterruptBuffer(buffer: Uint8Array): void;
-	_module: { wasmTable: WebAssembly.Table; ___stack_pointer: WebAssembly.Global };
+	_module: { HEAPU8: Uint8Array; wasmTable: WebAssembly.Table; ___stack_pointer: WebAssembly.Global };
 	_api: { _skip_unwind_fatal_error: boolean };
 }

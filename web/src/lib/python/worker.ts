@@ -2,17 +2,17 @@
 // waits like any other program, and what it needs of the page comes through
 // shared memory (shared.ts).
 
-import { TkCanvas } from './canvas';
+import { Fonts } from './fonts';
 import type { PyodideAPI } from './pyodide';
 import { createScreen } from './screen';
-import { INPUT, Messages, Picture, Ring, type Question, type Shared, type WindowEvent } from './shared';
+import { INPUT, Messages, Picture, Ring, type Shared, type WindowEvent } from './shared';
 import { guardStack } from './stack';
-import { loadPackages, loadTurtle, startPyodide } from './start';
+import { loadPackages, loadTkinter, startPyodide } from './start';
 
 const modules = import.meta.glob<string>('./py/brownie_*.py', { query: '?raw', import: 'default', eager: true });
 
 export type Request =
-	| { type: 'start'; base: string; version: string; packages: string; shared: Shared; size: { width: number; height: number } }
+	| { type: 'start'; base: string; version: string; packages: string; shared: Shared; size: { width: number; height: number }; language: string }
 	| { type: 'files'; changed: Record<string, Uint8Array | string>; removed: string[] }
 	| { type: 'run'; path: string; record: boolean; everywhere: boolean }
 	| { type: 'evaluate'; source: string; record: boolean }
@@ -48,10 +48,9 @@ export type Answer =
 	| { type: 'package-failed'; names: string[] }
 	| { type: 'waiting'; on: boolean }
 	| { type: 'window'; width: number; height: number; buffer: SharedArrayBuffer }
+	| { type: 'closed' }
 	| { type: 'caption'; text: string }
 	| { type: 'cursor'; name: string }
-	/** null: no longer. */
-	| { type: 'ask'; question: Question | null }
 	| { type: 'image'; data: Uint8Array; title: string; slot: number }
 	| { type: 'sound' };
 
@@ -68,10 +67,9 @@ const lines: string[] = [];
 let ended = false;
 let quit = false;
 let sounding = false;
-/** The window of brownie_tk.py, while there is one. SDL's gets nothing then. */
+/** The windows of tkinter, while there are some. SDL's gets nothing then. */
 let tk: { events: WindowEvent[] } | null = null;
-let answers: string[] = [];
-const canvas = new TkCanvas();
+const fonts = new Fonts();
 
 function show(width: number, height: number): Picture {
 	if (picture?.width !== width || picture.height !== height) {
@@ -100,7 +98,6 @@ function pump() {
 	for (const { kind, data } of input.read()) {
 		if (kind === INPUT.line) lines.push(new TextDecoder().decode(data));
 		else if (kind === INPUT.end) ended = true;
-		else if (kind === INPUT.answer) answers.push(new TextDecoder().decode(data));
 		else {
 			const event = JSON.parse(new TextDecoder().decode(data)) as WindowEvent;
 			if (event.type === 'quit') quit = true;
@@ -146,28 +143,25 @@ const host = {
 	stack: navigator.userAgent.includes('Firefox/') ? 280_000 : 130_000,
 	opened: (width: number, height: number) => void show(width, height),
 	caption: (text: string) => post({ type: 'caption', text }),
-	// ---- for brownie_tk.py ----
+	// ---- for brownie_tkinter.py ----
+	/** RGBA at this address. */
+	show: (address: number, width: number, height: number) => show(width, height).put(python._module.HEAPU8.subarray(address, address + 4 * width * height)),
+	cursor: (name: string) => post({ type: 'cursor', name }),
+	advance: (font: string, code: number) => fonts.advance(font, code),
+	metrics: (font: string) => fonts.metrics(font),
+	text: (font: string, text: string, angle: number) => fonts.draw(font, text, angle) ?? undefined,
+	/** Whether the window of Tk gets what the user does, instead of SDL's. */
 	canvas(on: boolean) {
 		tk = on ? { events: [] } : null;
+	},
+	closed() {
+		tk = picture = null;
+		post({ type: 'closed' });
 	},
 	events(): string {
 		if (!tk?.events.length) return '[]';
 		return JSON.stringify(tk.events.splice(0));
 	},
-	draw(changes: string) {
-		const image = canvas.draw(JSON.parse(changes));
-		if (image) show(image.width, image.height).put(new Uint8Array(image.data.buffer));
-	},
-	pixels: () => canvas.pixels(),
-	measure: (font: string, text: string, wrap: number) => canvas.measure(JSON.parse(font), text, wrap),
-	picture(number: number, width: number, height: number, data: { toJs(): Uint8Array }) {
-		canvas.picture(number, width, height, data.toJs());
-	},
-	ask(question: string) {
-		answers = [];
-		post({ type: 'ask', question: JSON.parse(question) });
-	},
-	answer: () => answers.shift(),
 	image(data: { toJs(): Uint8Array }, title: string, slot = -1) {
 		const bytes = data.toJs();
 		post({ type: 'image', data: bytes, title, slot }, [bytes.buffer]);
@@ -187,7 +181,7 @@ function writeFiles(changed: Record<string, Uint8Array | string>, removed: strin
 }
 
 async function need(names: string[]) {
-	if (names.includes('turtle')) await loadTurtle(python);
+	if (names.includes('tkinter')) await loadTkinter(python);
 	if (names.length === 0) return;
 	const missing = await loadPackages(python, names, (loading) => post({ type: 'package', names: loading }));
 	post({ type: 'package', names: [] });
@@ -251,7 +245,7 @@ async function handle(request: Request): Promise<unknown> {
 			for (const [path, text] of Object.entries(modules)) python.FS.writeFile(`/lib/python3.14/site-packages/${path.slice(5)}`, text);
 			python.registerJsModule('brownie_host', host);
 			runner = python.pyimport('brownie_run');
-			guardStack(python, JSON.parse(runner.begin()));
+			guardStack(python, JSON.parse(runner.begin(request.language)));
 			python.setInterruptBuffer(shared.interrupt);
 			return;
 		}

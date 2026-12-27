@@ -2,7 +2,7 @@
 // and passes on what comes from it.
 
 import { asset } from '$app/paths';
-import { createShared, INPUT, Messages, Picture, Ring, signal, type Question, type Shared, type WindowEvent } from './shared';
+import { createShared, INPUT, Messages, Picture, Ring, signal, type Shared, type WindowEvent } from './shared';
 import { Speaker } from './speaker';
 import type { Answer, Ended, Mistake, Request } from './worker';
 import type { Place } from './start';
@@ -18,12 +18,10 @@ export interface PythonEvents {
 	onPackagesFailed(names: string[]): void;
 	/** Whether the program waits for a line. */
 	onWaiting(on: boolean): void;
-	/** A window was opened, or has another size now. */
-	onWindow(picture: Picture): void;
+	/** A window was opened, or has another size now; null: it was closed. */
+	onWindow(picture: Picture | null): void;
 	onCaption(text: string): void;
 	onCursor(name: string): void;
-	/** The program asks something in a dialog; null: no longer. */
-	onQuestion(question: Question | null): void;
 	/** A picture (PNG). One with the same slot, if that is not negative, is a newer version of it. */
 	onImage(data: Uint8Array, title: string, slot: number): void;
 	/** Python was started again, so everything that was in it is gone. */
@@ -77,7 +75,7 @@ export class Python {
 		this.#worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
 		this.#worker.onmessage = ({ data }: MessageEvent<Answer>) => this.#receive(data);
 		this.#worker.onerror = (event) => this.#restart('crashed', event.message);
-		return this.#ask({ type: 'start', ...place(), shared, size: { width: screen.width || 1280, height: screen.height || 720 } });
+		return this.#ask({ type: 'start', ...place(), shared, size: { width: screen.width || 1280, height: screen.height || 720 }, language: document.documentElement.lang || 'en' });
 	}
 
 	#ask(request: Request): Promise<any> {
@@ -109,12 +107,12 @@ export class Python {
 				return events.onWaiting(message.on);
 			case 'window':
 				return events.onWindow(new Picture(message.width, message.height, message.buffer));
+			case 'closed':
+				return events.onWindow(null);
 			case 'caption':
 				return events.onCaption(message.text);
 			case 'cursor':
 				return events.onCursor(message.name);
-			case 'ask':
-				return events.onQuestion(message.question);
 			case 'image':
 				return events.onImage(message.data, message.title, message.slot);
 			case 'sound':
@@ -198,10 +196,6 @@ export class Python {
 	}
 	endInput() {
 		this.#send(INPUT.end);
-	}
-	/** To onQuestion. null: the dialog was closed. */
-	answer(text: string | null) {
-		this.#send(INPUT.answer, JSON.stringify(text));
 	}
 	send(event: WindowEvent) {
 		this.#send(INPUT.event, JSON.stringify(event));

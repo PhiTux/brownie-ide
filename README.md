@@ -21,7 +21,7 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - Opening BlueJ projects (ZIP) and saving them again, with the places in the diagram and with
   libraries (`+libs/*.jar`)
 - Python: programs of several files, a console (`>>>`), input, files that programs write, plots,
-  windows and sound with pygame, drawing with turtle, and all [packages of Pyodide](https://pyodide.org/en/stable/usage/packages-in-pyodide.html),
+  windows and sound with pygame, windows with tkinter, drawing with turtle, and all [packages of Pyodide](https://pyodide.org/en/stable/usage/packages-in-pyodide.html),
   which are loaded when a program imports them; other pure Python ones with a `requirements.txt`
 - A debugger for both languages that goes through a run forwards and backwards
 - Projects are kept in the browser, without an account
@@ -139,12 +139,16 @@ directory to begin anew. `npm run dev:web` runs the web app alone, without Go an
 other ones, a new runtime was published: `node scripts/runtime.mjs --update` takes it over.
 `web/python.lock.json` is the same for Python, with `npm run python`.
 
+`web/tk/tkinter.zip` is Tk for Python, built from the sources next to it. After a change there, or with
+another version of Pyodide: `web/tk/build.sh <directory>` (Linux).
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE). The Java runtime is a separate work, OpenJDK under GPLv2 with
 the Classpath Exception; its source is at [PhiTux/browser-jvm](https://github.com/PhiTux/browser-jvm).
 Pyodide is under the MPL-2.0, its packages have licenses of their own, pygame-ce the LGPL-2.1.
-`turtle.py` is part of Python (PSF license), the list of color names comes from Tk.
+`web/tk` builds Tcl/Tk for WebAssembly, which its authors allow under a license like BSD's, with `tkinter`
+and `turtle` of Python (PSF license). Their licenses are in `web/tk/tkinter.zip`.
 The fonts Instrument Sans and JetBrains Mono are under the SIL Open Font License.
 
 JUnit is under the EPL-2.0 (see `web/static/junit/README.txt`).

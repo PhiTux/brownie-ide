@@ -76,6 +76,7 @@ class Recorder:
         self.end = None
         self.effort = 0.0
         self._stack = []
+        self._single = None  # the last frame of a function with one line
         self._uids = 0
         self._known = {}  # id of an object → _Known
         self._numbers = []  # _Known by number
@@ -85,33 +86,53 @@ class Recorder:
         self._pictures = []
         self._picture_bytes = 0
         self._picture_steps = []
-        #: Called before the next step, for a picture that is only made if one gets there.
-        self.later = None
+        #: Called at each step, for a picture if there is a new one.
+        self.look = None
+        #: Tells how to write an object of a library, or None.
+        self.describe = None
+        self._attributes = set()  # that the project sets
+        self._extending = {}
 
     # ---- while the program runs ----
 
     def start(self):
         _monitoring.use_tool_id(_TOOL, "brownie")
         _monitoring.register_callback(_TOOL, _monitoring.events.LINE, self._line)
-        _monitoring.set_events(_TOOL, _monitoring.events.LINE)
+        _monitoring.register_callback(_TOOL, _monitoring.events.PY_START, self._begins)
+        _monitoring.set_events(_TOOL, _monitoring.events.LINE | _monitoring.events.PY_START)
         _monitoring.restart_events()
 
     def _stop(self):
         if _monitoring.get_tool(_TOOL) == "brownie":
             _monitoring.set_events(_TOOL, 0)
             _monitoring.register_callback(_TOOL, _monitoring.events.LINE, None)
+            _monitoring.register_callback(_TOOL, _monitoring.events.PY_START, None)
             _monitoring.free_tool_id(_TOOL)
 
+    def _begins(self, code, offset):
+        """There may be no event for the line of a function that has only one, like most lambdas. Or it comes after this."""
+        first = code.co_firstlineno
+        if code.co_name in ("<module>", "<genexpr>") or any(line not in (first, None) for _, _, line in code.co_lines()):
+            return _monitoring.DISABLE
+        self._single = frame = sys._getframe(1)
+        return self._step(code, first, frame)
+
     def _line(self, code, line):
+        if (frame := sys._getframe(1)) is self._single:
+            return None
+        return self._step(code, line, frame)
+
+    def _step(self, code, line, frame):
         name = code.co_filename
         wanted = self._files.get(name)
         if wanted is None:
             wanted = self._files[name] = self._wanted(name)
+            if wanted:
+                self._names_of(name)
         if not wanted:
             return _monitoring.DISABLE
         begin = time.perf_counter()
         try:
-            frame = sys._getframe(1)
             stack = self._stack
             if not stack or stack[-1].frame is not frame:
                 self._follow(frame)
@@ -166,6 +187,8 @@ class Recorder:
         def visit(node, inside):
             if isinstance(node, ast.Global):
                 names.update(node.names)
+            elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store):
+                self._attributes.add(node.attr)
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and not inside:
                 names.add(node.id)
             elif isinstance(node, (ast.ExceptHandler, ast.MatchAs, ast.MatchStar)) and node.name and not inside:
@@ -224,6 +247,8 @@ class Recorder:
         if isinstance(value, BaseException):
             return (kind.__name__, _short(f"{kind.__name__}: {value.args[0]!r}" if len(value.args) == 1 and type(value.args[0]) is str else kind.__name__))
         try:
+            if self.describe and (text := self.describe(value)):
+                return (kind.__name__, _short(text))
             text = repr(value)
         except Exception:
             text = kind.__name__
@@ -266,10 +291,9 @@ class Recorder:
             known.versions.append(version)
         return children
 
-    @staticmethod
-    def _length(value, elements):
+    def _length(self, value, elements):
         # Of an object, the names of its fields.
-        return len(value) if isinstance(value, (*_SEQUENCES, dict)) and not hasattr(type(value), "_fields") else Recorder._field_names(value)
+        return len(value) if isinstance(value, (*_SEQUENCES, dict)) and not hasattr(type(value), "_fields") else self._field_names(value)
 
     @staticmethod
     def _first(value):
@@ -291,8 +315,7 @@ class Recorder:
                 break
         return tuple(found)
 
-    @staticmethod
-    def _field_names(value):
+    def _field_names(self, value):
         kind = type(value)
         if isinstance(value, tuple):
             return tuple(kind._fields)
@@ -305,7 +328,16 @@ class Recorder:
                     if isinstance(member, types.MemberDescriptorType):
                         names.append(member.__name__)
         names.extend(getattr(value, "__dict__", ()))
+        if self._extends(kind):
+            names = [name for name in names if name in self._attributes]
         return tuple(names)
+
+    def _extends(self, kind):
+        """Whether a class of the project extends one of a library, like a window. What the library keeps in its objects is not shown."""
+        found = self._extending.get(kind)
+        if found is None:
+            found = self._extending[kind] = self._is_own(kind) and any("__init__" in vars(base) and base.__module__ != "builtins" and not self._is_own(base) for base in kind.__mro__)
+        return found
 
     def _fields(self, value):
         if isinstance(value, tuple):
@@ -354,9 +386,8 @@ class Recorder:
         return tuple(found)
 
     def _take(self):
-        if self.later:
-            later, self.later = self.later, None
-            later()
+        if self.look:
+            self.look()
         step = len(self.steps)
         stack = self._stack
         frames, todo = [], []
@@ -402,6 +433,7 @@ class Recorder:
             self.end = reason
             self._stop()
             self._stack.clear()
+            self._single = None
 
     def finish(self, completed):
         """completed: the program has reached its end, so there is something to see after its last line."""

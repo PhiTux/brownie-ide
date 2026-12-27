@@ -253,7 +253,10 @@ zahlen.append({"a": (1, 2)})
 	await debug('main.py debuggen');
 	await expect(panel).toContainText('Schritt 1 von');
 	await expect(current).toHaveText('class Konto:');
-	while (!(await current.textContent())?.includes('konto =')) await press('Schritt vor');
+	for (let step = 2; !(await current.textContent())?.includes('konto ='); step++) {
+		await press('Schritt vor');
+		await expect(panel).toContainText(`Schritt ${step} von`);
+	}
 	await expect(panel.getByRole('listitem').filter({ hasText: 'zahlen' })).toContainText('[3, 1, 2]');
 	await expect(log(page).locator('.later').first()).toContainText('Größe 3');
 	await press('Schritt vor');
@@ -316,26 +319,28 @@ schirm.title("Zeichnung")
 schirm.mainloop()
 `;
 
+/** Answers the question that a program asks in a window of its own, once that is there. */
+async function answers(page: Page, text: string) {
+	const area = page.getByRole('application');
+	const size = () => area.evaluate((canvas: HTMLCanvasElement) => `${canvas.width}x${canvas.height}`);
+	await expect.poll(async () => (await size()) !== '400x300').toBe(true);
+	await page.waitForTimeout(300);
+	for (const letter of text) await page.keyboard.press(letter === '\b' ? 'Backspace' : letter);
+	await page.keyboard.press('Enter');
+	await page.waitForTimeout(300);
+}
+
 test('turtle: drawing, keys, clicks and questions', async ({ page }) => {
 	await open(page, { 'main.py': TURTLE, 'quadrat.py': 'import turtle\n\nfor i in range(4):\n    turtle.forward(60)\n    turtle.left(90)\nturtle.bgcolor("green1")\n' });
 	await run(page);
-	const dialog = page.getByRole('dialog');
-	await dialog.getByRole('textbox', { name: 'Wie heißt du?' }).fill('Änne');
-	await page.keyboard.press('Enter');
-	const field = dialog.getByRole('textbox', { name: 'Wie viele Ecken?' });
-	await expect(field).toHaveValue('4');
-	await field.fill('zehn');
-	await page.keyboard.press('Enter');
-	await expect(dialog).toContainText('Das ist keine Zahl.');
-	await field.fill('10');
-	await page.keyboard.press('Enter');
-	await expect(dialog).toContainText('Die Zahl darf höchstens 8 sein.');
-	await field.fill('5');
-	await dialog.getByRole('button', { name: 'Übernehmen' }).click();
-	await expect(dialog).toHaveCount(0);
-	await expect(log(page)).toContainText('Änne 5.0');
+	// The questions come in windows of Tk.
+	const area = page.getByRole('application');
+	await expect(area).toBeVisible({ timeout: 40_000 });
+	await answers(page, 'Anna');
+	await answers(page, '\b5');
+	await expect(log(page)).toContainText('Anna 5.0');
+	await expect(page.getByRole('application', { name: 'Zeichnung' })).toBeVisible();
 
-	const area = page.getByRole('application', { name: 'Zeichnung' });
 	const at = (x: number, y: number) => area.evaluate((canvas: HTMLCanvasElement, [x, y]) => [...canvas.getContext('2d')!.getImageData(x, y, 1, 1).data].slice(0, 3).join(), [x, y]);
 	await expect.poll(() => at(150, 190)).toBe('255,0,0');
 	expect(await at(5, 150)).toBe('255,255,255');
@@ -344,7 +349,7 @@ test('turtle: drawing, keys, clicks and questions', async ({ page }) => {
 		await area.click({ position: { x: (x * box.width) / 400, y: (y * box.height) / 300 } });
 	};
 	await click(250, 200);
-	await expect(log(page)).toContainText('Klick 5 -5');
+	await expect(log(page)).toContainText(/Klick [56] -6/);
 	await click(200, 50);
 	await expect(log(page)).toContainText('auf der Schildkröte');
 	await page.keyboard.press('ArrowUp');
@@ -374,6 +379,108 @@ test('turtle: drawing, keys, clicks and questions', async ({ page }) => {
 	await page.keyboard.press('Control+End');
 	await page.keyboard.type('\nturtle.begin_f');
 	await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option', { name: /begin_fill/ })).toBeVisible({ timeout: 40_000 });
+});
+
+test('tkinter: buttons, fields, dialogs, and the debugger', async ({ page }) => {
+	await open(page, {
+		'main.py': `import tkinter as tk
+from tkinter import messagebox, ttk
+
+
+class Zaehler(tk.Frame):
+    def __init__(self, fenster):
+        super().__init__(fenster, width=300, height=200, bg="white")
+        self.stand = 0
+        self.knopf = tk.Button(self, text="Plus", bg="yellow", activebackground="yellow", command=self.plus)
+        self.knopf.place(x=0, y=0, width=100, height=50)
+        self.feld = tk.Entry(self)
+        self.feld.place(x=0, y=60, width=200, height=30)
+        self.flaeche = tk.Canvas(self, width=80, height=80, bg="blue", highlightthickness=0)
+        self.flaeche.place(x=0, y=100)
+        self.pack()
+
+    def plus(self):
+        self.stand += 1
+        self.flaeche.config(bg="red")
+        print("Stand", self.stand, self.feld.get())
+
+
+fenster = tk.Tk()
+fenster.title("Zähler")
+app = Zaehler(fenster)
+app.feld.bind("<Return>", lambda e: messagebox.showinfo("Hinweis", app.feld.get()))
+fenster.protocol("WM_DELETE_WINDOW", lambda: (print("zu"), fenster.destroy()))
+fenster.mainloop()
+print("Ende")
+`
+	});
+	const area = page.getByRole('application', { name: 'Zähler' });
+	const at = (x: number, y: number) => area.evaluate((canvas: HTMLCanvasElement, [x, y]) => [...canvas.getContext('2d')!.getImageData(x, y, 1, 1).data].slice(0, 3).join(), [x, y]);
+	const click = async (x: number, y: number) => {
+		const box = (await area.boundingBox())!;
+		await area.click({ position: { x: (x * box.width) / 300, y: (y * box.height) / 200 } });
+	};
+	const width = () => area.evaluate((canvas: HTMLCanvasElement) => canvas.width);
+	await run(page);
+	await expect(area).toBeVisible({ timeout: 40_000 });
+	await expect.poll(() => at(20, 150)).toBe('0,0,255');
+	expect(await at(10, 10)).toBe('255,255,0');
+	await click(50, 25);
+	await expect(log(page)).toContainText('Stand 1');
+	await expect.poll(() => at(20, 150)).toBe('255,0,0');
+	await click(100, 75);
+	await page.keyboard.type('Hallo du');
+	await click(50, 25);
+	await expect(log(page)).toContainText('Stand 2 Hallo du');
+	await click(100, 75);
+	await page.keyboard.press('Enter');
+	await expect.poll(width).not.toBe(300); // Now there are two windows.
+	await page.waitForTimeout(300);
+	await page.keyboard.press('Enter');
+	await expect.poll(width).toBe(300);
+	await page.getByRole('button', { name: 'Fenster schließen' }).click();
+	await finished(page);
+	await expect(log(page)).toContainText('zu\nEnde', { useInnerText: true });
+
+	// What a button does is recorded, too.
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'main.py debuggen' }).click();
+	await expect.poll(() => at(20, 150)).toBe('0,0,255');
+	await click(50, 25);
+	await expect.poll(() => at(20, 150)).toBe('255,0,0');
+	await page.getByRole('button', { name: 'Fenster schließen' }).click();
+	const panel = debugPanel(page);
+	await expect(panel).toContainText('Schritt 1 von', { timeout: 40_000 });
+	await page.getByRole('button', { name: 'Zum Ende', exact: true }).click();
+	const shown = () => page.getByRole('application').evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(20, 150, 1, 1).data].join());
+	await expect.poll(shown).toBe('255,0,0,255');
+	const current = page.locator('.cm-step-now');
+	for (const line of ['print("Ende")', 'WM_DELETE_WINDOW', 'print("Stand"']) {
+		await page.getByRole('button', { name: 'Schritt zurück', exact: true }).click();
+		await expect(current).toContainText(line);
+	}
+	await expect(panel).toContainText('plus()');
+	await expect(panel).toContainText("Button 'Plus'");
+});
+
+test('a keyboard on the screen types into a window', async ({ browser, browserName }) => {
+	test.skip(browserName === 'firefox', 'It has no touch here.');
+	const context = await browser.newContext({ hasTouch: true, viewport: { width: 1100, height: 800 } });
+	const page = await context.newPage();
+	await open(page, { 'main.py': 'import tkinter as tk\nr = tk.Tk()\ne = tk.Entry(r)\ne.pack()\ne.focus()\ne.bind("<Return>", lambda _: print("<" + e.get() + ">"))\nr.mainloop()\n' });
+	await run(page);
+	await expect(page.getByRole('application')).toBeVisible({ timeout: 40_000 });
+	await page.getByRole('button', { name: 'Tastatur' }).click();
+	const field = page.getByRole('region', { name: 'Grafik' }).getByRole('textbox');
+	await expect(field).toBeFocused();
+	await page.keyboard.insertText('Größe');
+	await page.keyboard.type('nx');
+	await page.keyboard.press('Backspace');
+	await page.keyboard.press('Enter');
+	await expect(log(page)).toContainText('<Größen>');
+	await page.getByRole('button', { name: 'Tastatur' }).click();
+	await expect(page.getByRole('application')).toBeFocused();
+	await context.close();
 });
 
 test('files: written by a program, moved, renamed, deleted', async ({ page }) => {

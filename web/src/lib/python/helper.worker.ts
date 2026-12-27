@@ -3,7 +3,7 @@
 
 import type { PyodideAPI } from './pyodide';
 import helpers from './py/brownie_help.py?raw';
-import { loadTurtle, packagesWith, startPyodide, unpackPackages, type Place } from './start';
+import { loadTkinter, packagesWith, startPyodide, unpackPackages, type Place } from './start';
 
 export type HelpRequest =
 	| ({ type: 'start' } & Place)
@@ -34,7 +34,7 @@ async function handle(request: HelpRequest): Promise<unknown> {
 				if (directory) FS.mkdirTree(PROJECT + directory);
 				FS.writeFile(PROJECT + path, text);
 			}
-			if (request.imports.includes('turtle')) await loadTurtle(python);
+			if (request.imports.some((name) => /^(turtle|tkinter)\b/.test(name))) await loadTkinter(python);
 			if (await unpackPackages(python, packagesWith(request.imports, true))) help.tidy();
 			return;
 		}

@@ -145,14 +145,17 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   `KeyboardInterrupt` aus; reagiert das Programm nicht in 1,5 s, wird Python neu gestartet und die Variablen sind weg.
 - Der Stack ist in Chromium knapp, `_protect` in `brownie_run.py` macht deshalb früh einen `RecursionError`. Nur beim Übersetzen von
   Bibliotheken ist mehr erlaubt (`_compile_module`), sonst scheitern solche, die sich tief gegenseitig importieren (`xlrd`, `yt`).
-- `turtle` ist das unveränderte `turtle.py` aus Python (`python.lock.json`), das statt `tkinter` das eigene `brownie_tk.py` bekommt. Gezeichnet
-  wird in `canvas.ts` mit dem Canvas des Browsers: Was sich nicht mehr ändert, wird nur einmal gezeichnet. `import tkinter` in einem
-  Projekt scheitert weiterhin. Beim Wechsel der Python-Fassung auch die Adresse von `turtle.py` anpassen.
+- `tkinter` und `turtle` sind unverändert die von Python, darunter läuft das echte Tcl/Tk 8.6. Pyodide hat beides nicht, `web/tk/build.sh`
+  baut daraus `web/tk/tkinter.zip` (im Repo, `npm run python` kopiert es). Selbst geschrieben ist, was Tk von einem X-Server braucht: Fenster,
+  Ereignisse und Fensterverwaltung (`x11.c`), Zeichnen (`draw.c`), Schriften des Browsers (`font.c`, `lib/python/fonts.ts`) und der Anschluss an
+  Python (`module.c`, `py/brownie_tkinter.py`). Immer wenn Tk wartet, fragt es dort nach: So kommen Eingaben an, und „Stopp“ wirkt.
+  Nach einer neuen Fassung von Pyodide die Versionen oben in `build.sh` anpassen und neu bauen.
 - SDL erwartet ein `window`. Das gibt es nur, während `screen.ts` ein Ereignis meldet, weil Bibliotheken sonst glauben, auf einer Webseite zu sein.
 - Neue Fassung von Pyodide: Adresse und Namen in `python.lock.json` ändern, dann `node scripts/python.mjs --update`. Ohne Zugang zu jsDelivr
   geht beides mit einem Verzeichnis: `BROWNIE_PYTHON` für den Bau, `BROWNIE_PACKAGES` (oder `-packages`) für den Server.
-- In Python zeichnet der Debugger auch auf, was ein Fenster von pygame oder turtle bei jedem Schritt zeigt, und nur den Ordner der gestarteten Datei,
-  außer man wählt auch die anderen.
+- In Python zeichnet der Debugger auch auf, was ein Fenster von pygame, tkinter oder turtle bei jedem Schritt zeigt, und nur den Ordner der
+  gestarteten Datei, außer man wählt auch die anderen. Anders als in Java gehören Klicks dazu. Von Objekten eigener Klassen, die eine aus einer
+  Bibliothek erweitern (etwa `tk.Frame`), erscheinen nur die Attribute, die das Projekt selbst setzt.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
 - Erfolgreiches Übersetzen verwirft alle Objekte.
@@ -200,8 +203,11 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [ ] Python: Projekte, Konsole, Pakete, pygame, Diagramme, Vorschläge, Formatieren und Debugger. Tests bestanden (Chromium und Firefox),
   dazu von Hand das pygame-Projekt des Projektinhabers und rund 80 kleine Programme mit den üblichen Paketen. Vom Projektinhaber noch
   nicht geprüft, auf iPads nicht ausprobiert.
-  - `turtle` läuft: Pythons eigene Tests dazu bestehen, von den Demos aus `turtledemo` 18 (`two_canvases` braucht `tkinter`). Es fehlt
-    `postscript`. `tkinter` selbst als Nachbau hat der Projektinhaber zurückgestellt, `brownie_tk.py` wäre der Anfang.
-  - Geht mit Pyodide nicht: `tkinter`, Threads und weitere Prozesse, `socket`, Netzwerk nur zu Seiten, die es erlauben (CORS),
+  - `tkinter` und `turtle` (echtes Tk): Pythons eigene Tests dazu bestehen in Chromium und Firefox (1.127 zu `tkinter`), die von Tk bis auf solche,
+    die mehrere Programme, Farbpaletten oder bestimmte Schriften brauchen. Alle Programme aus dem Unterrichtsmaterial für Baden-Württemberg
+    (Klasse 8, 9 und 11) laufen in beiden. Vom Projektinhaber noch nicht geprüft.
+  - Auf Touch-Geräten hat das Fenster einen Knopf für die Bildschirmtastatur. Auf echten Tablets nicht ausprobiert.
+  - Grenze: Die Zwischenablage von `tkinter` ist nur seine eigene, nicht die des Geräts.
+  - Geht mit Pyodide nicht: Threads und weitere Prozesse, `socket`, Netzwerk nur zu Seiten, die es erlauben (CORS),
     Pakete mit nativem Code, die Pyodide nicht hat. In pygame fehlen `freetype`, `scrap` und Gamepads.
   - Tests zu Aufgaben gibt es nur in Java. Aufgaben in Python lassen sich ohne Tests stellen.

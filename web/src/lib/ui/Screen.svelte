@@ -15,10 +15,13 @@
 		large?: boolean;
 		/** Whether the keys are to go there as soon as it is there. */
 		focused: boolean;
+		/** Whether there may be a keyboard on the screen. */
+		touch?: boolean;
 		send: (event: WindowEvent) => void;
 	}
-	let { picture, still, label, cursor = 'default', live, large = false, focused, send }: Props = $props();
+	let { picture, still, label, cursor = 'default', live, large = false, focused, touch = false, send }: Props = $props();
 	let canvas = $state<HTMLCanvasElement>();
+	let input = $state<HTMLInputElement>();
 	let area = $state({ width: 0, height: 0 });
 	const size = $derived(still ?? picture ?? { width: 1, height: 1 });
 	const scale = $derived(Math.min(area.width / size.width, area.height / size.height, large ? 8 : 1) || 1);
@@ -69,6 +72,32 @@
 		send({ type, key: e.key, code, keyCode, location: e.location, repeat: e.repeat, keys: keys(e) });
 	}
 
+	/** A keyboard on the screen only comes for a field to type into, and does not tell its keys. So this looks at what is in the field. */
+	const FILLER = '  ';
+	let typed = FILLER;
+	export function toggleKeyboard() {
+		if (input && document.activeElement === input) canvas!.focus({ preventScroll: true });
+		else input?.focus({ preventScroll: true });
+	}
+	function press(key: string) {
+		const code = /^[a-z]$/i.test(key) ? `Key${key.toUpperCase()}` : /^\d$/.test(key) ? `Digit${key}` : key === ' ' ? 'Space' : key.length > 1 ? key : '';
+		const keyCode = key === 'Backspace' ? 8 : key.toUpperCase().charCodeAt(0);
+		for (const type of ['keydown', 'keyup'] as const) send({ type, key, code, keyCode, location: 0, repeat: false, keys: 0 });
+	}
+	function typing(e: Event) {
+		const now = input!.value;
+		let same = 0;
+		while (same < typed.length && typed[same] === now[same]) same++;
+		if (live) {
+			for (let i = same; i < typed.length; i++) press('Backspace');
+			for (const letter of now.slice(same)) press(letter);
+		}
+		typed = now;
+		if (!(e as InputEvent).isComposing) typed = input!.value = FILLER;
+	}
+	/** Letters come by way of the field. */
+	const isLetter = (e: KeyboardEvent) => e.key === 'Unidentified' || e.key === 'Process' || (e.key.length === 1 && !e.ctrlKey && !e.metaKey) || e.key === 'Backspace';
+
 	function mouse(type: 'mousemove' | 'mousedown' | 'mouseup' | 'mouseenter' | 'mouseleave', e: PointerEvent) {
 		const rect = canvas!.getBoundingClientRect();
 		send({
@@ -83,7 +112,7 @@
 		});
 	}
 	function down(e: PointerEvent) {
-		canvas!.focus({ preventScroll: true });
+		if (!input || document.activeElement !== input) canvas!.focus({ preventScroll: true });
 		if (!live) return;
 		e.preventDefault();
 		canvas!.setPointerCapture(e.pointerId);
@@ -130,10 +159,25 @@
 		onfocus={() => live && send({ type: 'focus' })}
 		onblur={() => live && send({ type: 'blur' })}
 	></canvas>
+	{#if touch}<input
+		bind:this={input}
+		value={FILLER}
+		tabindex="-1"
+		aria-label={label}
+		autocomplete="off"
+		autocapitalize="off"
+		autocorrect="off"
+		spellcheck="false"
+		oninput={typing}
+		oncompositionend={typing}
+		onkeydown={(e) => (isLetter(e) ? e.stopPropagation() : key('keydown', e))}
+		onkeyup={(e) => (isLetter(e) ? e.stopPropagation() : key('keyup', e))}
+		/>{/if}
 </div>
 
 <style>
 	.area {
+		position: relative;
 		display: flex;
 		min-width: 0;
 		min-height: 0;
@@ -146,6 +190,19 @@
 		flex: none;
 		touch-action: none;
 		user-select: none;
+	}
+	/* There, but not to be seen. Smaller letters would make an iPad zoom in. */
+	input {
+		position: absolute;
+		top: 0;
+		left: 0;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		border: 0;
+		font-size: 16px;
+		opacity: 0;
+		pointer-events: none;
 	}
 	canvas:focus-visible {
 		outline: 3px solid var(--accent);
