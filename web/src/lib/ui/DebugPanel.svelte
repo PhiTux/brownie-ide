@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { methodName, type Debugger } from '../debugger.svelte';
-	import { shortType } from '../java/values';
+	import type { Debugger } from '../debugger.svelte';
 	import { m } from '../paraglide/messages';
-	import type { Workspace } from '../workspace.svelte';
 	import Traced from './Traced.svelte';
 
-	let { workspace, debug }: { workspace: Workspace; debug: Debugger } = $props();
+	/** outdated: whether the code is no longer the one that ran. */
+	let { debug, outdated }: { debug: Debugger; outdated: boolean } = $props();
+	const { traces } = $derived(debug);
 	const recording = $derived(debug.recording);
 	const frames = $derived(debug.state?.frames ?? []);
 	const shown = $derived(frames[debug.frame]);
@@ -15,7 +15,7 @@
 	const position = $derived(m.debug_step_of({ step: debug.step + 1, all: recording.steps }));
 	const ends = { steps: m.debug_end_steps, time: m.debug_end_time, values: m.debug_end_values };
 	const notes = $derived([
-		...(workspace.debugOutdated ? [m.debug_outdated()] : []),
+		...(outdated ? [m.debug_outdated()] : []),
 		...(recording.end && recording.end !== 'finished' ? [ends[recording.end]({ count: recording.steps })] : []),
 		...(debug.hasWindows ? [m.debug_windows()] : [])
 	]);
@@ -37,8 +37,8 @@
 			{@render control(m.debug_next(), 'M8.500 5l6 6-6 6', atEnd, () => void debug.goTo(debug.step + 1))}
 			{@render control(m.debug_last(), 'M17 5v12M5 5l8 6-8 6z', atEnd, () => void debug.goTo(debug.last))}
 			<span></span>
-			{@render control(m.debug_over(), 'M3 12a7.500 7.500 0 0 1 14.500-1M18.500 6v5h-5M11 17h.01', atEnd, () => debug.over())}
-			{@render control(m.debug_out(), 'M11 13V3.500M6.500 8 11 3.500 15.500 8M11 18h.01', atEnd, () => debug.out())}
+			{@render control(traces.over(), 'M3 12a7.500 7.500 0 0 1 14.500-1M18.500 6v5h-5M11 17h.01', atEnd, () => debug.over())}
+			{@render control(traces.out(), 'M11 13V3.500M6.500 8 11 3.500 15.500 8M11 18h.01', atEnd, () => debug.out())}
 		</div>
 		<input type="range" min="0" max={debug.last} value={debug.step} aria-label={m.debug_step()} aria-valuetext={position} oninput={(e) => void debug.goTo(e.currentTarget.valueAsNumber)} />
 		<p class="where">{position}</p>
@@ -46,23 +46,23 @@
 	</div>
 	{#if shown}
 		<div class="state">
-			<h3>{m.debug_methods()}</h3>
+			<h3>{traces.active()}</h3>
 			<ul class="frames">
 				{#each frames.slice(0, FRAMES) as frame, i (i)}
 					<li>
-						<button type="button" aria-current={debug.frame === i ? 'true' : undefined} onclick={() => debug.choose(i)}><span>{methodName(frame.class, frame.method)}</span><small>{m.debug_line({ line: frame.line })}</small></button>
+						<button type="button" aria-current={debug.frame === i ? 'true' : undefined} onclick={() => debug.choose(i)}><span>{traces.method(frame.class, frame.method)}</span><small>{frame.line ? m.debug_line({ line: frame.line }) : m.output_finished()}</small></button>
 					</li>
 				{/each}
 			</ul>
 			{#if frames.length > FRAMES}<p class="muted">{m.debug_more({ count: frames.length - FRAMES })}</p>{/if}
-			<h3>{m.debug_variables({ name: methodName(shown.class, shown.method) })}</h3>
+			<h3>{m.debug_variables({ name: traces.method(shown.class, shown.method) })}</h3>
 			{#if shown.variables.length}
 				<ul>
 					{#each shown.variables as variable, i (i + variable.name)}<Traced {debug} name={variable.name} declared={variable.declared} value={variable} changed={!!variable.changed} path={`${shown.class}.${shown.method}/${variable.name}`} />{/each}
 				</ul>
 			{:else}<p class="muted">{m.debug_no_variables()}</p>{/if}
 			{#each statics as c (c.type)}
-				<h3>{m.debug_statics({ name: shortType(c.type) })}</h3>
+				<h3>{traces.statics(c.type)}</h3>
 				<ul>
 					{#each c.fields as field (field.name)}<Traced {debug} name={field.name} declared={field.declared} value={field} changed={!!field.changed} path={`static ${c.type}/${field.name}`} />{/each}
 				</ul>

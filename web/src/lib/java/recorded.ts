@@ -1,7 +1,7 @@
 // What was recorded of a run, as the user reads it.
 
 import type { RecordedStep, RecordedValue } from '../runtime/runtime';
-import type { OutputEntry } from '../workspace.svelte';
+import type { OutputEntry } from '../output.svelte';
 import { formatValue, shortType } from './values';
 
 /** What is written for a value in one line. */

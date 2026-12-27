@@ -1,10 +1,12 @@
 import { ApiError, explain } from './account/api';
 import { Debugger } from './debugger.svelte';
+import { javaTraces } from './java/traces';
 import { laterOutput } from './java/recorded';
 import { analyse, arrows, binaryName, className, codeOnly, isClassName, type SourceInfo } from './java/source';
 import { formatValue, isObject, shortType, type JavaValue, writeArgument } from './java/values';
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
+import { OutputLog, type OutputEntry, type Place } from './output.svelte';
 import { sortOf, type Imported } from './project/bluej';
 import { fileName, type Project } from './project/project';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
@@ -14,25 +16,6 @@ export interface BenchObject {
 	name: string;
 	type: string;
 	id: number;
-}
-
-/** A line, or several of one kind, in the output. */
-export interface OutputEntry {
-	key: number;
-	kind: 'out' | 'error' | 'call' | 'value' | 'info' | 'success' | 'input';
-	text: string;
-	/** Where the program has printed it. */
-	fd?: 1 | 2;
-	/** An object the user can put on the bench. */
-	object?: { type: string; id: number };
-	/** A place in the code the text is about. */
-	place?: Place;
-}
-
-export interface Place {
-	path: string;
-	line: number;
-	column?: number;
 }
 
 export type RuntimeState = { state: 'loading'; share: number } | { state: 'starting' } | { state: 'ready' } | { state: 'failed'; message: string };
@@ -59,9 +42,6 @@ export interface WorkspaceOptions {
 
 const isLibrary = (path: string) => path.toLowerCase().endsWith('.jar');
 
-const MAX_ENTRIES = 1000;
-const MAX_TEXT = 200_000;
-
 export class Workspace {
 	name = $state('');
 	/** What the diagram and the tabs show. */
@@ -85,7 +65,8 @@ export class Workspace {
 	calls = $state(0);
 	windows = $state.raw<WindowInfo[]>([]);
 	bench = $state.raw<BenchObject[]>([]);
-	output = $state.raw<OutputEntry[]>([]);
+	readonly log = new OutputLog();
+	readonly output = $derived(this.log.entries);
 
 	/** The run that is looked at step by step. */
 	debug = $state.raw<Debugger | null>(null);
@@ -126,12 +107,9 @@ export class Workspace {
 	#counters = new Map<string, number>();
 	#asked = { complete: 0, parameters: 0 };
 	#answering: Promise<void> = Promise.resolve();
-	#key = 0;
 	#ended: Promise<void> = Promise.resolve();
 	/** The entry that says that the program has ended. */
 	#finished: number | null = null;
-	#decoders = new Map<number, TextDecoder>();
-	#pendingOutput: { fd: number; text: string }[] = [];
 	#closed = false;
 
 	constructor(
@@ -316,7 +294,7 @@ export class Workspace {
 		this.windows = windows;
 		// Swing programs often open their window only after main has ended.
 		if (this.#finished !== null && windows.some((w) => w.visible)) {
-			this.output = this.output.filter((entry) => entry.key !== this.#finished);
+			this.log.remove(this.#finished);
 			this.#finished = null;
 		}
 	};
@@ -502,7 +480,7 @@ export class Workspace {
 		// The classes were loaded again.
 		this.bench = [];
 		this.#counters.clear();
-		this.output = this.output.map((entry) => ({ ...entry, object: undefined }));
+		this.log.entries = this.output.map((entry) => ({ ...entry, object: undefined }));
 	}
 
 	/** Shows a run in the debugger, as soon as nothing more is recorded of it. */
@@ -523,8 +501,8 @@ export class Workspace {
 			// What goes on after a limit may never end.
 			if (state === 'running' && recording.end === null) continue;
 			if (recording.steps === 0) return void this.#print('info', m.debug_nothing());
-			this.#flush();
-			this.debug = new Debugger(session, recording, texts, begin, state === 'failed' && recording.end === 'finished', (path) => {
+			this.log.flush();
+			this.debug = new Debugger(javaTraces, session, recording, texts, begin, state === 'failed' && recording.end === 'finished', (path) => {
 				if (this.sources.has(path)) this.active = path;
 			});
 			return;
@@ -620,7 +598,7 @@ export class Workspace {
 			this.running = false;
 			this.calls++;
 			resolve();
-			this.#flush();
+			this.log.flush();
 		}
 	}
 
@@ -737,43 +715,19 @@ export class Workspace {
 	// ---- the output ----
 
 	clearOutput() {
-		this.#pendingOutput = [];
-		this.output = [];
+		this.log.clear();
 	}
 
 	#onOutput = (fd: number, bytes: Uint8Array) => {
-		if (this.#muted) return;
-		let decoder = this.#decoders.get(fd);
-		if (!decoder) this.#decoders.set(fd, (decoder = new TextDecoder()));
-		const text = decoder.decode(bytes, { stream: true });
-		if (this.#pendingOutput.length === 0) setTimeout(() => this.#flush(), 30);
-		const last = this.#pendingOutput.at(-1);
-		if (last?.fd === fd) last.text = (last.text + text).slice(-MAX_TEXT);
-		else this.#pendingOutput.push({ fd, text });
+		if (!this.#muted) this.log.add(fd, bytes);
 	};
 
-	#flush() {
-		const pending = this.#pendingOutput;
-		if (pending.length === 0) return;
-		this.#pendingOutput = [];
-		const output = [...this.output];
-		for (const { fd, text } of pending) {
-			const kind = fd === 2 ? 'error' : 'out';
-			const last = output.at(-1);
-			if (last && last.fd === fd) output[output.length - 1] = { ...last, text: (last.text + text).slice(-MAX_TEXT) };
-			else output.push({ key: this.#key++, kind, text, fd: fd === 2 ? 2 : 1 });
-		}
-		this.output = output.slice(-MAX_ENTRIES);
-	}
-
 	#print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place'> = {}): number {
-		this.#flush();
-		this.output = [...this.output, { key: this.#key, kind, text, ...more }].slice(-MAX_ENTRIES);
-		return this.#key++;
+		return this.log.print(kind, text, more);
 	}
 
 	#report(error: SessionError) {
-		this.#flush();
+		this.log.flush();
 		if (error instanceof ApiError) return void this.#print('error', error.code === 'changed' ? m.test_changed() : explain(error));
 		if (error.code === 'exception' && error.exception) {
 			const { type, message, frames } = error.exception;

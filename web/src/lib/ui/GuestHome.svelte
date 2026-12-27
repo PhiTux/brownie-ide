@@ -8,6 +8,8 @@
 	import Header from './Header.svelte';
 	import ImportArea from './ImportArea.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
+	import NewProjectDialog from './NewProjectDialog.svelte';
+	import LanguageLabel from './LanguageLabel.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import ProjectCard from './ProjectCard.svelte';
 
@@ -85,7 +87,7 @@
 					<li>
 						<div class="text">
 							<h3><button type="button" class="link" onclick={() => create((project) => project.fill(example.content, example.name()))}>{example.name()}</button></h3>
-							<p>{example.text()}</p>
+							<p><LanguageLabel language={example.content.language} /> {example.text()}</p>
 						</div>
 					</li>
 				{/each}
@@ -100,7 +102,7 @@
 
 {#if menu}<Menu {...menu} onclose={() => (menu = null)} />{/if}
 {#if dialog?.kind === 'new'}
-	<NameDialog title={m.home_new()} current={m.project_untitled()} action={m.project_create()} ondone={(name) => create((project) => (project.name = name))} onclose={() => (dialog = null)} />
+	<NewProjectDialog create={create} onclose={() => (dialog = null)} />
 {:else if dialog?.kind === 'rename'}
 	{const entry = $derived(dialog.entry)}
 	<NameDialog title={m.project_rename()} current={entry.name} action={m.action_rename()} ondone={(name) => void renameProject(entry.id, name).then(refresh)} onclose={() => (dialog = null)} />

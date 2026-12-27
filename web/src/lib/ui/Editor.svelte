@@ -3,13 +3,24 @@
 	import type { Awareness } from 'y-protocols/awareness';
 	import * as Y from 'yjs';
 	import { m } from '../paraglide/messages';
-	import type { Workspace } from '../workspace.svelte';
-	import { createEditor, type Editor } from './codemirror';
+	import type { Debugger } from '../debugger.svelte';
+	import type { Place } from '../output.svelte';
+	import type { Project } from '../project/project';
+	import { createEditor, type CodeLanguage, type Editor, type Mark } from './codemirror';
 	import { scopes } from './theme.svelte';
 	import Zoom from './Zoom.svelte';
 	import { zoom, zoomable } from './zoom.svelte';
 
-	let { workspace, awareness, fixed }: { workspace: Workspace; awareness?: Awareness; fixed?: boolean } = $props();
+	interface Host {
+		readonly project: Project;
+		readonly active: string | null;
+		readonly jump: Place | null;
+		readonly diagnostics: (Mark & { file: string | null })[];
+		readonly debug: Debugger | null;
+		readonly debugOutdated: boolean;
+	}
+	/** compile: what else is to happen when the user saves. */
+	let { workspace, language, compile = () => {}, awareness, fixed }: { workspace: Host; language: CodeLanguage; compile?: () => void; awareness?: Awareness; fixed?: boolean } = $props();
 	let host: HTMLElement;
 	let editor: Editor | null = null;
 	const undo = new Map<Y.Text, Y.UndoManager>();
@@ -22,7 +33,7 @@
 		}
 		let manager = undo.get(text);
 		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
-		editor ??= createEditor(host, { compile: () => void workspace.compile(), completions: workspace.completions, callHint: workspace.callHint, awareness, fixed });
+		editor ??= createEditor(host, { compile, language, awareness, fixed });
 		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {

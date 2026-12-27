@@ -1,10 +1,11 @@
-// BlueJ projects: a directory with sources and a package.bluej, which holds
+// Projects as files. Those of BlueJ: a directory with sources and a package.bluej, which holds
 // the places of the classes in the diagram. Anything in package.bluej that
 // means nothing here is kept and written back.
 
 import { analyse, arrows, className, type SourceInfo } from '../java/source';
+import { EXTENSIONS, type Language } from './language';
 import { formatProperties, parseProperties, type Properties } from './properties';
-import { decodeText, type Files } from './zip';
+import { decodeText, strictUtf8, type Files } from './zip';
 
 export interface Position {
 	x: number;
@@ -12,8 +13,9 @@ export interface Position {
 }
 
 export interface Imported {
+	language: Language;
 	name: string | null;
-	/** Text files, .java among them. */
+	/** Text files, those with code among them. */
 	texts: Map<string, string>;
 	binaries: Map<string, Uint8Array>;
 	positions: Map<string, Position>;
@@ -29,29 +31,41 @@ export class ImportError extends Error {
 	}
 }
 
-const JUNK = /(^|\/)(__MACOSX|\.git|\.svn|\.idea|\.vscode)\/|(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*|bluej\.pkh|package\.bluej~|.*\.(class|ctxt|java~))$/i;
-const TEXT = /\.(java|txt|md|csv|json|xml|html?|properties|ini|yml|yaml)$/i;
-const NATIVE = /\.(dll|so|dylib|jnilib)$/i;
+const JUNK = /(^|\/)(__MACOSX|\.git|\.svn|\.idea|\.vscode|__pycache__|\.venv|venv|\.ipynb_checkpoints|\.pytest_cache|\.mypy_cache)\/|(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|\._[^/]*|bluej\.pkh|package\.bluej~|.*\.(class|ctxt|java~|py[co]))$/i;
+const TEXT = /\.(java|pyi?|txt|md|rst|csv|tsv|json|xml|svg|html?|css|js|sql|properties|ini|cfg|toml|yml|yaml|log)$/i;
+const NATIVE = /\.(dll|so|dylib|jnilib|pyd)$/i;
 const PACKAGE_FILE = /(^|\/)(package\.bluej|bluej\.pkg)$/;
 
 /** What a file is by its name; the content of a renamed one has to stay of the same sort. */
 export function sortOf(path: string): 'source' | 'text' | 'library' | 'binary' | 'none' {
 	if (JUNK.test(path) || NATIVE.test(path) || PACKAGE_FILE.test(path)) return 'none';
-	if (/\.java$/i.test(path)) return 'source';
+	if (/\.(java|py)$/i.test(path)) return 'source';
 	return TEXT.test(path) ? 'text' : /\.jar$/i.test(path) ? 'library' : 'binary';
 }
 
 export function importFiles(files: Files): Imported {
 	const root = findRoot([...files.keys()].filter((path) => !JUNK.test(path)));
 	const result = readFiles(files, root);
-	if (![...result.texts.keys()].some((path) => path.endsWith('.java'))) throw new ImportError('no-sources');
+	if (![...result.texts.keys()].some(isSource)) throw new ImportError('no-sources');
 	return result;
 }
+
+/** What a file says, or null if it is no text. guess: also of other files than those with a usual name. */
+export function readText(path: string, data: Uint8Array, guess = false): string | null {
+	if (TEXT.test(path)) return decodeText(data);
+	if (!guess || data.length > 500_000 || data.includes(0) || /\.(jar|zip|png|jpe?g|gif|bmp|webp|ico|wav|mp3|ogg|ttf|otf|pdf|npy|pkl|pickle|db|sqlite3?)$/i.test(path)) return null;
+	return strictUtf8(data)?.replaceAll('\r\n', '\n') ?? null;
+}
+
+const isSource = (path: string) => /\.(java|py)$/.test(path);
+/** A project in Java may well have a script in Python with it. */
+const languageOf = (paths: string[]): Language => (paths.some((path) => path.endsWith('.py')) && !paths.some((path) => path.endsWith('.java')) ? 'python' : 'java');
 
 /** Sorts the files of a project out, which are in the directory root. */
 export function readFiles(files: Files, root = ''): Imported {
 	const paths = [...files.keys()].filter((path) => !JUNK.test(path));
 	const result: Imported = {
+		language: languageOf(paths),
 		name: root.split('/').at(-2) ?? null,
 		texts: new Map(),
 		binaries: new Map(),
@@ -69,8 +83,11 @@ export function readFiles(files: Files, root = ''): Imported {
 			if (path.endsWith('.pkg') && result.packages.has(directory)) continue;
 			result.packages.set(directory, parseProperties(new TextDecoder('latin1').decode(data)));
 		} else if (NATIVE.test(path)) result.unusable.push(path);
-		else if (TEXT.test(path)) result.texts.set(path, decodeText(data));
-		else result.binaries.set(path, data);
+		else {
+			const text = readText(path, data, result.language === 'python');
+			if (text === null) result.binaries.set(path, data);
+			else result.texts.set(path, text);
+		}
 	}
 	for (const [directory, properties] of result.packages) {
 		for (const { name, x, y } of targets(properties)) {
@@ -89,7 +106,8 @@ function findRoot(paths: string[]): string {
 	const project = shallowest(paths.filter((path) => PACKAGE_FILE.test(path)));
 	if (project !== undefined) return project;
 	// Not from BlueJ: what all files have in common, but not the packages.
-	let root = shallowest(paths.filter((path) => path.endsWith('.java'))) ?? '';
+	const extension = EXTENSIONS[languageOf(paths)];
+	let root = shallowest(paths.filter((path) => path.endsWith(extension))) ?? '';
 	while (root && !paths.every((path) => path.startsWith(root))) root = directory(root.slice(0, -1));
 	return root;
 }
@@ -124,6 +142,7 @@ const TYPES: Record<SourceInfo['kind'], string> = {
 
 /** The files of a BlueJ project, with a new package.bluej in each directory. */
 export function exportFiles(project: {
+	language?: Language;
 	texts: Map<string, string>;
 	binaries: Map<string, Uint8Array>;
 	positions: Map<string, Position>;
@@ -136,6 +155,7 @@ export function exportFiles(project: {
 		files.set(path, encoder.encode(text));
 		if (path.endsWith('.java')) sources.set(path, analyse(text));
 	}
+	if (project.language === 'python') return files;
 	const uses = arrows(sources).filter((arrow) => arrow.type === 'uses');
 	const directoryOf = (path: string) => path.slice(0, path.lastIndexOf('/') + 1);
 	const directories = new Set(['', ...project.packages.keys(), ...[...sources.keys()].map(directoryOf)]);

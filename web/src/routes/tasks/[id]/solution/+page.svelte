@@ -7,7 +7,7 @@
 	import { Project } from '#lib/project/project.js';
 	import Opening from '#lib/ui/Opening.svelte';
 	import SolutionView from '#lib/ui/SolutionView.svelte';
-	import WorkspaceView from '#lib/ui/Workspace.svelte';
+	import ProjectView from '#lib/ui/OpenProject.svelte';
 
 	/** The released solution of a task. It is only here, so nothing can be saved. */
 	let opened = $state.raw<{ project: Project; copy: string | null } | null>(null);
@@ -41,7 +41,7 @@
 
 {#if opened}
 	{const { project, copy } = $derived(opened)}
-	{#key project}<WorkspaceView {project} solution={{ copy, compare: async () => void (mine = await copyFiles(copy!)) }} />{/key}
+	{#key project}<ProjectView {project} solution={{ copy, compare: async () => void (mine = await copyFiles(copy!)) }} />{/key}
 	{#if mine}
 		{const files = $derived(mine)}
 		<SolutionView texts={Object.fromEntries(project.sources())} mine={(path) => new TextDecoder().decode(files.get(path))} onclose={() => (mine = null)} />

@@ -37,7 +37,7 @@
 <DropArea text={m.home_drop()} ondropped={(files) => void importFiles(files)} />
 <input
 	type="file"
-	accept=".zip,.jar,.java,.bluej,.txt"
+	accept=".zip,.jar,.java,.bluej,.txt,.py"
 	multiple
 	hidden
 	bind:this={picker}

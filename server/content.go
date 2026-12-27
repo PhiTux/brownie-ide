@@ -16,6 +16,7 @@ import (
 // web/src/lib/project/project.ts for its shape.
 type content struct {
 	name      string
+	language  string // "python", or empty for Java
 	texts     map[string]string
 	binaries  map[string][]byte
 	positions map[string]position
@@ -25,7 +26,7 @@ type content struct {
 type position struct{ x, y int }
 
 func newContent(name string) *content {
-	return &content{name, map[string]string{}, map[string][]byte{}, map[string]position{}, map[string]map[string]string{}}
+	return &content{name: name, texts: map[string]string{}, binaries: map[string][]byte{}, positions: map[string]position{}, packages: map[string]map[string]string{}}
 }
 
 func number(value any) int {
@@ -59,6 +60,9 @@ func readContent(doc *crdt.Doc) *content {
 	c := newContent("")
 	if name, _ := info.Get("name"); name != nil {
 		c.name, _ = name.(string)
+	}
+	if language, _ := info.Get("language"); language != nil {
+		c.language, _ = language.(string)
 	}
 	for _, path := range files.Keys() {
 		if !safePath(path) {
@@ -123,6 +127,9 @@ func newState(c *content) []byte {
 	info, files, diagram, packages := doc.GetMap("info"), doc.GetMap("files"), doc.GetMap("diagram"), doc.GetMap("packages")
 	doc.Transact(func(txn *crdt.Transaction) {
 		info.Set(txn, "name", c.name)
+		if c.language != "" {
+			info.Set(txn, "language", c.language)
+		}
 		for _, path := range slices.Sorted(maps.Keys(c.texts)) {
 			files.Set(txn, path, newText(txn, c.texts[path]))
 		}
@@ -159,7 +166,7 @@ func (p position) value() map[string]any {
 
 var targetKey = regexp.MustCompile(`^(target|dependency)\d+\.`)
 
-// files returns the project as BlueJ keeps it. The web app writes the arrows
+// files returns the project as BlueJ keeps it, if it is in Java. The web app writes the arrows
 // into package.bluej as well; BlueJ finds them again by itself.
 func (c *content) files() map[string][]byte {
 	files := maps.Clone(c.binaries)
@@ -173,6 +180,9 @@ func (c *content) files() map[string][]byte {
 			directory := path[:strings.LastIndex(path, "/")+1]
 			inside[directory] = append(inside[directory], path)
 		}
+	}
+	if c.language == "python" {
+		return files
 	}
 	for directory, paths := range inside {
 		old := c.packages[directory]

@@ -12,6 +12,8 @@ export interface Place {
 }
 
 let lock: Lock;
+/** Packages of the app that Pyodide's list does not have, by name. */
+const own = new Map<string, string>();
 
 export async function startPyodide({ base, version, packages }: Place, onProgress: (share: number) => void = () => {}): Promise<PyodideAPI> {
 	const query = `?v=${version}`;
@@ -24,6 +26,8 @@ export async function startPyodide({ base, version, packages }: Place, onProgres
 	lock = found;
 	// The names of packages have their versions in them, and Pyodide wants nothing after them.
 	for (const entry of Object.values(lock.packages)) entry.file_name = entry.file_name in here.files ? base + entry.file_name : packages + entry.file_name;
+
+	for (const file of Object.keys(here.files)) if (/\.whl$|-stubs\.zip$/.test(file)) own.set(file.split('-')[0], base + file);
 
 	// Its own files, with the version in their addresses and counted while they come.
 	const large = ['pyodide.asm.wasm', 'python_stdlib.zip'];
@@ -80,4 +84,40 @@ export async function loadPackages(python: PyodideAPI, modules: string[], onLoad
 		console.warn(error);
 	}
 	return wanted.filter((name) => !(lock.packages[name].name in python.loadedPackages));
+}
+
+/** The addresses of packages and of what they need. byImport: the names are those of modules. */
+export function packagesWith(names: string[], byImport = false): string[] {
+	const found = new Set<string>();
+	const look = (name: string) => {
+		const entry = lock.packages[name];
+		// Of pygame, only what describes it: the rest says less than nothing about it.
+		const file = name === 'pygame-ce' ? own.get('pygame_ce') : (entry?.file_name ?? own.get(name));
+		if (!file || found.has(file)) return;
+		found.add(file);
+		entry?.depends.forEach(look);
+	};
+	(byImport ? packagesOf(names) : names).forEach(look);
+	return [...found];
+}
+
+const unpacked = new Set<string>();
+
+/** Only for reading them: their libraries are not loaded, which would take much memory. Returns whether there was something new. */
+export async function unpackPackages(python: PyodideAPI, files: string[]): Promise<boolean> {
+	const wanted = files.filter((file) => !unpacked.has(file));
+	await Promise.all(
+		wanted.map(async (file) => {
+			unpacked.add(file);
+			try {
+				const response = await fetch(file);
+				if (!response.ok) throw new Error(`${file}: ${response.status}`);
+				python.unpackArchive(await response.arrayBuffer(), 'zip', { extractDir: '/lib/python3.14/site-packages' });
+			} catch (error) {
+				unpacked.delete(file);
+				console.warn(error);
+			}
+		})
+	);
+	return wanted.length > 0;
 }

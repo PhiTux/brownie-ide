@@ -167,6 +167,7 @@ func (s *Server) solutionToSee(task string) (*content, error) {
 	if err := json.Unmarshal([]byte(texts), &seen.texts); err != nil {
 		return nil, err
 	}
+	seen.language = around.language
 	seen.binaries = around.binaries
 	for path := range seen.texts {
 		if at, placed := around.positions[path]; placed {

@@ -1,12 +1,31 @@
-// Goes back and forth in a run that the JVM has recorded.
+// Goes back and forth in a run that was recorded.
 
-import { shortType } from './java/values';
-import { m } from './paraglide/messages';
-import type { RecordedStep, Recording, Session } from './runtime/runtime';
+import type { RecordedStep, RecordedValue, Recording } from './runtime/runtime';
+
+/** How the names and values of a language are written. */
+export interface Traces {
+	method(type: string, method: string): string;
+	type(name: string): string;
+	/** A value in one line. */
+	brief(value: RecordedValue, objects: RecordedStep['objects']): string;
+	/** The variables of a class that all its objects share. */
+	statics(name: string): string;
+	/** Which code opens windows whose clicks are not recorded. */
+	windows: RegExp | null;
+	/** What the list of active methods is called, and two of the buttons. */
+	active(): string;
+	over(): string;
+	out(): string;
+}
+
+/** What has recorded the run. */
+export interface Recorder {
+	recordedStep(step: number): Promise<RecordedStep>;
+}
 
 export class Debugger {
 	step = $state(0);
-	/** What there was at the step, once the JVM has said so. */
+	/** What there was at the step, once the recorder has said so. */
 	state = $state.raw<RecordedStep | null>(null);
 	/** Which of the active methods is shown; 0 is the innermost. */
 	frame = $state(0);
@@ -16,7 +35,8 @@ export class Debugger {
 	#answering: Promise<void> = Promise.resolve();
 
 	constructor(
-		readonly session: Session,
+		readonly traces: Traces,
+		readonly recorder: Recorder,
 		readonly recording: Recording,
 		/** What was compiled for the run. */
 		readonly sources: Map<string, string>,
@@ -37,17 +57,18 @@ export class Debugger {
 
 	/** Whether there are windows, whose clicks are not recorded. */
 	get hasWindows(): boolean {
-		return [...this.sources.values()].some((text) => /\bimport\s+(static\s+)?(javax\.swing|java\.awt|javafx)\b/.test(text));
+		const { windows } = this.traces;
+		return !!windows && [...this.sources.values()].some((text) => windows.test(text));
 	}
 
-	/** The slider asks for more steps than the JVM can answer meanwhile; only the last counts. */
+	/** The slider asks for more steps than can be answered meanwhile; only the last counts. */
 	async goTo(step: number) {
 		step = Math.max(0, Math.min(this.last, step));
 		this.step = step;
 		const number = ++this.#asked;
 		await this.#answering;
 		if (number !== this.#asked) return;
-		const answer = this.session.recordedStep(step);
+		const answer = this.recorder.recordedStep(step);
 		this.#answering = answer.then(
 			() => {},
 			() => {}
@@ -94,14 +115,4 @@ export class Debugger {
 	toggle(path: string, open: boolean) {
 		this.opened = new Map(this.opened).set(path, open);
 	}
-}
-
-/** How a method is called in the list: "Konto.einzahlen", "new Konto". */
-export function methodName(type: string, method: string): string {
-	const name = shortType(type);
-	if (method === '<init>') return `new ${name}`;
-	if (method === '<clinit>') return m.debug_loading({ name });
-	const lambda = /^lambda\$(.+)\$\d+$/.exec(method);
-	if (lambda) return m.debug_lambda({ name: `${name}.${lambda[1]}` });
-	return `${name}.${method}`;
 }

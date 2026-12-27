@@ -3,7 +3,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { openProject, type OpenProject } from '#lib/project/store.js';
 	import Opening from '#lib/ui/Opening.svelte';
-	import WorkspaceView from '#lib/ui/Workspace.svelte';
+	import ProjectView from '#lib/ui/OpenProject.svelte';
 
 	let opened = $state.raw<OpenProject | null | undefined>();
 
@@ -28,7 +28,7 @@
 </script>
 
 {#if opened}
-	{#key opened}<WorkspaceView project={opened.project} />{/key}
+	{#key opened}<ProjectView project={opened.project} />{/key}
 {:else}
 	<Opening text={opened === null ? m.project_missing() : m.project_opening()} />
 {/if}

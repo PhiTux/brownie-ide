@@ -2,24 +2,42 @@ import { m } from '../paraglide/messages';
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, indentWithTab } from '@codemirror/commands';
 import { java } from '@codemirror/lang-java';
+import { python } from '@codemirror/lang-python';
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
-import { Compartment, EditorState, StateEffect, StateField, type Extension } from '@codemirror/state';
+import { Compartment, EditorState, Prec, StateEffect, StateField, type ChangeSpec, type Extension } from '@codemirror/state';
 import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
 import type { Diagnostic } from '../runtime/runtime';
-import { format } from '../java/format';
-import { help, type Help } from './help';
-import { scopeColors } from './scopes';
+
+/** What the editor does for the files with code of a project, and not for others. */
+export interface CodeLanguage {
+	extension: string;
+	/** Can be switched off by the user. */
+	extras: Extension;
+	help(path: string): Extension;
+	/** What makes the code tidy. */
+	format(text: string): ChangeSpec[] | Promise<ChangeSpec[]>;
+	/** Runs the program, by a key in the editor. */
+	run?: () => void;
+}
+
+/** What is wrong, as the editor shows it. */
+export interface Mark extends Pick<Diagnostic, 'kind' | 'line' | 'start' | 'end' | 'message'> {
+	/** Only underlined, with the message on pointing at it: the user is still typing. */
+	quiet?: boolean;
+}
+
+const syntaxOf = (path: string): Extension | null => (path.endsWith('.java') ? java() : path.endsWith('.py') ? python() : null);
 
 export interface Editor {
 	show(text: Y.Text, undo: Y.UndoManager, path: string, label: string): void;
 	hide(): void;
 	/** Shows compiler messages below their lines. */
-	mark(diagnostics: Diagnostic[]): void;
+	mark(diagnostics: Mark[]): void;
 	goTo(line: number, column?: number): void;
 	/** Shows which line of a file is about to run, and those that wait for it to be done. Also if the file is shown only later. */
 	showStep(step: Step | null): void;
@@ -44,7 +62,7 @@ const highlighting = HighlightStyle.define([
 	{ tag: [tags.typeName, tags.className, tags.annotation, tags.meta], color: 'var(--type)' },
 	{ tag: tags.comment, color: 'var(--comment)' },
 	{ tag: tags.number, color: 'var(--number)' },
-	{ tag: tags.definition(tags.typeName), color: 'var(--type)', fontWeight: '600' }
+	{ tag: [tags.definition(tags.typeName), tags.definition(tags.className)], color: 'var(--type)', fontWeight: '600' }
 ]);
 
 const look = EditorView.theme({
@@ -102,7 +120,7 @@ class Message extends WidgetType {
 	}
 }
 
-const setMarks = StateEffect.define<Diagnostic[]>();
+const setMarks = StateEffect.define<Mark[]>();
 const marks = StateField.define<DecorationSet>({
 	create: () => Decoration.none,
 	update(decorations, transaction) {
@@ -143,12 +161,17 @@ const stepped = StateField.define<DecorationSet>({
 	provide: (field) => EditorView.decorations.from(field)
 });
 
-function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
+function build(state: EditorState, diagnostics: Mark[]): DecorationSet {
 	const length = state.doc.length;
 	const ranges = diagnostics
 		.filter((d) => d.kind !== 'note' && d.line >= 1 && d.line <= state.doc.lines)
 		.flatMap((d) => {
 			const line = state.doc.line(d.line);
+			if (d.quiet) {
+				const from = Math.min(Math.max(d.start, line.from), Math.max(line.from, line.to - 1));
+				const to = Math.min(Math.max(d.end, from + 1), line.to);
+				return to > from ? [Decoration.mark({ class: 'cm-error-place', attributes: { title: d.message } }).range(from, to)] : [];
+			}
 			const result = [Decoration.widget({ widget: new Message(d.message, d.kind), block: true, side: 1 }).range(line.to)];
 			if (d.kind === 'error') {
 				result.push(Decoration.line({ class: 'cm-error-line' }).range(line.from));
@@ -162,7 +185,7 @@ function build(state: EditorState, diagnostics: Diagnostic[]): DecorationSet {
 }
 
 /** Code to look at, for the comparison of two versions. */
-export function readOnly(label: string): Extension {
+export function readOnly(label: string, path = ''): Extension {
 	return [
 		lineNumbers(),
 		highlightSpecialChars(),
@@ -173,17 +196,17 @@ export function readOnly(label: string): Extension {
 		EditorView.lineWrapping,
 		EditorView.contentAttributes.of({ 'aria-label': label }),
 		syntaxHighlighting(highlighting),
-		java(),
+		syntaxOf(path) ?? java(),
 		look
 	];
 }
 
-export function createEditor(parent: HTMLElement, { compile, completions, callHint, awareness, fixed }: { compile: () => void; awareness?: Awareness; /** Whether it can only be looked at. */ fixed?: boolean } & Help): Editor {
+export function createEditor(parent: HTMLElement, { compile, language, awareness, fixed }: { compile: () => void; language: CodeLanguage; awareness?: Awareness; /** Whether it can only be looked at. */ fixed?: boolean }): Editor {
 	const view = new EditorView({ parent });
 	const scopes = new Compartment();
 	let colored = false;
 	const places = new WeakMap<Y.Text, { anchor: number; top: number }>();
-	let current: { text: Y.Text; undo: Y.UndoManager; path: string; isJava: boolean } | null = null;
+	let current: { text: Y.Text; undo: Y.UndoManager; path: string; isCode: boolean } | null = null;
 	let step: Step | null = null;
 
 	function drawStep() {
@@ -213,6 +236,7 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		stepped,
 		// With the keyboard, one can still select and copy.
 		fixed ? [EditorState.readOnly.of(true), EditorView.editable.of(false), EditorView.contentAttributes.of({ tabindex: '0' })] : [],
+		language.run ? Prec.high(keymap.of([{ key: 'Mod-Enter', run: () => (language.run!(), true) }])) : [],
 		keymap.of([
 			{ key: 'Mod-s', run: () => (compile(), true), preventDefault: true },
 			...closeBracketsKeymap,
@@ -231,14 +255,14 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		show(text, undo, path, label) {
 			if (text === current?.text) return;
 			remember();
-			current = { text, undo, path, isJava: path.endsWith('.java') };
+			current = { text, undo, path, isCode: path.endsWith(language.extension) };
 			const place = places.get(text);
 			const doc = text.toString();
 			view.setState(
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, path.endsWith('.java') ? [java(), fixed ? [] : help(path, { completions, callHint }), scopes.of(colored ? scopeColors : [])] : EditorView.lineWrapping, yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [base, syntaxOf(path) ?? EditorView.lineWrapping, current.isCode ? [fixed ? [] : language.help(path), scopes.of(colored ? language.extras : [])] : [], yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;
@@ -275,15 +299,23 @@ export function createEditor(parent: HTMLElement, { compile, completions, callHi
 		},
 		colorScopes(on) {
 			colored = on;
-			view.dispatch({ effects: scopes.reconfigure(on ? scopeColors : []) });
+			view.dispatch({ effects: scopes.reconfigure(on ? language.extras : []) });
 		},
 		format() {
-			if (!current?.isJava || fixed) return;
-			const changes = format(view.state.doc.toString());
-			if (changes.length === 0) return;
-			current.undo.stopCapturing();
-			view.dispatch({ changes, userEvent: 'format' });
-			current.undo.stopCapturing();
+			if (!current?.isCode || fixed) return;
+			const { undo } = current;
+			const { doc } = view.state;
+			const apply = (changes: ChangeSpec[]) => {
+				// Something may have been typed meanwhile.
+				if (changes.length === 0 || view.state.doc !== doc) return;
+				undo.stopCapturing();
+				view.dispatch({ changes, userEvent: 'format' });
+				undo.stopCapturing();
+			};
+			const changes = language.format(doc.toString());
+			// Not later if it need not be.
+			if (changes instanceof Promise) void changes.then(apply);
+			else apply(changes);
 		},
 		destroy: () => view.destroy()
 	};

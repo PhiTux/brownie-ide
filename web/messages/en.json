@@ -2,16 +2,16 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"app_subtitle": "Browser-Native IDE for Education",
 	"app_overview": "Back to the overview",
-	"home_title": "Java, right in the browser",
-	"home_text": "Create classes, write code, make objects and try them out. Nothing to install, no account needed.",
+	"home_title": "Java and Python, right in the browser",
+	"home_text": "Write programs, try them out and look at them step by step. Nothing to install, no account needed.",
 	"home_new": "New project",
-	"home_open": "Open BlueJ project",
+	"home_open": "Open project",
 	"home_here": "On this device",
 	"home_here_text": "Saved in this browser only. On a shared computer, save a ZIP before you leave.",
 	"home_examples": "Examples",
 	"home_source": "Source code (AGPLv3)",
 	"home_runtime": "Java runtime (OpenJDK, GPLv2 with Classpath Exception)",
-	"home_drop": "Drop a BlueJ project here: a ZIP, a folder or single files",
+	"home_drop": "Drop a project here: a ZIP (also from BlueJ), a folder or single files",
 	"home_classes": [
 		{
 			"declarations": [
@@ -68,7 +68,7 @@
 			}
 		}
 	],
-	"import_no_sources": "There is no Java source code in it.",
+	"import_no_sources": "There is no source code in Java or Python in it.",
 	"import_unusable": "These files do not run in a browser and were left out: {files}",
 	"project_untitled": "New project",
 	"project_name": "Name of the project",
@@ -969,5 +969,89 @@
 	"user_becomes_teacher": "Teachers can change all courses and student accounts. Only admins can undo this.",
 	"task_restart": "Start over",
 	"task_restart_text": "Everything you have written for “{name}” is replaced by the template.",
-	"task_restart_history": "What you have so far is kept in the project under “{history}”. You can restore it from there."
+	"task_restart_history": "What you have so far is kept in the project under “{history}”. You can restore it from there.",
+	"python_console": "Console",
+	"python_prompt": "Python prompt",
+	"python_input": "Input for the program",
+	"python_graphics": "Graphics",
+	"python_window": "Window",
+	"python_window_close": "Close the window",
+	"python_plot": "Plot",
+	"python_plot_number": "Plot {number}",
+	"python_larger": "Show large",
+	"python_smaller": "Show small again",
+	"python_loading": "Loading Python: {percent} %",
+	"python_starting": "Python is starting …",
+	"python_failed": "Python could not be started.",
+	"python_packages_loading": "Loading packages: {names}",
+	"python_packages_failed": "These packages could not be loaded: {names}",
+	"python_waiting": "Program waits for input",
+	"python_recording": "Running and being recorded. You will see the steps once it ends.",
+	"python_crashed": "Python crashed and was restarted. The variables are gone.",
+	"python_stopped_restarted": "Program stopped. Python was restarted for that, the variables are gone.",
+	"python_debug_lost": "The debugger can't show this run because Python was restarted.",
+	"python_files_large": "The files that the program has written are too large for the project and were not added.",
+	"python_module": "main program",
+	"python_globals": "Variables in {name}",
+	"python_statics": "Class attributes of {name}",
+	"python_functions": "Active functions",
+	"python_over": "Next line, without going into called functions",
+	"python_out": "Until this function is done",
+	"python_run_title": "Run {name} (F5 or Ctrl+Enter)",
+	"python_debug": "Debug",
+	"python_debug_run": "Debug {name}",
+	"python_debug_console_on": "Debug what you type into the console",
+	"python_debug_console_off": "Stop debugging what you type into the console",
+	"python_debug_console_active": "Debugger: what you type into the console is recorded",
+	"python_debug_console_hint": "From now on, the debugger also shows what you type into the console.",
+	"python_debug_everywhere": "Also go into files of other folders",
+	"python_debug_here": "No longer go into files of other folders",
+	"python_new_file": "New file",
+	"python_path": "Name of the file, with its folder if any",
+	"python_path_invalid": "This name is not possible. It can't have characters such as : * ?, and a / separates folders.",
+	"python_no_files": "No files yet",
+	"python_no_text": "This file is no text. Programs can use it.",
+	"python_split_files": "Change the width of the file list",
+	"python_split_console": "Change the height of code and console",
+	"python_split_right": "Change the width of code and graphics",
+	"python_split_graphics": "Change the height of graphics and debugger",
+	"project_language": "Language",
+	"project_language_java": "Class diagram and objects, as in BlueJ",
+	"project_language_python": "Files, a console, graphics with pygame",
+	"python_drop": "Drop files or a whole project here to add them to this project",
+	"home_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Python file",
+				"countPlural=other": "{count} Python files"
+			}
+		}
+	],
+	"python_added": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "Added 1 file",
+				"countPlural=other": "Added {count} files"
+			}
+		}
+	],
+	"python_hello": "Hello world",
+	"example_raetsel_name": "Guess the number",
+	"example_raetsel_text": "A game in the console. Good for trying the debugger.",
+	"example_fangspiel_name": "Catch the apples",
+	"example_fangspiel_text": "A game with pygame, played with the arrow keys."
 }

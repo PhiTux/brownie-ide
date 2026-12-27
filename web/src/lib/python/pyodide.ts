@@ -17,6 +17,7 @@ export interface PyodideAPI {
 	loadedPackages: Record<string, string>;
 	loadPackage(names: string[], options: { messageCallback(text: string): void; errorCallback(text: string): void }): Promise<unknown>;
 	pyimport(name: string): any;
+	unpackArchive(data: ArrayBuffer, format: string, options: { extractDir: string }): void;
 	registerJsModule(name: string, module: object): void;
 	setInterruptBuffer(buffer: Uint8Array): void;
 	_module: { wasmTable: WebAssembly.Table; ___stack_pointer: WebAssembly.Global };

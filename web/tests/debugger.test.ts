@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { brief, laterOutput } from '../src/lib/java/recorded';
-import type { OutputEntry } from '../src/lib/workspace.svelte';
+import type { OutputEntry } from '../src/lib/output.svelte';
 
 test('what is printed after a step is found, counted in bytes', () => {
 	const output: OutputEntry[] = [

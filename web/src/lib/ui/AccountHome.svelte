@@ -14,6 +14,8 @@
 	import ImportArea from './ImportArea.svelte';
 	import ListOptions, { inOrder } from './ListOptions.svelte';
 	import Menu, { type MenuContent } from './Menu.svelte';
+	import NewProjectDialog from './NewProjectDialog.svelte';
+	import LanguageLabel from './LanguageLabel.svelte';
 	import NameDialog from './NameDialog.svelte';
 	import PickProjectDialog from './PickProjectDialog.svelte';
 	import ProjectCard from './ProjectCard.svelte';
@@ -152,7 +154,7 @@
 				<h2>{m.home_examples()}</h2>
 				<div class="actions">
 					{#each examples as example (example.name)}
-						<button type="button" class="button" title={example.text()} onclick={() => createAndOpen((project) => project.fill(example.content, example.name()))}>{example.name()}</button>
+						<button type="button" class="button" title={example.text()} onclick={() => createAndOpen((project) => project.fill(example.content, example.name()))}>{example.name()} <LanguageLabel language={example.content.language} /></button>
 					{/each}
 				</div>
 			</section>
@@ -162,7 +164,7 @@
 
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'new'}
-	<NameDialog title={m.home_new()} current={m.project_untitled()} action={m.project_create()} ondone={(name) => createAndOpen((project) => (project.name = name))} onclose={close} />
+	<NewProjectDialog create={createAndOpen} onclose={close} />
 {:else if dialog?.kind === 'rename'}
 	{const { entry } = $derived(dialog)}
 	<NameDialog title={m.project_rename()} current={entry.name} action={m.action_rename()} ondone={(name) => run(() => api('PUT', `projects/${entry.id}/name`, { name }))} onclose={close} />

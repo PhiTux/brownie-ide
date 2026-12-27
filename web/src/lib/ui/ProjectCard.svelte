@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import type { Summary } from '../project/store';
 	import { dayOf, momentOf } from './dates';
+	import LanguageLabel from './LanguageLabel.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
 	import { movable } from './move';
@@ -11,10 +12,10 @@
 </script>
 
 <li class={{ row }} {@attach !!id && movable(id)}>
-	{#if !row}<ProjectPicture places={summary.places ?? []} lines={summary.lines ?? []} />{/if}
+	{#if !row}<ProjectPicture language={summary.language} places={summary.places ?? []} lines={summary.lines ?? []} />{/if}
 	<div class="about">
 		<h3><a {href}>{name}</a></h3>
-		<p>{m.home_classes({ count: summary.classes ?? 0 })}</p>
+		<p class="what"><LanguageLabel language={summary.language} /> {summary.language === 'python' ? m.home_files({ count: summary.classes ?? 0 }) : m.home_classes({ count: summary.classes ?? 0 })}</p>
 		<!-- A link as well, since it is above the one of the whole card to have a title. -->
 		<p><a class="date" {href} tabindex="-1" title={m.card_moment({ time: momentOf(created ?? changed) })}>{created ? m.card_created({ day: dayOf(created) }) : m.card_changed({ day: dayOf(changed) })}</a></p>
 		<div class="labels">

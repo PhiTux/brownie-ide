@@ -65,7 +65,7 @@
 	<Dialog title={m.task_template_changed()} width="1100px" onclose={() => (shown = null)}>
 		<select class="input" aria-label={m.history_file()} bind:value={path}>{#each paths as p (p)}<option value={p}>{p}</option>{/each}</select>
 		<div class="compare">
-			{#key file}<Compare left={project.text(file)?.toString() ?? ''} right={shown[file] ?? ''} leftTitle={m.task_mine()} rightTitle={m.task_template()} />{/key}
+			{#key file}<Compare path={file} left={project.text(file)?.toString() ?? ''} right={shown[file] ?? ''} leftTitle={m.task_mine()} rightTitle={m.task_template()} />{/key}
 		</div>
 		{#snippet actions()}
 			{#if task.connection.info.mayWrite}

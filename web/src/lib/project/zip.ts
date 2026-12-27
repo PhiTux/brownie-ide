@@ -85,7 +85,7 @@ export function decodeText(bytes: Uint8Array): string {
 	return text.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
 }
 
-function strictUtf8(bytes: Uint8Array): string | null {
+export function strictUtf8(bytes: Uint8Array): string | null {
 	try {
 		return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 	} catch {

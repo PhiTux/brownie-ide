@@ -1,6 +1,7 @@
 import * as Y from 'yjs';
 import { analyse, arrows, className, identifierPlaces } from '../java/source';
 import { exportFiles, type Imported, type Position } from './bluej';
+import { EXTENSIONS, type Language } from './language';
 import type { Properties } from './properties';
 import { writeZip } from './zip';
 
@@ -8,7 +9,7 @@ import { writeZip } from './zip';
  * A project is a Yjs document, although one person works on it so far: it
  * keeps two tabs together, and later pupils and teachers.
  *
- *   info      name
+ *   info      name; language: "python", or none for Java
  *   files     path → Y.Text, or Uint8Array for a binary file
  *   diagram   path of a class → { x, y }
  *   packages  directory → what package.bluej held
@@ -34,6 +35,16 @@ export class Project {
 		this.info.set('name', name);
 	}
 
+	get language(): Language {
+		return this.info.get('language') === 'python' ? 'python' : 'java';
+	}
+
+	/** Only for a new project. */
+	set language(language: Language) {
+		if (language === 'java') this.info.delete('language');
+		else this.info.set('language', language);
+	}
+
 	text(path: string): Y.Text | null {
 		const file = this.files.get(path);
 		return file instanceof Y.Text ? file : null;
@@ -46,16 +57,17 @@ export class Project {
 	}
 
 	sources(): Map<string, string> {
-		return new Map([...this.texts()].filter(([path]) => path.endsWith('.java')));
+		return new Map([...this.texts()].filter(([path]) => path.endsWith(EXTENSIONS[this.language])));
 	}
 
 	binaries(): Map<string, Uint8Array> {
 		return new Map([...this.files].filter((entry): entry is [string, Uint8Array] => entry[1] instanceof Uint8Array));
 	}
 
-	fill(imported: Pick<Imported, 'texts' | 'binaries' | 'positions' | 'packages'>, name: string): void {
+	fill(imported: Pick<Imported, 'texts' | 'binaries' | 'positions' | 'packages'> & { language?: Language }, name: string): void {
 		this.doc.transact(() => {
 			this.name = name;
+			this.language = imported.language ?? 'java';
 			for (const [path, text] of imported.texts) this.files.set(path, new Y.Text(text));
 			for (const [path, data] of imported.binaries) this.files.set(path, data);
 			for (const [path, position] of imported.positions) this.diagram.set(path, position);
@@ -144,6 +156,7 @@ export class Project {
 
 	/** Gives every class without a place a free one. */
 	placeAll(): void {
+		if (this.language !== 'java') return; // there is no diagram
 		const missing = [...this.sources().keys()].filter((path) => !this.diagram.has(path));
 		if (missing.length === 0) return;
 		const taken = [...this.diagram.values()];
@@ -194,7 +207,11 @@ export class Project {
 
 	/** Renames a file that is no class, in its directory. Returns the new path. */
 	renameOther(path: string, name: string): string {
-		const target = path.slice(0, path.lastIndexOf('/') + 1) + name;
+		return this.movePath(path, path.slice(0, path.lastIndexOf('/') + 1) + name);
+	}
+
+	/** Gives a file another path. Returns the one that it has then. */
+	movePath(path: string, target: string): string {
 		const file = this.files.get(path);
 		if (target === path || !file) return path;
 		this.doc.transact(() => {
@@ -206,6 +223,7 @@ export class Project {
 
 	toZip(): Promise<Uint8Array> {
 		const files = exportFiles({
+			language: this.language,
 			texts: this.texts(),
 			binaries: this.binaries(),
 			positions: new Map(this.diagram),

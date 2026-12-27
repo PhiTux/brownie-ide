@@ -2,16 +2,16 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"app_subtitle": "Browser-Native IDE for Education",
 	"app_overview": "Zur Übersicht",
-	"home_title": "Java, direkt im Browser",
-	"home_text": "Klassen anlegen, Quelltext schreiben, Objekte erzeugen und ausprobieren. Du musst nichts installieren und brauchst kein Konto.",
+	"home_title": "Java und Python, direkt im Browser",
+	"home_text": "Programme schreiben, ausprobieren und Schritt für Schritt ansehen. Du musst nichts installieren und brauchst kein Konto.",
 	"home_new": "Neues Projekt",
-	"home_open": "BlueJ-Projekt öffnen",
+	"home_open": "Projekt öffnen",
 	"home_here": "Auf diesem Gerät",
 	"home_here_text": "Nur in diesem Browser gespeichert. Am Schulrechner vor dem Gehen als ZIP sichern.",
 	"home_examples": "Beispiele",
 	"home_source": "Quelltext (AGPLv3)",
 	"home_runtime": "Java-Laufzeit (OpenJDK, GPLv2 mit Classpath Exception)",
-	"home_drop": "BlueJ-Projekt hier ablegen: ZIP, Ordner oder einzelne Dateien",
+	"home_drop": "Projekt hier ablegen: ZIP (auch von BlueJ), Ordner oder einzelne Dateien",
 	"home_classes": [
 		{
 			"declarations": [
@@ -68,7 +68,7 @@
 			}
 		}
 	],
-	"import_no_sources": "Darin sind keine Java-Quelltexte.",
+	"import_no_sources": "Darin sind keine Quelltexte in Java oder Python.",
 	"import_unusable": "Diese Dateien laufen nicht im Browser und wurden weggelassen: {files}",
 	"project_untitled": "Neues Projekt",
 	"project_name": "Name des Projekts",
@@ -969,5 +969,89 @@
 	"user_becomes_teacher": "Lehrkräfte können alle Kurse und Schülerkonten ändern. Zurücknehmen können das nur Admins.",
 	"task_restart": "Neu beginnen",
 	"task_restart_text": "Alles, was du an „{name}“ geschrieben hast, wird durch die Vorlage ersetzt.",
-	"task_restart_history": "Dein bisheriger Stand bleibt im Projekt unter „{history}“ erhalten. Von dort kannst du ihn wiederherstellen."
+	"task_restart_history": "Dein bisheriger Stand bleibt im Projekt unter „{history}“ erhalten. Von dort kannst du ihn wiederherstellen.",
+	"python_console": "Konsole",
+	"python_prompt": "Python-Eingabe",
+	"python_input": "Eingabe für das Programm",
+	"python_graphics": "Grafik",
+	"python_window": "Fenster",
+	"python_window_close": "Fenster schließen",
+	"python_plot": "Diagramm",
+	"python_plot_number": "Diagramm {number}",
+	"python_larger": "Groß anzeigen",
+	"python_smaller": "Wieder klein anzeigen",
+	"python_loading": "Python wird geladen: {percent} %",
+	"python_starting": "Python startet …",
+	"python_failed": "Python konnte nicht gestartet werden.",
+	"python_packages_loading": "Pakete werden geladen: {names}",
+	"python_packages_failed": "Diese Pakete ließen sich nicht laden: {names}",
+	"python_waiting": "Programm wartet auf eine Eingabe",
+	"python_recording": "Läuft und wird aufgezeichnet. Die Schritte siehst du, sobald es endet.",
+	"python_crashed": "Python ist abgestürzt und wurde neu gestartet. Die Variablen sind weg.",
+	"python_stopped_restarted": "Programm angehalten. Python wurde dafür neu gestartet, die Variablen sind weg.",
+	"python_debug_lost": "Diesen Lauf kann der Debugger nicht zeigen, weil Python neu gestartet wurde.",
+	"python_files_large": "Die Dateien, die das Programm geschrieben hat, sind zu groß für das Projekt und wurden nicht übernommen.",
+	"python_module": "Hauptprogramm",
+	"python_globals": "Variablen in {name}",
+	"python_statics": "Klassenattribute von {name}",
+	"python_functions": "Aktive Funktionen",
+	"python_over": "Nächste Zeile, ohne in aufgerufene Funktionen zu gehen",
+	"python_out": "Bis diese Funktion fertig ist",
+	"python_run_title": "{name} ausführen (F5 oder Strg+Enter)",
+	"python_debug": "Debuggen",
+	"python_debug_run": "{name} debuggen",
+	"python_debug_console_on": "Eingaben in der Konsole debuggen",
+	"python_debug_console_off": "Eingaben in der Konsole nicht mehr debuggen",
+	"python_debug_console_active": "Debugger: Eingaben in der Konsole werden aufgezeichnet",
+	"python_debug_console_hint": "Der Debugger zeigt ab jetzt auch, was du in der Konsole eingibst.",
+	"python_debug_everywhere": "Auch in Dateien aus anderen Ordnern gehen",
+	"python_debug_here": "Nicht mehr in Dateien aus anderen Ordnern gehen",
+	"python_new_file": "Neue Datei",
+	"python_path": "Name der Datei, auch mit Ordner",
+	"python_path_invalid": "Dieser Name geht nicht. Zeichen wie : * ? sind nicht möglich, ein / trennt Ordner.",
+	"python_no_files": "Noch keine Dateien",
+	"python_no_text": "Diese Datei ist kein Text. Programme können sie benutzen.",
+	"python_split_files": "Breite der Dateiliste ändern",
+	"python_split_console": "Höhe von Code und Konsole ändern",
+	"python_split_right": "Breite von Code und Grafik ändern",
+	"python_split_graphics": "Höhe von Grafik und Debugger ändern",
+	"project_language": "Sprache",
+	"project_language_java": "Klassendiagramm, Objekte wie in BlueJ",
+	"project_language_python": "Dateien, Konsole, Grafik mit pygame",
+	"python_drop": "Dateien oder ein ganzes Projekt hier ablegen, um sie in dieses Projekt einzufügen",
+	"home_files": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Python-Datei",
+				"countPlural=other": "{count} Python-Dateien"
+			}
+		}
+	],
+	"python_added": [
+		{
+			"declarations": [
+				"input count",
+				"local countPlural = count: plural"
+			],
+			"selectors": [
+				"countPlural"
+			],
+			"match": {
+				"countPlural=one": "1 Datei hinzugefügt",
+				"countPlural=other": "{count} Dateien hinzugefügt"
+			}
+		}
+	],
+	"python_hello": "Hallo Welt",
+	"example_raetsel_name": "Zahlenraten",
+	"example_raetsel_text": "Ein Spiel in der Konsole. Gut, um den Debugger auszuprobieren.",
+	"example_fangspiel_name": "Äpfel fangen",
+	"example_fangspiel_text": "Ein Spiel mit pygame, gesteuert mit den Pfeiltasten."
 }

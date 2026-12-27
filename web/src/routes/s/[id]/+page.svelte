@@ -7,7 +7,7 @@
 	import { CopyTask } from '#lib/account/task.svelte.js';
 	import { Connection } from '#lib/account/connection.svelte.js';
 	import Opening from '#lib/ui/Opening.svelte';
-	import WorkspaceView from '#lib/ui/Workspace.svelte';
+	import ProjectView from '#lib/ui/OpenProject.svelte';
 
 	let connection = $state.raw<Connection | null>(null);
 	/** The same, before it is there. */
@@ -43,7 +43,7 @@
 </script>
 
 {#if connection && connection.state !== 'closed'}
-	{#key connection}<WorkspaceView project={connection.project} {connection} {task} />{/key}
+	{#key connection}<ProjectView project={connection.project} {connection} {task} />{/key}
 {:else}
 	<Opening text={connection ? m.project_closed() : problem || (early?.blocked ? m.project_blocked() : m.project_opening())} />
 {/if}

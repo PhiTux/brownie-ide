@@ -5,7 +5,7 @@
 
 	/** The solution of a task. mine: what the student has. */
 	let { texts, mine, onclose }: { texts: Record<string, string>; mine: (path: string) => string; onclose: () => void } = $props();
-	const paths = $derived(Object.keys(texts).filter((path) => path.endsWith('.java')).sort());
+	const paths = $derived(Object.keys(texts).filter((path) => /\.(java|py)$/.test(path)).sort());
 	let chosen = $state('');
 	const path = $derived(paths.includes(chosen) ? chosen : paths[0]);
 </script>
@@ -17,7 +17,7 @@
 		</nav>
 		<div class="code">
 			{#key path}
-				<Compare left={mine(path)} right={texts[path]} leftTitle={m.task_mine()} rightTitle={m.task_solution()} />
+				<Compare {path} left={mine(path)} right={texts[path]} leftTitle={m.task_mine()} rightTitle={m.task_solution()} />
 			{/key}
 		</div>
 	{:else}<p>{m.solution_empty()}</p>{/if}

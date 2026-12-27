@@ -6,6 +6,7 @@
 //   node scripts/python.mjs --update      note the checksums of the files, after a new version was entered
 //   BROWNIE_PYTHON=<dir> node scripts/…   take the files from a directory
 
+import { unzipSync, zipSync } from 'fflate';
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -46,6 +47,29 @@ await Promise.all(
 		console.log(`${name}: ${(data.length / 1e6).toFixed(1)} MB`);
 	})
 );
+// The build of pygame for browsers leaves out what editors need to know of it.
+// Another build has it: only those files are taken.
+for (const [source, expected] of Object.entries(lock.stubs)) {
+	const name = `${basename(source).split('-').slice(0, 2).join('-')}-stubs.zip`;
+	const path = join(target, name);
+	const present = await readFile(path).catch(() => null);
+	if (present) {
+		sizes[name] = present.length;
+		continue;
+	}
+	const wheel = await get(source);
+	const actual = sha256(wheel);
+	if (update) lock.stubs[source] = actual;
+	else if (actual !== expected) {
+		failed.push(name);
+		continue;
+	}
+	const files = unzipSync(wheel, { filter: ({ name }) => /^pygame\/.*\.pyi$|\/(LICENSE|LGPL)[^/]*$/i.test(name) });
+	const zip = zipSync(Object.fromEntries(Object.entries(files).map(([path, data]) => [path.replace(/^[^/]+/, 'pygame-stubs'), data])), { mtime: '2020-01-01' });
+	sizes[name] = zip.length;
+	await writeFile(path, zip);
+	console.log(`${name}: ${(zip.length / 1e6).toFixed(1)} MB`);
+}
 if (failed.length) {
 	console.error(`Not the version in python.lock.json: ${failed.join(', ')}.`);
 	process.exit(1);
@@ -53,7 +77,7 @@ if (failed.length) {
 // Of a version before.
 for (const name of await readdir(target)) if (!(name in sizes) && name !== 'files.json') await rm(join(target, name));
 if (update) await writeFile(lockFile, JSON.stringify(lock, null, '\t') + '\n');
-await writeFile(join(target, 'files.json'), JSON.stringify({ files: Object.fromEntries(Object.entries(sizes).sort()) }) + '\n');
+await writeFile(join(target, 'files.json'), JSON.stringify({ source: lock.url, files: Object.fromEntries(Object.entries(sizes).sort()) }) + '\n');
 // Part of each URL, so that browsers can keep the files until they change.
-const id = sha256(JSON.stringify(lock.files)).slice(0, 12);
+const id = sha256(JSON.stringify([lock.files, lock.stubs])).slice(0, 12);
 await writeFile(join(web, 'src/lib/python/version.json'), JSON.stringify({ id, packages: lock.url }) + '\n');

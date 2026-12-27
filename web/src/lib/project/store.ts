@@ -5,10 +5,14 @@ import { IndexeddbPersistence } from 'y-indexeddb';
 import * as Y from 'yjs';
 import { analyse, arrows } from '../java/source';
 import type { Position } from './bluej';
+import type { Language } from './language';
 import { Project } from './project';
 
 /** What the overview shows of a project. */
 export interface Summary {
+	/** Missing: Java. */
+	language?: Language;
+	/** Of a project in Python, its files with code. */
 	classes: number;
 	/** For the small picture: places, and which ones are connected. */
 	places: Position[];
@@ -52,6 +56,7 @@ export async function listProjects(): Promise<Entry[]> {
 }
 
 export function summarize(project: Project): Summary {
+	if (project.language === 'python') return { language: 'python', classes: project.sources().size, places: [], lines: [] };
 	const infos = new Map([...project.sources()].map(([path, text]) => [path, analyse(text)]));
 	const paths = [...infos.keys()];
 	return {

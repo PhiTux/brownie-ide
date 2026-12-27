@@ -3,13 +3,13 @@
 	import { readOnly } from './codemirror';
 
 	/** Two versions of a text side by side. */
-	let { left, right, leftTitle, rightTitle }: { left: string; right: string; leftTitle: string; rightTitle: string } = $props();
+	let { path, left, right, leftTitle, rightTitle }: { path: string; left: string; right: string; leftTitle: string; rightTitle: string } = $props();
 
 	function show(parent: HTMLElement) {
 		const view = new MergeView({
 			parent,
-			a: { doc: left, extensions: readOnly(leftTitle) },
-			b: { doc: right, extensions: readOnly(rightTitle) },
+			a: { doc: left, extensions: readOnly(leftTitle, path) },
+			b: { doc: right, extensions: readOnly(rightTitle, path) },
 			collapseUnchanged: { margin: 4, minSize: 6 }
 		});
 		return () => view.destroy();

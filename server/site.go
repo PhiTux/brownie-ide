@@ -28,6 +28,7 @@ var contentTypes = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".html":  "text/html; charset=utf-8",
 	".js":    "text/javascript; charset=utf-8",
+	".mjs":   "text/javascript; charset=utf-8",
 	".json":  "application/json",
 	".svg":   "image/svg+xml",
 	".wasm":  "application/wasm",
@@ -53,7 +54,7 @@ func newSite(files fs.FS) (site, error) {
 			f.contentType = "application/octet-stream"
 		}
 		switch path.Ext(name) {
-		case ".css", ".html", ".js", ".json", ".svg", ".wasm":
+		case ".css", ".html", ".js", ".mjs", ".json", ".svg", ".wasm":
 			var buffer bytes.Buffer
 			w, _ := gzip.NewWriterLevel(&buffer, gzip.BestCompression)
 			_, _ = w.Write(data) // writing to memory does not fail
@@ -97,8 +98,8 @@ func (s site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The names of the first and the queries of the second change with the content.
-	if strings.HasPrefix(name, "/_app/immutable/") || ((strings.HasPrefix(name, "/runtime/") || strings.HasPrefix(name, "/junit/")) && r.URL.Query().Has("v")) {
+	// The names of the first two and the queries of the others change with the content.
+	if strings.HasPrefix(name, "/_app/immutable/") || strings.HasSuffix(name, ".whl") || ((strings.HasPrefix(name, "/runtime/") || strings.HasPrefix(name, "/junit/") || strings.HasPrefix(name, "/python/")) && r.URL.Query().Has("v")) {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache") // that is: ask whether it is still current

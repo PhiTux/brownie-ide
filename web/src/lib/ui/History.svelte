@@ -124,7 +124,7 @@
 						<button type="button" class="button primary" onclick={restore}>{m.history_restore()}</button>
 					{/if}
 				</div>
-				{#key change}<Compare left={change.then ?? ''} right={change.now ?? ''} leftTitle={change.then === undefined ? m.history_missing_then() : momentOf(chosen.version.time)} rightTitle={change.now === undefined ? m.history_missing_now() : m.history_current()} />{/key}
+				{#key change}<Compare {path} left={change.then ?? ''} right={change.now ?? ''} leftTitle={change.then === undefined ? m.history_missing_then() : momentOf(chosen.version.time)} rightTitle={change.now === undefined ? m.history_missing_now() : m.history_current()} />{/key}
 			{/if}
 		</div>
 	</div>

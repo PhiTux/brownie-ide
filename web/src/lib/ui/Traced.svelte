@@ -1,7 +1,5 @@
 <script lang="ts">
 	import type { Debugger } from '../debugger.svelte';
-	import { brief } from '../java/recorded';
-	import { shortType } from '../java/values';
 	import { m } from '../paraglide/messages';
 	import type { RecordedValue } from '../runtime/runtime';
 	import Traced from './Traced.svelte';
@@ -27,6 +25,7 @@
 	}
 	/** More would only make it slow. */
 	const LIMIT = 100;
+	const { brief, type } = $derived(debug.traces);
 	const objects = $derived(debug.state?.objects ?? {});
 	const object = $derived(value.id === undefined ? undefined : objects[value.id]);
 	const elements = $derived(object?.elements ?? []);
@@ -55,7 +54,7 @@
 		{#if rows.length}
 			<button type="button" aria-expanded={open} aria-label={name} onclick={() => debug.toggle(path, !open)}><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4 2l4 4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
 		{:else}<span class="gap"></span>{/if}
-		{#if declared}<span class="type">{shortType(declared)}</span>{/if}
+		{#if declared}<span class="type">{type(declared)}</span>{/if}
 		<span class="name">{name}</span>
 		<span class={['value', { object }]}>{brief(value, objects)}</span>
 	</div>

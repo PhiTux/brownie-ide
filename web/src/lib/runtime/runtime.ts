@@ -119,6 +119,8 @@ export interface Recording {
 export interface RecordedValue {
 	type?: string;
 	value?: string | number | boolean | null;
+	/** Of Python: how it is written. */
+	text?: string;
 	id?: number;
 }
 
