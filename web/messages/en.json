@@ -27,6 +27,7 @@
 			}
 		}
 	],
+	"home_python": "Python runtime (Pyodide, MPL 2.0)",
 	"home_storage_failed": "This browser does not allow saving. It is often turned off in private mode.",
 	"example_ampel_name": "Traffic light",
 	"example_ampel_text": "Three classes and a window with a button (German names)",

@@ -716,3 +716,55 @@ test('a student starts over; without a text there is no tab for it', async ({ br
 	await expect(files(page).getByRole('button', { name: 'Meins' })).toBeVisible();
 	await page.context().close();
 });
+
+test('a task in Python', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const mira = await school.person('Mira');
+	const course = `Python ${mira.login}`;
+	const teacher = await school.open(browser, lena.login);
+	await teacher.getByRole('link', { name: 'Kurse' }).click();
+	await teacher.getByRole('button', { name: 'Neuer Kurs' }).click();
+	await teacher.getByRole('dialog').getByLabel('Kurs', { exact: true }).fill(course);
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await teacher.getByRole('button', { name: 'Vorhandene Konten hinzufügen' }).click();
+	await choose(teacher, 'Person suchen', mira.name);
+	await teacher.getByRole('button', { name: '1 hinzufügen' }).click();
+
+	await teacher.getByRole('link', { name: 'Meine Projekte' }).click();
+	await teacher.getByRole('button', { name: 'Neues Projekt' }).click();
+	await teacher.getByRole('textbox', { name: 'Name des Projekts' }).fill('Schleifen');
+	await teacher.getByRole('radio', { name: /^Python/ }).check();
+	await teacher.getByRole('button', { name: 'Anlegen' }).click();
+	await saved(teacher);
+	await file(teacher, 'main.py');
+	await replace(teacher, 'for i in range(3):\n    print("Zeile", i)\n');
+	await saved(teacher);
+	await teacher.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await Promise.all([teacher.waitForResponse((r) => r.request().method() === 'PATCH'), teacher.getByLabel('Aufgabenstellung').fill('Gib vier Zeilen aus.')]);
+	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(teacher.getByRole('listitem').filter({ hasText: 'Schleifen' })).toContainText('Python');
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await teacher.getByRole('button', { name: 'Projekt als Aufgabe hinzufügen' }).click();
+	await choose(teacher, 'Projekt', 'Schleifen');
+	await teacher.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+	await teacher.getByRole('button', { name: 'Veröffentlichen' }).click();
+	await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+	await expect(teacher.getByText('0 von 1 haben begonnen.')).toBeVisible();
+
+	const student = await school.open(browser, mira.login);
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await expect(student.getByText('Gib vier Zeilen aus.')).toBeVisible();
+	await saved(student);
+	await student.getByRole('button', { name: 'Ausführen' }).click();
+	await expect(student.getByRole('log')).toContainText('Zeile 2', { timeout: 40_000 });
+	await student.getByRole('navigation', { name: 'Aufgabe' }).getByRole('button', { name: 'Dateien' }).click();
+	await file(student, 'main.py');
+	await replace(student, 'for i in range(4):\n    print("Zeile", i)\n');
+	await saved(student);
+	await student.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(student.getByRole('listitem').filter({ hasText: 'Schleifen' })).toContainText('Python');
+
+	// The teacher looks at it, and can run it.
+	await teacher.getByRole('link', { name: 'Schleifen', exact: true }).first().click();
+	await expect(teacher.getByText(/^Veröffentlicht/)).toBeVisible();
+});

@@ -41,11 +41,13 @@ export function terminalText(text: string): Piece[] {
 			.join('\n');
 	}
 	if (!/[\x07\x1b]/.test(text)) return [{ text }];
-	text = text.replaceAll('\x07', '');
 	const pieces: Piece[] = [];
 	let style: Omit<Piece, 'text'> = {};
 	let from = 0;
-	const add = (to: number) => to > from && pieces.push({ ...style, text: text.slice(from, to) });
+	const add = (to: number) => {
+		const part = text.slice(from, to).replaceAll('\x07', '');
+		if (part) pieces.push({ ...style, text: part });
+	};
 	for (const match of text.matchAll(CONTROL)) {
 		add(match.index);
 		from = match.index + match[0].length;

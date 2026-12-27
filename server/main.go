@@ -47,7 +47,7 @@ func main() {
 		}
 	}
 
-	handler := withPackages(site, files, *packages, *data)
+	handler := site
 	var brownie *Server
 	if *data != "" {
 		if brownie, err = newServer(*data); err != nil {
@@ -58,6 +58,8 @@ func main() {
 		}
 		handler = brownie.with(handler)
 	}
+	// Also without accounts.
+	handler = withPackages(handler, files, *packages, *data)
 
 	server := &http.Server{Addr: *addr, Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

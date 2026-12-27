@@ -25,7 +25,7 @@ function build(name) {
 	return file;
 }
 
-run(process.execPath, ['scripts/runtime.mjs'], { cwd: web });
+for (const script of ['scripts/runtime.mjs', 'scripts/python.mjs']) run(process.execPath, [script], { cwd: web });
 if (process.argv[2] === 'program') {
 	run(process.execPath, [vite, 'build'], { cwd: web });
 	const www = join(server, 'www');
@@ -34,7 +34,8 @@ if (process.argv[2] === 'program') {
 	console.log(`\nReady: ${build('brownie')}`);
 } else {
 	const children = [
-		spawn(build('brownie-dev'), ['-api', '-addr', 'localhost:8080', '-data', join(web, '../data')], { stdio: 'inherit' }),
+		// -www only for the list of packages for Python.
+		spawn(build('brownie-dev'), ['-api', '-www', join(web, 'static'), '-addr', 'localhost:8080', '-data', join(web, '../data')], { stdio: 'inherit' }),
 		spawn(process.execPath, [vite, 'dev'], { cwd: web, stdio: 'inherit' })
 	];
 	const stop = () => children.forEach((child) => child.kill());

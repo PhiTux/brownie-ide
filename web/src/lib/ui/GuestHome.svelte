@@ -97,6 +97,7 @@
 	<footer>
 		<a href="https://github.com/PhiTux/brownie-ide" rel="external">{m.home_source()}</a>
 		<a href="https://github.com/PhiTux/browser-jvm" rel="external">{m.home_runtime()}</a>
+		<a href="https://github.com/pyodide/pyodide" rel="external">{m.home_python()}</a>
 	</footer>
 </div>
 

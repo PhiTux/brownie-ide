@@ -54,7 +54,7 @@ async function complete(context: CompletionContext, path: string, workspace: Pyt
 	const known = new Set(items.map(({ name }) => name.replace(/=$/, '')));
 	const live = word || /\.$/.test(lead) ? await workspace.names(before) : null;
 	if (context.aborted) return null;
-	for (const name of live?.names ?? []) if (!known.has(name)) items.push({ name, kind: '' });
+	for (const name of live?.names ?? []) if (!known.has(name)) items.push({ name, kind: live!.calls.includes(name) ? 'function' : '' });
 	const options = items.map(({ name, kind }): Option => {
 		// Not where a function is only named.
 		const call = (kind === 'function' || kind === 'class') && !/\b(import|except)\b/.test(lead) && !/@$/.test(lead);

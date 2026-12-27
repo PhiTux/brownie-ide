@@ -267,6 +267,14 @@ export class PythonWorkspace {
 		if (this.#old) this.closeGraphics();
 	}
 
+	/** The program is asked to end, and its window goes with it. */
+	closeWindow() {
+		if (!this.live) return this.closeGraphics();
+		this.#closing = true;
+		this.send({ type: 'quit' });
+	}
+	#closing = false;
+
 	closeGraphics() {
 		this.#old = false;
 		this.picture = null;
@@ -353,6 +361,8 @@ export class PythonWorkspace {
 			this.recording = false;
 			this.waiting = false;
 			this.live = false;
+			if (this.#closing) this.picture = null;
+			this.#closing = false;
 			this.packages = [];
 			resolve();
 		}
@@ -406,7 +416,7 @@ export class PythonWorkspace {
 	// ---- help while typing ----
 
 	/** What names in the running Python begin with. null: it is busy. */
-	async names(text: string): Promise<{ word: string; names: string[] } | null> {
+	async names(text: string): Promise<{ word: string; names: string[]; calls: string[] } | null> {
 		if (!this.#python || this.running || !this.ready) return null;
 		return this.#python.complete(text).catch(() => null);
 	}

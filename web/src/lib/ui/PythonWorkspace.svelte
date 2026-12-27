@@ -395,8 +395,8 @@
 		}
 		.code,
 		.code.sized {
-			height: 60dvh;
-			min-height: 340px;
+			height: 45dvh;
+			min-height: 300px;
 			flex: none;
 		}
 		.code.sized ~ :global(section) {

@@ -1,12 +1,13 @@
 # Brownie
 
-Browser-Native IDE for Education: a Java IDE for schools that runs
-entirely in the browser. It works like [BlueJ](https://www.bluej.org): a class diagram,
-objects you create and call with a click, and an editor. Java itself runs in the page, on
-OpenJDK compiled to WebAssembly ([browser-jvm](https://github.com/PhiTux/browser-jvm)).
+Browser-Native IDE for Education: an IDE for Java and Python for schools that runs
+entirely in the browser. For Java it works like [BlueJ](https://www.bluej.org): a class diagram,
+objects you create and call with a click, and an editor. For Python there are files and a console.
+Both languages run in the page, compiled to WebAssembly: Java on OpenJDK
+([browser-jvm](https://github.com/PhiTux/browser-jvm)), Python on [Pyodide](https://pyodide.org).
 Nothing has to be installed, and no server runs the pupils' code.
 
-*Eine Java-IDE für die Schule, die ganz im Browser läuft und wie BlueJ funktioniert.
+*Eine IDE für Java (wie BlueJ) und Python für die Schule, die ganz im Browser läuft.
 Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLAUDE.md).*
 
 ## What works
@@ -19,6 +20,10 @@ Oberfläche auf Deutsch und Englisch. Stand und Pläne stehen in [CLAUDE.md](CLA
 - `main`, input and output, Swing windows, stopping endless loops
 - Opening BlueJ projects (ZIP) and saving them again, with the places in the diagram and with
   libraries (`+libs/*.jar`)
+- Python: programs of several files, a console (`>>>`), input, files that programs write, plots,
+  windows and sound with pygame, and all [packages of Pyodide](https://pyodide.org/en/stable/usage/packages-in-pyodide.html),
+  which are loaded when a program imports them
+- A debugger for both languages that goes through a run forwards and backwards
 - Projects are kept in the browser, without an account
 - With an account they are on the server: in folders, open on several devices at once, and
   with a history to compare and to go back to
@@ -71,6 +76,12 @@ Without the right owner, Brownie stops with `the data directory /data can't be u
 directory yourself, add `user: "1000:1000"` to the service, with your numbers from `id -u` and
 `id -g`, and use the same ones for `chown`.
 
+Packages for Python that are not part of Brownie, such as numpy, are fetched by the server from
+jsDelivr when somebody first needs them, checked and kept in `/data/packages`. A server without access to the
+internet can take them from a directory: unpack the full distribution of the
+[release of Pyodide](https://github.com/pyodide/pyodide/releases) named in `web/python.lock.json`, and set
+`BROWNIE_PACKAGES` to where it is.
+
 To update: `docker compose pull && docker compose up -d`. Versions can be left out.
 If the database has to be changed for that, a copy of it goes into `backups` first, of which the
 last five are kept. An older image does not start with a newer database. To go back, stop the
@@ -120,17 +131,19 @@ cd ../server && go test ./...
 ```
 
 `npm run dev` shows changes to the web app at once; after changes to the server, start it again.
-The first time, it downloads the Java runtime (40 MB) and shows the code for the first account,
+The first time, it downloads Java (40 MB) and Python (17 MB) and shows the code for the first account,
 to enter at <https://localhost:5173/#/setup>. Accounts and projects are in `data`; delete that
 directory to begin anew. `npm run dev:web` runs the web app alone, without Go and accounts.
 
 `web/runtime.lock.json` holds the checksums of the runtime. If `npm run runtime` reports
 other ones, a new runtime was published: `node scripts/runtime.mjs --update` takes it over.
+`web/python.lock.json` is the same for Python, with `npm run python`.
 
 ## License
 
 [AGPL-3.0-or-later](LICENSE). The Java runtime is a separate work, OpenJDK under GPLv2 with
 the Classpath Exception; its source is at [PhiTux/browser-jvm](https://github.com/PhiTux/browser-jvm).
+Pyodide is under the MPL-2.0, its packages have licenses of their own, pygame-ce the LGPL-2.1.
 The fonts Instrument Sans and JetBrains Mono are under the SIL Open Font License.
 
 JUnit is under the EPL-2.0 (see `web/static/junit/README.txt`).

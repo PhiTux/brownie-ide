@@ -12,6 +12,7 @@
 	import FolderPath from './FolderPath.svelte';
 	import FolderTree, { isIn, NO_FOLDER, stillThere } from './FolderTree.svelte';
 	import Header from './Header.svelte';
+	import LanguageLabel from './LanguageLabel.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
 	import ListOptions, { inOrder } from './ListOptions.svelte';
@@ -192,7 +193,7 @@
 {#snippet card(t: CourseTask)}
 	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
 		<div class="name">
-			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
+			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if} <LanguageLabel language={t.language} /></h3>
 			{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
 		</div>
 		{#if t.text && !row}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}

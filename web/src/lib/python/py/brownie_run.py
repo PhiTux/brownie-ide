@@ -463,7 +463,7 @@ def _clean(error, seen=None):
     trace = error.__traceback__
     while trace is not None and _is_ours(trace.tb_frame.f_code.co_filename):
         trace = trace.tb_next
-    error.__traceback__ = trace
+    BaseException.with_traceback(error, trace)  # An error of JavaScript would take the attribute for its own.
     # Also at its end, for a KeyboardInterrupt or an input without a line.
     while trace is not None:
         following = trace.tb_next
@@ -550,12 +550,16 @@ def complete(text):
             names = dir(target)
         except Exception:
             names = []
+    elif text[: match.start(2)].endswith("."):
+        # After a string; of anything else the value is not known.
+        names = dir(str) if re.search(r"['\"]\.$", text[: match.start(2)]) else []
     else:
         import keyword
 
         names = [*namespace, *dir(builtins), *keyword.kwlist]
     names = sorted({name for name in names if name.startswith(word) and (word.startswith("_") or not name.startswith("_"))})
-    return json.dumps({"word": word, "names": names[:200]})
+    calls = [] if path else [name for name in names if callable(namespace.get(name))]
+    return json.dumps({"word": word, "names": names[:200], "calls": calls})
 
 
 def recording():

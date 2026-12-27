@@ -34,6 +34,7 @@ jobs:
           cache: false
       - run: npm ci
       - run: npm run runtime
+      - run: npm run python
       - run: npm run messages
       - run: npm run check
       - run: npm test
@@ -67,7 +68,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - run: npm ci && npm run runtime && npm run build
+      - run: npm ci && npm run runtime && npm run python && npm run build
         working-directory: web
         env:
           BASE_PATH: /${{ github.event.repository.name }}

@@ -27,6 +27,7 @@
 			}
 		}
 	],
+	"home_python": "Python-Laufzeit (Pyodide, MPL 2.0)",
 	"home_storage_failed": "Dieser Browser erlaubt keine Speicherung. Im privaten Modus ist sie oft abgeschaltet.",
 	"example_ampel_name": "Ampel",
 	"example_ampel_text": "Drei Klassen und ein Fenster mit einem Knopf",

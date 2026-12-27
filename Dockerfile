@@ -9,8 +9,8 @@ WORKDIR /src/web
 COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci --ignore-scripts
 COPY web/ ./
-# Downloads the Java runtime, unless web/static/runtime already has it.
-RUN npm run runtime && npm run build
+# Downloads Java and Python, unless web/static already has them.
+RUN npm run runtime && npm run python && npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
 ARG TARGETOS TARGETARCH

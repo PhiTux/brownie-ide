@@ -55,7 +55,7 @@
 
 	$effect(() => {
 		// Whoever is asked something wants to answer.
-		if (workspace.waiting) field?.focus({ preventScroll: true });
+		if (workspace.waiting) field?.focus();
 	});
 
 	async function put(value: string, at = value.length) {

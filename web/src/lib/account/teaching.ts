@@ -1,5 +1,6 @@
 // Courses and tasks, as teachers see them.
 
+import type { Language } from '../project/language';
 import { goto } from '$app/navigation';
 import { analyse, binaryName } from '../java/source';
 import { readFiles, type Imported } from '../project/bluej';
@@ -47,6 +48,7 @@ export interface CourseTask {
 	team: boolean;
 	folder: string | null;
 	due: number | null;
+	language: Language;
 	/** The copy of the student, or the project of the teacher. */
 	project: string | null;
 	showSolution: boolean;

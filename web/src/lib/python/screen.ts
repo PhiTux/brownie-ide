@@ -132,40 +132,50 @@ export function createScreen(host: ScreenHost): Screen {
 	Object.assign(page, { document, screen: { ...host.size, availWidth: host.size.width, availHeight: host.size.height, orientation: { type: 'landscape-primary', angle: 0 } }, devicePixelRatio: 1, innerWidth: host.size.width, innerHeight: host.size.height, scrollX: 0, scrollY: 0, AudioContext, matchMedia: () => new Target() });
 
 	const keysOf = (keys: number) => ({ shiftKey: !!(keys & 1), ctrlKey: !!(keys & 2), altKey: !!(keys & 4), metaKey: !!(keys & 8), getModifierState: () => false });
+	function pass(event: WindowEvent) {
+		switch (event.type) {
+			case 'focus':
+			case 'blur':
+				view.send(event.type, {});
+				break;
+			case 'keydown':
+			case 'keyup': {
+				const { type, keys, ...rest } = event;
+				const fields = { ...rest, which: event.keyCode, charCode: 0, ...keysOf(keys) };
+				// SDL listens at one of these, which one is a matter of its settings.
+				const send = (type: string, fields: Record<string, unknown>) => [view, document, canvas].map((target) => target.send(type, fields)).every(Boolean);
+				const wanted = send(type, fields);
+				// Text comes with an event of its own.
+				const character = [...event.key].length === 1 ? event.key.codePointAt(0)! : 0;
+				if (type === 'keydown' && wanted && character && (!(keys & 10) || keys & 4)) send('keypress', { ...fields, charCode: character, keyCode: character, which: character });
+				break;
+			}
+			case 'wheel':
+				canvas.send('wheel', { deltaX: event.dx, deltaY: event.dy, deltaZ: 0, deltaMode: 0, clientX: event.x, clientY: event.y, screenX: event.x, screenY: event.y, button: 0, buttons: 0, movementX: 0, movementY: 0, ...keysOf(event.keys) });
+				break;
+			case 'quit':
+				break;
+			default: {
+				const { type, x, y, button, buttons, dx = 0, dy = 0, keys } = event;
+				const fields = { clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, button, buttons, movementX: dx, movementY: dy, ...keysOf(keys) };
+				// Released, the button counts also outside.
+				(type === 'mouseup' ? document : canvas).send(type, fields);
+			}
+		}
+	}
+
 	return {
 		canvas,
 		get sounding() {
 			return !!ask;
 		},
 		send(event) {
-			switch (event.type) {
-				case 'focus':
-				case 'blur':
-					view.send(event.type, {});
-					break;
-				case 'keydown':
-				case 'keyup': {
-					const { type, keys, ...rest } = event;
-					const fields = { ...rest, which: event.keyCode, charCode: 0, ...keysOf(keys) };
-					// SDL listens at one of these, which one is a matter of its settings.
-					const send = (type: string, fields: Record<string, unknown>) => [view, document, canvas].map((target) => target.send(type, fields)).every(Boolean);
-					const wanted = send(type, fields);
-					// Text comes with an event of its own.
-					const character = [...event.key].length === 1 ? event.key.codePointAt(0)! : 0;
-					if (type === 'keydown' && wanted && character && (!(keys & 10) || keys & 4)) send('keypress', { ...fields, charCode: character, keyCode: character, which: character });
-					break;
-				}
-				case 'wheel':
-					canvas.send('wheel', { deltaX: event.dx, deltaY: event.dy, deltaZ: 0, deltaMode: 0, clientX: event.x, clientY: event.y, screenX: event.x, screenY: event.y, button: 0, buttons: 0, movementX: 0, movementY: 0, ...keysOf(event.keys) });
-					break;
-				case 'quit':
-					break;
-				default: {
-					const { type, x, y, button, buttons, dx = 0, dy = 0, keys } = event;
-					const fields = { clientX: x, clientY: y, screenX: x, screenY: y, pageX: x, pageY: y, button, buttons, movementX: dx, movementY: dy, ...keysOf(keys) };
-					// Released, the button counts also outside.
-					(type === 'mouseup' ? document : canvas).send(type, fields);
-				}
+			// The listeners expect it. Not longer than that, since libraries take its presence for that of a page.
+			page.window = view;
+			try {
+				pass(event);
+			} finally {
+				delete page.window;
 			}
 		},
 		pump() {

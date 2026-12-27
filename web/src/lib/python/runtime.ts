@@ -176,7 +176,7 @@ export class Python {
 		return this.#run({ type: 'evaluate', source, record });
 	}
 
-	complete(text: string): Promise<{ word: string; names: string[] }> {
+	complete(text: string): Promise<{ word: string; names: string[]; calls: string[] }> {
 		return this.#ask({ type: 'complete', text });
 	}
 

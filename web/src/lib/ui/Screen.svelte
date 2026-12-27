@@ -51,7 +51,7 @@
 	});
 	$effect(() => {
 		// A new window, but not each new picture of it.
-		if (picture && focused && canvas) canvas.focus({ preventScroll: true });
+		if (picture && focused && canvas) canvas.focus();
 	});
 
 	const keys = (e: KeyboardEvent | MouseEvent) => (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);

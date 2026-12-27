@@ -1,6 +1,6 @@
 # Brownie: Projektplan
 
-BlueJ-artige Java-IDE für Schulen im Browser. Diese Datei hält Entscheidungen und Stand fest,
+IDE für Java (wie BlueJ) und Python für Schulen im Browser. Diese Datei hält Entscheidungen und Stand fest,
 bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entsteht in
 `PhiTux/browser-jvm` und kennt weder Nutzer noch BlueJ-Format.
 
@@ -90,7 +90,14 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Schüler sehen Testname, bestanden oder nicht, und den Hinweis der Lehrkraft.
 - Ordner: links Baum, in der Mitte alle Projekte des Ordners samt Unterordnern.
 - Beliebige JARs mit reinem Java. JUnit in der neuesten Version.
-- iPads erwünscht. Python kommt vielleicht später: Projektmodell sprachneutral halten.
+- iPads erwünscht.
+- Python läuft mit Pyodide im Browser, der Code dafür liegt in diesem Repo (kein eigenes für die Laufzeit). Ein Projekt ist entweder
+  in Java oder in Python (`project.language`), gewählt beim Anlegen, erkannt beim Importieren. Python hat eine eigene Oberfläche
+  (Dateibaum, Code, Konsole mit `>>>`, Grafik), grün statt blau. In allen Listen steht die Sprache dabei (`ui/LanguageLabel.svelte`).
+- Alle Pakete von Pyodide gehen, dazu solche von PyPI in reinem Python. Sie werden geladen, sobald ein Programm sie importiert.
+  Ausgeliefert werden nur Python selbst und die häufigsten (`static/python`). Den Rest holt der Server bei Bedarf und prüft ihn
+  (`packages.go`), auf GitHub Pages der Browser direkt von jsDelivr. Schüler erreichen so nur den eigenen Server, außer bei PyPI.
+- Ein Python-Programm darf Dateien schreiben: Neue und geänderte kommen danach ins Projekt, vorhandener Quelltext wird nie überschrieben.
 
 ## Aufbau
 
@@ -98,6 +105,12 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/java`: Quelltext grob auswerten (Diagramm), Werte und Argumente
 - `web/src/lib/runtime`: Typen und Laden der Laufzeit
 - `web/src/lib/workspace.svelte.ts`: Zustand eines geöffneten Projekts, spricht mit der JVM
+- `web/src/lib/python`: alles zu Python. `runtime.ts` ist die Schnittstelle der Seite, `worker.ts` der Worker mit Pyodide, `py/` der
+  Teil in Python (`brownie_run` startet und räumt auf, `_recorder` zeichnet für den Debugger auf, `_io`, `_loop`, `_windows`, `_plots`),
+  `screen.ts` die nachgebaute Webseite, die SDL (pygame) erwartet, `helper.ts` ein zweiter Worker mit Vorschlägen (jedi), Prüfen und
+  Formatieren, `workspace.svelte.ts` der Zustand eines Projekts in Python
+- `ui/OpenProject.svelte` wählt `Workspace` (Java) oder `PythonWorkspace`. Was beide gemeinsam haben, steht in `ui/ProjectFrame.svelte`
+  und `opened.svelte.ts`
 - `web/src/lib/ui`: Komponenten. Texte nur über `web/messages/{de,en}.json`
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
@@ -127,6 +140,13 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Käfer-Knopfs wählt man: `main` einmal debuggen, oder ab jetzt alle eigenen Aufrufe (`debugCalls`). Übersetzen beendet beides immer. Ein- und
   Ausschalten der Aufzeichnung (`#record` in `workspace.svelte.ts`) lädt die Klassen neu und verwirft alle Objekte. Abgeschaltet wird
   deshalb erst bei einem normalen Aufruf ohne Objekte in der Leiste. Klicks in Fenstern werden nicht aufgezeichnet.
+- Python läuft im Worker ohne Pausen: `input`, `sleep` und Fenster warten mit `Atomics.wait` (`shared.ts`). „Stopp“ löst einen
+  `KeyboardInterrupt` aus; reagiert das Programm nicht in 1,5 s, wird Python neu gestartet und die Variablen sind weg.
+- SDL erwartet ein `window`. Das gibt es nur, während `screen.ts` ein Ereignis meldet, weil Bibliotheken sonst glauben, auf einer Webseite zu sein.
+- Neue Fassung von Pyodide: Adresse und Namen in `python.lock.json` ändern, dann `node scripts/python.mjs --update`. Ohne Zugang zu jsDelivr
+  geht beides mit einem Verzeichnis: `BROWNIE_PYTHON` für den Bau, `BROWNIE_PACKAGES` (oder `-packages`) für den Server.
+- In Python zeichnet der Debugger auch auf, was ein pygame-Fenster bei jedem Schritt zeigt, und nur den Ordner der gestarteten Datei,
+  außer man wählt auch die anderen.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
 - Erfolgreiches Übersetzen verwirft alle Objekte.
@@ -171,3 +191,9 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   mit einem echten ausprobiert („klappt super“).
 - [ ] Anmeldung mit LDAP. Tests gegen ein nachgebautes Verzeichnis bestanden (Go und Browser), dazu von Hand gegen OpenLDAP
   und Samba als Active Directory. Mit einem Verzeichnis einer Schule noch nicht ausprobiert, vom Projektinhaber noch nicht geprüft.
+- [ ] Python: Projekte, Konsole, Pakete, pygame, Diagramme, Vorschläge, Formatieren und Debugger. Tests bestanden (Chromium und Firefox),
+  dazu von Hand das pygame-Projekt des Projektinhabers und rund 80 kleine Programme mit den üblichen Paketen. Vom Projektinhaber noch
+  nicht geprüft, auf iPads nicht ausprobiert.
+  - Geht mit Pyodide nicht: `tkinter` und `turtle`, Threads und weitere Prozesse, `socket`, Netzwerk nur zu Seiten, die es erlauben (CORS),
+    Pakete mit nativem Code, die Pyodide nicht hat. In pygame fehlen `freetype`, `scrap` und Gamepads.
+  - Tests zu Aufgaben gibt es nur in Java. Aufgaben in Python lassen sich ohne Tests stellen.

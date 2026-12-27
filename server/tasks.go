@@ -686,6 +686,8 @@ type courseTask struct {
 	Team   bool    `json:"team"`
 	Folder *string `json:"folder"`
 	Due    *int64  `json:"due"`
+	// java or python.
+	Language string `json:"language"`
 	// The copy of the student, or the project of the teacher.
 	Project *string `json:"project"`
 	// Whether students can see it.
@@ -745,7 +747,7 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 	tasks, err := list(s.db, func(row *sql.Rows, t *courseTask) error {
 		var tests string
 		var results *string
-		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution, &t.Opened, &t.Changed, &t.Created); err != nil {
+		if err := row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.Project, &tests, &results, &t.ShowSolution, &t.Opened, &t.Changed, &t.Created, &t.Language); err != nil {
 			return err
 		}
 		t.Published = true
@@ -771,7 +773,7 @@ func (s *Server) studentTasks(course, user string) ([]courseTask, error) {
 			(SELECT results FROM results WHERE project_id = cp.project_id AND kind IN ('own', 'late') ORDER BY time DESC LIMIT 1),
 			tc.show_solution AND (SELECT solution FROM task_versions WHERE task_id = t.id ORDER BY id DESC LIMIT 1) <> '{}',
 			coalesce((SELECT time FROM opened WHERE user_id = ?1 AND task_id = t.id), 0),
-			coalesce((SELECT changed FROM projects WHERE id = cp.project_id), (SELECT max(created) FROM task_versions WHERE task_id = t.id)), t.created
+			coalesce((SELECT changed FROM projects WHERE id = cp.project_id), (SELECT max(created) FROM task_versions WHERE task_id = t.id)), t.created, coalesce(json_extract(p.summary, '$.language'), 'java')
 		FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id
 		JOIN course_members cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
 		LEFT JOIN copies cp ON cp.task_id = t.id AND cp.user_id = ?1
@@ -800,10 +802,10 @@ func (s *Server) assignmentRoutes() {
 		if teaches {
 			tasks, err = list(s.db, func(row *sql.Rows, t *courseTask) error {
 				t.Shared = []sharedCopy{}
-				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun, &t.Changed, &t.Created)
+				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun, &t.Changed, &t.Created, &t.Language)
 			}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, tc.due, tc.show_solution, t.template_id, t.solution_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id),
 					(SELECT count(*) FROM copies c JOIN course_members cm ON cm.user_id = c.user_id AND cm.course_id = tc.course_id WHERE c.task_id = t.id),
-					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created
+					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created, coalesce(json_extract(p.summary, '$.language'), 'java')
 				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?1`, id, c.user.ID)
 		} else {
 			if in, err := has(s.db, `SELECT 1 FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived WHERE c.id = ? AND cm.user_id = ?`, id, c.user.ID); err != nil || !in {

@@ -16,6 +16,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"runtime": "node scripts/runtime.mjs",
+		"python": "node scripts/python.mjs",
 		"test": "vitest run",
 		"e2e": "playwright test",
 		"messages": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide"

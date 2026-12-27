@@ -28,8 +28,8 @@
 	/** A program may ask first whether to end. Not running, it has no say. */
 	function close() {
 		large = false;
-		if (workspace.live && !plot) workspace.send({ type: 'quit' });
-		else workspace.closeGraphics();
+		if (plot) workspace.closeGraphics();
+		else workspace.closeWindow();
 	}
 </script>
 

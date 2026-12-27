@@ -3,6 +3,7 @@
 	import { byName } from '../account/teaching';
 	import { m } from '../paraglide/messages';
 	import { isIn } from './FolderTree.svelte';
+	import LanguageLabel from './LanguageLabel.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 
 	/** The folders of the user with the projects in them, to choose one. */
@@ -27,7 +28,7 @@
 		{#each projects.filter((project) => project.folder === parent).sort((a, b) => byName(a.name, b.name)) as project (project.id)}
 			<li>
 				<button type="button" class={['project', { chosen: project.id === chosen }]} aria-pressed={project.id === chosen} onclick={() => (chosen = project.id)}>
-					<span class="name">{project.name}</span>{#if project.courses.length}<span class="muted">{project.courses.join(', ')}</span>{/if}
+					<span class="name">{project.name}</span>{#if project.summary.language === 'python'}<LanguageLabel language="python" />{/if}{#if project.courses.length}<span class="muted">{project.courses.join(', ')}</span>{/if}
 				</button>
 			</li>
 		{/each}

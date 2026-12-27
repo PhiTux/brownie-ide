@@ -1,0 +1,381 @@
+import { expect, test, type Page } from '@playwright/test';
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
+
+// Packages other than pygame come from the server, which gets them from
+// jsDelivr, or from a directory: BROWNIE_PACKAGES.
+
+const log = (page: Page) => page.getByRole('log');
+const prompt = (page: Page) => page.getByRole('textbox', { name: 'Python-Eingabe' });
+const files = (page: Page) => page.getByRole('navigation', { name: 'Dateien' });
+const file = (page: Page, name: string) => files(page).getByRole('button', { name, exact: true });
+const editor = (page: Page) => page.locator('.cm-content');
+const run = (page: Page) => page.getByRole('button', { name: 'Ausführen' }).click();
+const finished = (page: Page) => expect(log(page)).toContainText('Programm beendet', { timeout: 40_000 });
+const debugPanel = (page: Page) => page.getByRole('region', { name: 'Debugger' });
+
+async function ready(page: Page) {
+	await expect(prompt(page)).toBeVisible({ timeout: 40_000 });
+}
+async function open(page: Page, files: Record<string, string>) {
+	const entries = Object.entries(files).map(([path, text]) => [`Projekt/${path}`, strToU8(text)]);
+	await page.goto('/');
+	await page.locator('input[type=file]').setInputFiles({ name: 'Projekt.zip', mimeType: 'application/zip', buffer: Buffer.from(zipSync(Object.fromEntries(entries))) });
+	await ready(page);
+}
+async function enter(page: Page, text: string) {
+	await prompt(page).fill(text);
+	await prompt(page).press('Enter');
+}
+
+test('a new project in Python, and how it differs from one in Java', async ({ page }) => {
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Neues Projekt' }).click();
+	await page.getByRole('textbox', { name: 'Name des Projekts' }).fill('Schlangen');
+	await page.getByRole('radio', { name: /^Python/ }).check();
+	await page.getByRole('button', { name: 'Anlegen' }).click();
+	await ready(page);
+	await expect(file(page, 'main.py')).toHaveAttribute('aria-current', 'true');
+	await run(page);
+	await finished(page);
+	await expect(log(page)).toContainText('Hallo Welt');
+
+	// A ZIP of it has no files of BlueJ, and is a project in Python again.
+	const download = page.waitForEvent('download');
+	await page.getByRole('button', { name: 'Als ZIP sichern' }).click();
+	const buffer = readFileSync(await (await download).path());
+	expect(Object.keys(unzipSync(buffer))).toEqual(['Schlangen/main.py']);
+
+	await page.goto('/');
+	await expect(page.getByRole('listitem').filter({ hasText: 'Schlangen' })).toContainText('Python 1 Python-Datei');
+	await page.getByRole('button', { name: 'Formen' }).click();
+	await expect(page.getByRole('status').first()).toHaveText('In diesem Browser gespeichert', { timeout: 40_000 });
+	await page.goto('/');
+	await expect(page.getByRole('listitem').filter({ hasText: /Formen Java \d+ Klassen/ })).toHaveCount(1);
+
+	await page.locator('input[type=file]').setInputFiles({ name: 'Schlangen.zip', mimeType: 'application/zip', buffer });
+	await ready(page);
+});
+
+test('the console', async ({ page }) => {
+	await open(page, { 'main.py': 'quadrate = [n * n for n in range(5)]\n' });
+	await enter(page, '3 * 14');
+	await expect(log(page)).toContainText('>>> 3 * 14\n42', { useInnerText: true });
+	// What belongs together goes on until an empty line.
+	await enter(page, 'def doppelt(x):');
+	await expect(prompt(page)).toHaveValue('def doppelt(x):\n    ');
+	await page.keyboard.type('return 2 * x');
+	await page.keyboard.press('Enter');
+	await expect(prompt(page)).toHaveValue('def doppelt(x):\n    return 2 * x\n    ');
+	await page.keyboard.press('Enter');
+	await expect(prompt(page)).toHaveValue('');
+	await enter(page, 'doppelt("ab")');
+	await expect(log(page)).toContainText("'abab'");
+	await enter(page, '1 / 0');
+	await expect(log(page)).toContainText('ZeroDivisionError: division by zero');
+
+	await prompt(page).press('ArrowUp');
+	await prompt(page).press('ArrowUp');
+	await expect(prompt(page)).toHaveValue('doppelt("ab")');
+	await prompt(page).press('ArrowDown');
+	await prompt(page).press('ArrowDown');
+	await expect(prompt(page)).toHaveValue('');
+	await prompt(page).pressSequentially('dopp');
+	await prompt(page).press('Tab');
+	await expect(prompt(page)).toHaveValue('doppelt');
+	await prompt(page).fill('"".is');
+	await prompt(page).press('Tab');
+	await log(page).getByRole('button', { name: 'isdigit' }).click();
+	await expect(prompt(page)).toHaveValue('"".isdigit');
+	await prompt(page).press('Control+c');
+	await expect(prompt(page)).toHaveValue('');
+
+	// The variables of a program are still there when it has ended.
+	await run(page);
+	await finished(page);
+	await enter(page, 'quadrate');
+	await expect(log(page)).toContainText('[0, 1, 4, 9, 16]');
+});
+
+test('a program asks, makes a mistake, does not end', async ({ page }) => {
+	await open(page, {
+		'main.py': `import time
+from hilfe import teile
+
+name = input("Name: ")
+print("Hallo", name)
+for i in range(3):
+    print(f"\\rnoch {3 - i}", end="")
+    time.sleep(0.1)
+print("\\n\\x1b[31mrot\\x1b[0m")
+teile(int(input("Zahl: ")))
+`,
+		'hilfe.py': 'def teile(zahl):\n    while zahl < 0:\n        pass\n    return 1 / zahl\n'
+	});
+	await run(page);
+	const answer = page.getByRole('textbox', { name: 'Eingabe für das Programm' });
+	await expect(log(page).getByText('Name:')).toBeVisible();
+	await expect(answer).toBeFocused();
+	await page.keyboard.type('Ada');
+	await page.keyboard.press('Enter');
+	await expect(log(page)).toContainText('Name: Ada\nHallo Ada\nnoch 1\nrot', { useInnerText: true });
+	await expect(log(page).getByText('Zahl:')).toBeVisible();
+	await page.keyboard.type('0');
+	await page.keyboard.press('Enter');
+	await expect(log(page)).toContainText('ZeroDivisionError');
+	// The file with the mistake is opened, and the message leads to the other one.
+	await expect(file(page, 'hilfe.py')).toHaveAttribute('aria-current', 'true');
+	await expect(page.locator('.cm-error-place')).toHaveText('return 1 / zahl');
+	await log(page).getByRole('button', { name: 'File "main.py", line 10' }).click();
+	await expect(file(page, 'main.py')).toHaveAttribute('aria-current', 'true');
+
+	await run(page);
+	await answer.fill('x');
+	await answer.press('Enter');
+	await expect(log(page).getByText('Zahl:')).toHaveCount(2);
+	await answer.fill('-1');
+	await answer.press('Enter');
+	await page.getByRole('button', { name: 'Stopp' }).click();
+	await expect(log(page)).toContainText('Programm angehalten');
+	await expect(prompt(page)).toBeVisible();
+	await enter(page, 'name');
+	await expect(log(page)).toContainText("'x'");
+});
+
+const GAME = `import sys; sys.modules.pop('src.welt', None)
+from src.welt import *
+
+for _ in range(3):
+    vor()
+warte()
+`;
+const WORLD = `import pathlib
+import sys
+import pygame
+
+ordner = pathlib.Path(__file__).parent
+pygame.init()
+fenster = pygame.display.set_mode((300, 200))
+pygame.display.set_caption((ordner / 'titel.txt').read_text(encoding='utf-8').strip())
+schrift = pygame.font.SysFont(None, 24)
+x = 0
+
+
+def zeichne(farbe=(200, 40, 40)):
+    fenster.fill((10, 20, 30))
+    pygame.draw.rect(fenster, farbe, (x, 80, 40, 40))
+    pygame.display.flip()
+
+
+def vor():
+    global x
+    x += 40
+    zeichne()
+    pygame.time.wait(50)
+
+
+def warte():
+    while True:
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                print('zu')
+                pygame.quit()
+                sys.exit()
+            if e.type == pygame.KEYDOWN:
+                print('Taste', pygame.key.name(e.key), e.unicode)
+                if e.key == pygame.K_SPACE:
+                    zeichne((40, 200, 40))
+            if e.type == pygame.MOUSEBUTTONDOWN:
+                print('Klick', e.pos, e.button)
+        pygame.time.Clock().tick(60)
+`;
+/** The colour in the middle of where the rectangle is at the end. */
+const color = (page: Page) => page.getByRole('application').evaluate((canvas: HTMLCanvasElement) => [...canvas.getContext('2d')!.getImageData(140, 100, 1, 1).data].join());
+
+test('a window of pygame, from code in a directory below', async ({ page }) => {
+	await open(page, { 'Level1.py': GAME, 'Level2.py': GAME.replace('range(3)', 'range(1)'), 'src/welt.py': WORLD, 'src/titel.txt': 'Größe' });
+	await file(page, 'Level1.py').click();
+	for (let i = 0; i < 2; i++) {
+		await run(page);
+		const area = page.getByRole('application', { name: 'Größe' });
+		await expect(area).toBeFocused();
+		await expect.poll(() => color(page)).toBe('200,40,40,255');
+		await page.keyboard.press('Space');
+		await expect.poll(() => color(page)).toBe('40,200,40,255');
+		await page.keyboard.press('z');
+		await expect(log(page)).toContainText('Taste z z');
+		await area.click({ position: { x: 10, y: 20 } });
+		await expect(log(page)).toContainText(/Klick \((9|10), (19|20)\) 1/);
+		await page.getByRole('button', { name: 'Fenster schließen' }).click();
+		await finished(page);
+		await expect(log(page)).toContainText('zu\nProgramm beendet', { useInnerText: true });
+		await expect(area).toHaveCount(0);
+		await page.getByRole('button', { name: 'Leeren' }).click();
+	}
+	// Another file, while the window of the first is open.
+	await run(page);
+	await expect.poll(() => color(page)).toBe('200,40,40,255');
+	await file(page, 'Level2.py').click();
+	await run(page);
+	await expect(log(page)).toContainText('Programm angehalten');
+	await expect.poll(() => color(page)).toBe('10,20,30,255');
+	await page.getByRole('button', { name: 'Stopp' }).click();
+	await expect(log(page).getByText('Programm angehalten')).toHaveCount(2);
+});
+
+test('the debugger, also with pictures of a window', async ({ page }) => {
+	await open(page, {
+		'main.py': `class Konto:
+    anzahl = 0
+
+    def __init__(self, name):
+        self.name = name
+        Konto.anzahl += 1
+
+
+zahlen = [3, 1, 2]
+konto = Konto("Ada")
+print("Größe", len(zahlen))
+zahlen.append({"a": (1, 2)})
+`,
+		'Spiel.py': GAME.replace('warte()\n', ''),
+		'src/welt.py': WORLD,
+		'src/titel.txt': 'Größe'
+	});
+	const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+	const debug = async (what: string) => {
+		await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+		await page.getByRole('menuitem', { name: what }).click();
+	};
+	const current = page.locator('.cm-step-now');
+	const panel = debugPanel(page);
+	await file(page, 'main.py').click();
+	await debug('main.py debuggen');
+	await expect(panel).toContainText('Schritt 1 von');
+	await expect(current).toHaveText('class Konto:');
+	while (!(await current.textContent())?.includes('konto =')) await press('Schritt vor');
+	await expect(panel.getByRole('listitem').filter({ hasText: 'zahlen' })).toContainText('[3, 1, 2]');
+	await expect(log(page).locator('.later').first()).toContainText('Größe 3');
+	await press('Schritt vor');
+	await expect(panel).toContainText('__init__()');
+	await expect(panel).toContainText("'Ada'");
+	await press('Bis diese Funktion fertig ist');
+	await expect(current).toContainText('print(');
+	await expect(panel).toContainText('Klassenattribute von Konto');
+	await press('Zum Ende');
+	await expect(panel).toContainText("[3, 1, 2, {'a': (…)}]");
+	await press('Schritt zurück');
+	await expect(current).toContainText('append');
+	await press('Debugger schließen');
+	await expect(panel).toHaveCount(0);
+
+	// What is typed into the console.
+	await debug('Eingaben in der Konsole debuggen');
+	await enter(page, 'k = Konto("Bob")');
+	await expect(panel).toContainText('Schritt 1 von');
+	await debug('Eingaben in der Konsole nicht mehr debuggen');
+
+	await file(page, 'Spiel.py').click();
+	await debug('Spiel.py debuggen');
+	await expect(panel).toContainText('Schritt 1 von', { timeout: 40_000 });
+	await press('Zum Ende');
+	await expect.poll(() => color(page)).toBe('200,40,40,255');
+	for (let i = 0; i < 2; i++) await press('Schritt zurück');
+	await expect.poll(() => color(page)).toBe('10,20,30,255');
+});
+
+test('files: written by a program, moved, renamed, deleted', async ({ page }) => {
+	await open(page, {
+		'main.py': `import csv, json, os
+from werkzeug_a.rechnen import plus
+os.makedirs('daten', exist_ok=True)
+with open('daten/werte.csv', 'w', newline='') as f:
+    csv.writer(f).writerows([['a', plus(1, 2)]])
+with open('stand.json') as f:
+    stand = json.load(f)
+stand['n'] += 1
+with open('stand.json', 'w') as f:
+    json.dump(stand, f)
+print(open('daten/werte.csv').read().strip(), stand)
+`,
+		'stand.json': '{"n": 1}',
+		'werkzeug_a/rechnen.py': 'def plus(a, b):\n    return a + b\n'
+	});
+	await file(page, 'main.py').click();
+	await run(page);
+	await finished(page);
+	await expect(log(page)).toContainText("a,3 {'n': 2}");
+	await file(page, 'stand.json').click();
+	await expect(editor(page)).toHaveText('{"n": 2}');
+	await file(page, 'daten').click();
+	await file(page, 'werte.csv').click();
+	await expect(editor(page)).toContainText('a,3');
+
+	await file(page, 'werkzeug_a').click();
+	await page.getByRole('button', { name: 'Datei werkzeug_a/rechnen.py' }).click();
+	await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
+	await page.getByRole('textbox').last().fill('neu/plus.py');
+	await page.keyboard.press('Enter');
+	await expect(file(page, 'neu')).toBeVisible();
+	await page.getByRole('button', { name: 'Neue Datei' }).click();
+	const name = page.getByRole('dialog').getByRole('textbox');
+	await name.fill('main');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('schon');
+	await name.fill('probe');
+	await page.keyboard.press('Enter');
+	await expect(file(page, 'probe.py')).toHaveAttribute('aria-current', 'true');
+	await editor(page).click();
+	await page.keyboard.type('from neu.plus import plus\nprint(plus(20, 22))');
+	await page.keyboard.press('F5');
+	await expect(log(page)).toContainText('probe.py\n42', { useInnerText: true });
+	await page.getByRole('button', { name: 'Datei probe.py' }).click();
+	await page.getByRole('menuitem', { name: 'Löschen' }).click();
+	await page.getByRole('button', { name: 'Löschen' }).click();
+	await expect(file(page, 'probe.py')).toHaveCount(0);
+});
+
+test('help while typing', async ({ page }) => {
+	await open(page, { 'main.py': 'import random\n\n\ndef flaeche(breite, hoehe):\n    """Rechnet die Fläche aus."""\n    return breite*hoehe\n' });
+	await editor(page).click();
+	await page.keyboard.press('Control+End');
+	await page.keyboard.type('\nwert = fla');
+	const options = page.locator('.cm-tooltip-autocomplete');
+	await expect(options.getByRole('option', { name: /flaeche/ })).toBeVisible({ timeout: 40_000 });
+	await expect(page.locator('.cm-completionInfo')).toContainText('Rechnet die Fläche aus.');
+	await page.waitForTimeout(200); // it is not taken by a key that was meant for something else
+	await page.keyboard.press('Enter');
+	await expect(editor(page)).toContainText('wert = flaeche()');
+	await expect(page.locator('.cm-tooltip', { hasText: 'hoehe' })).toBeVisible();
+	await page.keyboard.type('2,');
+	await page.keyboard.type('3');
+	await page.keyboard.press('Control+End');
+	await page.keyboard.type('\nrandom.randi');
+	await expect(options.getByRole('option', { name: /randint/ })).toBeVisible();
+	await page.keyboard.press('Escape');
+	for (let i = 0; i < 'random.randi'.length; i++) await page.keyboard.press('Backspace');
+	await page.getByRole('button', { name: 'Formatieren' }).click();
+	await expect(editor(page)).toContainText('wert = flaeche(2, 3)');
+	await editor(page).click();
+	await page.keyboard.press('Control+End');
+	await page.keyboard.type('if wert\n');
+	await expect(page.locator('.cm-error-place')).toBeVisible();
+});
+
+test('packages: a plot of numpy and matplotlib', async ({ page }) => {
+	await open(page, {
+		'main.py': `import matplotlib.pyplot as plt
+import numpy as np
+x = np.linspace(0, 6, 50)
+plt.plot(x, np.sin(x))
+plt.title("Sinus")
+plt.show()
+print(x.shape)
+`
+	});
+	await run(page);
+	await finished(page);
+	await expect(log(page)).toContainText('(50,)');
+	const picture = page.getByRole('region', { name: 'Grafik' }).getByRole('img');
+	await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
+});
