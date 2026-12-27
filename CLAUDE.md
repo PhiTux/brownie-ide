@@ -107,7 +107,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/runtime`: Typen und Laden der Laufzeit
 - `web/src/lib/workspace.svelte.ts`: Zustand eines geöffneten Projekts, spricht mit der JVM
 - `web/src/lib/python`: alles zu Python. `runtime.ts` ist die Schnittstelle der Seite, `worker.ts` der Worker mit Pyodide, `py/` der
-  Teil in Python (`brownie_run` startet und räumt auf, `_recorder` zeichnet für den Debugger auf, `_io`, `_loop`, `_windows`, `_plots`),
+  Teil in Python (`brownie_run` startet und räumt auf, `_recorder` zeichnet für den Debugger auf, `_io`, `_loop`, `_windows`, `_plots`, `_tk`),
   `screen.ts` die nachgebaute Webseite, die SDL (pygame) erwartet, `helper.ts` ein zweiter Worker mit Vorschlägen (jedi), Prüfen und
   Formatieren, `workspace.svelte.ts` der Zustand eines Projekts in Python
 - `ui/OpenProject.svelte` wählt `Workspace` (Java) oder `PythonWorkspace`. Was beide gemeinsam haben, steht in `ui/ProjectFrame.svelte`
@@ -145,10 +145,13 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   `KeyboardInterrupt` aus; reagiert das Programm nicht in 1,5 s, wird Python neu gestartet und die Variablen sind weg.
 - Der Stack ist in Chromium knapp, `_protect` in `brownie_run.py` macht deshalb früh einen `RecursionError`. Nur beim Übersetzen von
   Bibliotheken ist mehr erlaubt (`_compile_module`), sonst scheitern solche, die sich tief gegenseitig importieren (`xlrd`, `yt`).
+- `turtle` ist das unveränderte `turtle.py` aus Python (`python.lock.json`), das statt `tkinter` das eigene `brownie_tk.py` bekommt. Gezeichnet
+  wird in `canvas.ts` mit dem Canvas des Browsers: Was sich nicht mehr ändert, wird nur einmal gezeichnet. `import tkinter` in einem
+  Projekt scheitert weiterhin. Beim Wechsel der Python-Fassung auch die Adresse von `turtle.py` anpassen.
 - SDL erwartet ein `window`. Das gibt es nur, während `screen.ts` ein Ereignis meldet, weil Bibliotheken sonst glauben, auf einer Webseite zu sein.
 - Neue Fassung von Pyodide: Adresse und Namen in `python.lock.json` ändern, dann `node scripts/python.mjs --update`. Ohne Zugang zu jsDelivr
   geht beides mit einem Verzeichnis: `BROWNIE_PYTHON` für den Bau, `BROWNIE_PACKAGES` (oder `-packages`) für den Server.
-- In Python zeichnet der Debugger auch auf, was ein pygame-Fenster bei jedem Schritt zeigt, und nur den Ordner der gestarteten Datei,
+- In Python zeichnet der Debugger auch auf, was ein Fenster von pygame oder turtle bei jedem Schritt zeigt, und nur den Ordner der gestarteten Datei,
   außer man wählt auch die anderen.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.
@@ -197,6 +200,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [ ] Python: Projekte, Konsole, Pakete, pygame, Diagramme, Vorschläge, Formatieren und Debugger. Tests bestanden (Chromium und Firefox),
   dazu von Hand das pygame-Projekt des Projektinhabers und rund 80 kleine Programme mit den üblichen Paketen. Vom Projektinhaber noch
   nicht geprüft, auf iPads nicht ausprobiert.
-  - Geht mit Pyodide nicht: `tkinter` und `turtle`, Threads und weitere Prozesse, `socket`, Netzwerk nur zu Seiten, die es erlauben (CORS),
+  - `turtle` läuft: Pythons eigene Tests dazu bestehen, von den Demos aus `turtledemo` 18 (`two_canvases` braucht `tkinter`). Es fehlt
+    `postscript`. `tkinter` selbst als Nachbau hat der Projektinhaber zurückgestellt, `brownie_tk.py` wäre der Anfang.
+  - Geht mit Pyodide nicht: `tkinter`, Threads und weitere Prozesse, `socket`, Netzwerk nur zu Seiten, die es erlauben (CORS),
     Pakete mit nativem Code, die Pyodide nicht hat. In pygame fehlen `freetype`, `scrap` und Gamepads.
   - Tests zu Aufgaben gibt es nur in Java. Aufgaben in Python lassen sich ohne Tests stellen.

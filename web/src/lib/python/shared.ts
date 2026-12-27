@@ -78,10 +78,20 @@ export type WindowEvent =
 	| { type: 'focus' | 'blur' | 'quit' };
 
 /** The kinds of messages in Shared.input. */
-export const INPUT = { event: 1, line: 2, end: 3 };
+export const INPUT = { event: 1, line: 2, end: 3, /** To what was asked in a dialog, as JSON; null: it was closed. */ answer: 4 };
 
 /** Sound: samples of two channels, one after the other, as SDL makes them. */
 export const AUDIO_RATE = 44100;
+
+/** A question of a program that the page asks in a dialog. */
+export interface Question {
+	title: string;
+	prompt: string;
+	/** What is in the field at first. */
+	value: string;
+	/** What was wrong with the last answer. */
+	problem: { kind: 'number' | 'integer' } | { kind: 'small' | 'large'; limit: string } | null;
+}
 
 export interface Shared {
 	/** Changes with each thing that a waiting worker may be waiting for. */

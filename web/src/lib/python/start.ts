@@ -24,6 +24,7 @@ export async function startPyodide({ base, version, packages }: Place, onProgres
 	};
 	const [found, here] = await Promise.all([get<Lock>('pyodide-lock.json'), get<{ files: Record<string, number> }>('files.json')]);
 	lock = found;
+	turtle = `${base}turtle.py${query}`;
 	// The names of packages have their versions in them, and Pyodide wants nothing after them.
 	for (const entry of Object.values(lock.packages)) entry.file_name = entry.file_name in here.files ? base + entry.file_name : packages + entry.file_name;
 
@@ -57,6 +58,22 @@ export async function startPyodide({ base, version, packages }: Place, onProgres
 	} finally {
 		globalThis.fetch = usual;
 	}
+}
+
+let turtle = '';
+let wanted: Promise<void> | undefined;
+
+/** Pyodide leaves out Python's own turtle.py, since there is no tkinter. For brownie_tk.py it is what Python has. */
+export function loadTurtle(python: PyodideAPI): Promise<void> {
+	return (wanted ??= fetch(turtle)
+		.then(async (response) => {
+			if (!response.ok) throw new Error(`turtle.py: ${response.status}`);
+			python.FS.writeFile('/lib/python3.14/site-packages/turtle.py', new Uint8Array(await response.arrayBuffer()));
+		})
+		.catch((error) => {
+			wanted = undefined;
+			console.warn(error);
+		}));
 }
 
 let byImport: Map<string, string> | undefined;

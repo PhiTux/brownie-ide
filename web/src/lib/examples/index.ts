@@ -17,5 +17,6 @@ export const examples = [
 	{ name: m.example_ampel_name, text: m.example_ampel_text, content: load('ampel', { AmpelFenster: [30, 30], Ampel: [200, 130], Lampe: [110, 240] }) },
 	{ name: m.example_formen_name, text: m.example_formen_text, content: load('formen', { Zeichnung: [30, 30], Form: [210, 100], Kreis: [100, 220], Rechteck: [280, 220] }) },
 	{ name: m.example_raetsel_name, text: m.example_raetsel_text, content: load('raetsel', null) },
+	{ name: m.example_blume_name, text: m.example_blume_text, content: load('blume', null) },
 	{ name: m.example_fangspiel_name, text: m.example_fangspiel_text, content: load('fangspiel', null) }
 ];

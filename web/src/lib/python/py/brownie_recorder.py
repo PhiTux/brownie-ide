@@ -85,6 +85,8 @@ class Recorder:
         self._pictures = []
         self._picture_bytes = 0
         self._picture_steps = []
+        #: Called before the next step, for a picture that is only made if one gets there.
+        self.later = None
 
     # ---- while the program runs ----
 
@@ -352,6 +354,9 @@ class Recorder:
         return tuple(found)
 
     def _take(self):
+        if self.later:
+            later, self.later = self.later, None
+            later()
         step = len(self.steps)
         stack = self._stack
         frames, todo = [], []

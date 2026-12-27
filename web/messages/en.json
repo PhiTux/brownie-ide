@@ -977,6 +977,12 @@
 	"python_graphics": "Graphics",
 	"python_window": "Window",
 	"python_window_close": "Close the window",
+	"python_ask": "Question",
+	"python_ask_ok": "OK",
+	"python_ask_number": "This is not a number.",
+	"python_ask_integer": "This is not a whole number.",
+	"python_ask_small": "The number must be at least {limit}.",
+	"python_ask_large": "The number must be at most {limit}.",
 	"python_plot": "Plot",
 	"python_plot_number": "Plot {number}",
 	"python_larger": "Show large",
@@ -1053,6 +1059,8 @@
 	"python_hello": "Hello world",
 	"example_raetsel_name": "Guess the number",
 	"example_raetsel_text": "A game in the console. Good for trying the debugger.",
+	"example_blume_name": "Flower meadow",
+	"example_blume_text": "A turtle draws flowers where you click.",
 	"example_fangspiel_name": "Catch the apples",
 	"example_fangspiel_text": "A game with pygame, played with the arrow keys."
 }

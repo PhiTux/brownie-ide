@@ -185,6 +185,10 @@ def _directories():
         yield directory
 
 
+def _has_pictures():
+    return any(name.lower().endswith((".gif", ".png", ".ppm", ".pgm")) for _, _, files in os.walk(PROJECT) for name in files)
+
+
 def missing(names):
     result = []
     for name in names:
@@ -193,6 +197,11 @@ def missing(names):
             result.append("pyodide_http")
         if top == "zoneinfo":
             result.append("tzdata")
+        if top == "turtle":
+            result.append(top)
+            if _has_pictures():
+                result.append("PIL")
+            continue
         if top in sys.stdlib_module_names and top != "pydoc_data" or top in sys.builtin_module_names:
             continue
         result += [top, name]
@@ -361,7 +370,7 @@ def evaluate(source, record=False):
         statements = ast.parse(source, CONSOLE).body
         codes = iter([compile(ast.Interactive([node]), CONSOLE, "single", _AWAIT, dont_inherit=True) for node in statements])
     except (OverflowError, SyntaxError, ValueError) as error:
-        _report(error)
+        report(error)
         return _result("error", None)
     own = (lambda name: name.startswith(PROJECT + "/")) if record else None
     return _guard(lambda: codes, sys.modules["__main__"].__dict__, own, lambda: None, several=True)
@@ -393,15 +402,15 @@ def _guard(compiled, namespace, own, restore, several=False):
                 status = "ended"
             elif isinstance(error, (KeyboardInterrupt, asyncio.CancelledError)):
                 status = "stopped"
-            elif error is not None:
+            elif error is not None and not brownie_windows.is_end(error):
                 status, place = "error", _place(error)
-                _report(error)
+                report(error)
             if not several:
                 _run_exits()
         except KeyboardInterrupt:
             status = "stopped"
         except BaseException as failed:
-            _report(failed)
+            report(failed)
         finally:
             brownie_windows.silence()
             restore()
@@ -469,7 +478,7 @@ def _run_exits():
         except SystemExit:
             pass
         except BaseException as error:
-            _report(error)
+            report(error)
 
 
 # ---- mistakes ----
@@ -513,7 +522,11 @@ def _shorten(error, limit=1500):
     return len(parts) - limit - 1
 
 
-def _report(error):
+def again():
+    brownie_windows.again()
+
+
+def report(error):
     _clean(error)
     if isinstance(error, ModuleNotFoundError) and error.name:
         # Pyodide adds how to install it, for people who write web pages.

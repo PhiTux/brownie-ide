@@ -2,7 +2,7 @@
 // and passes on what comes from it.
 
 import { asset } from '$app/paths';
-import { createShared, INPUT, Messages, Picture, Ring, signal, type Shared, type WindowEvent } from './shared';
+import { createShared, INPUT, Messages, Picture, Ring, signal, type Question, type Shared, type WindowEvent } from './shared';
 import { Speaker } from './speaker';
 import type { Answer, Ended, Mistake, Request } from './worker';
 import type { Place } from './start';
@@ -22,6 +22,8 @@ export interface PythonEvents {
 	onWindow(picture: Picture): void;
 	onCaption(text: string): void;
 	onCursor(name: string): void;
+	/** The program asks something in a dialog; null: no longer. */
+	onQuestion(question: Question | null): void;
 	/** A picture (PNG). One with the same slot, if that is not negative, is a newer version of it. */
 	onImage(data: Uint8Array, title: string, slot: number): void;
 	/** Python was started again, so everything that was in it is gone. */
@@ -111,6 +113,8 @@ export class Python {
 				return events.onCaption(message.text);
 			case 'cursor':
 				return events.onCursor(message.name);
+			case 'ask':
+				return events.onQuestion(message.question);
 			case 'image':
 				return events.onImage(message.data, message.title, message.slot);
 			case 'sound':
@@ -194,6 +198,10 @@ export class Python {
 	}
 	endInput() {
 		this.#send(INPUT.end);
+	}
+	/** To onQuestion. null: the dialog was closed. */
+	answer(text: string | null) {
+		this.#send(INPUT.answer, JSON.stringify(text));
 	}
 	send(event: WindowEvent) {
 		this.#send(INPUT.event, JSON.stringify(event));

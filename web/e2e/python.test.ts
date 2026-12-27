@@ -284,6 +284,98 @@ zahlen.append({"a": (1, 2)})
 	await expect.poll(() => color(page)).toBe('10,20,30,255');
 });
 
+const TURTLE = `import turtle
+
+schirm = turtle.Screen()
+schirm.setup(400, 300)
+name = schirm.textinput("Wer?", "Wie heißt du?")
+anzahl = schirm.numinput("Ecken", "Wie viele Ecken?", 4, minval=3, maxval=8)
+print(name, anzahl)
+stift = turtle.Turtle("turtle")
+stift.speed(0)
+stift.dot(200, "red")
+stift.write("Hallo", font=("Arial", 16, "bold"))
+stift.goto(0, 100)
+
+
+def gruen():
+    schirm.bgcolor("green1")
+    stift.clear()
+
+
+def hoch():
+    print("hoch")
+
+
+stift.onclick(lambda x, y: print("auf der Schildkröte"))
+schirm.onclick(lambda x, y: print("Klick", round(x / 10), round(y / 10)))
+schirm.onkey(gruen, "g")
+schirm.onkeypress(hoch, "Up")
+schirm.listen()
+schirm.title("Zeichnung")
+schirm.mainloop()
+`;
+
+test('turtle: drawing, keys, clicks and questions', async ({ page }) => {
+	await open(page, { 'main.py': TURTLE, 'quadrat.py': 'import turtle\n\nfor i in range(4):\n    turtle.forward(60)\n    turtle.left(90)\nturtle.bgcolor("green1")\n' });
+	await run(page);
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('textbox', { name: 'Wie heißt du?' }).fill('Änne');
+	await page.keyboard.press('Enter');
+	const field = dialog.getByRole('textbox', { name: 'Wie viele Ecken?' });
+	await expect(field).toHaveValue('4');
+	await field.fill('zehn');
+	await page.keyboard.press('Enter');
+	await expect(dialog).toContainText('Das ist keine Zahl.');
+	await field.fill('10');
+	await page.keyboard.press('Enter');
+	await expect(dialog).toContainText('Die Zahl darf höchstens 8 sein.');
+	await field.fill('5');
+	await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+	await expect(dialog).toHaveCount(0);
+	await expect(log(page)).toContainText('Änne 5.0');
+
+	const area = page.getByRole('application', { name: 'Zeichnung' });
+	const at = (x: number, y: number) => area.evaluate((canvas: HTMLCanvasElement, [x, y]) => [...canvas.getContext('2d')!.getImageData(x, y, 1, 1).data].slice(0, 3).join(), [x, y]);
+	await expect.poll(() => at(150, 190)).toBe('255,0,0');
+	expect(await at(5, 150)).toBe('255,255,255');
+	const click = async (x: number, y: number) => {
+		const box = (await area.boundingBox())!;
+		await area.click({ position: { x: (x * box.width) / 400, y: (y * box.height) / 300 } });
+	};
+	await click(250, 200);
+	await expect(log(page)).toContainText('Klick 5 -5');
+	await click(200, 50);
+	await expect(log(page)).toContainText('auf der Schildkröte');
+	await page.keyboard.press('ArrowUp');
+	await expect(log(page)).toContainText('hoch');
+	await page.keyboard.press('g');
+	await expect.poll(() => at(150, 190)).toBe('0,255,0');
+	await page.getByRole('button', { name: 'Fenster schließen' }).click();
+	await finished(page);
+	await expect(area).toHaveCount(0);
+
+	// In the debugger, each step has its picture.
+	await file(page, 'quadrat.py').click();
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'quadrat.py debuggen' }).click();
+	await expect(debugPanel(page)).toContainText('Schritt 1 von', { timeout: 40_000 });
+	await page.getByRole('button', { name: 'Zum Ende', exact: true }).click();
+	await expect.poll(() => color(page)).toBe('0,255,0,255');
+	await page.getByRole('button', { name: 'Schritt zurück', exact: true }).click();
+	await expect.poll(() => color(page)).toBe('255,255,255,255');
+	await page.getByRole('button', { name: 'Debugger schließen', exact: true }).click();
+
+	// From the console, the window is still there.
+	await enter(page, 'turtle.bgcolor("blue")');
+	await expect.poll(() => color(page)).toBe('0,0,255,255');
+
+	await editor(page).click();
+	await page.keyboard.press('Control+End');
+	await page.keyboard.type('\nturtle.begin_f');
+	await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option', { name: /begin_fill/ })).toBeVisible({ timeout: 40_000 });
+});
+
 test('files: written by a program, moved, renamed, deleted', async ({ page }) => {
 	await open(page, {
 		'main.py': `import csv, json, os

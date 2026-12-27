@@ -2,11 +2,12 @@
 // waits like any other program, and what it needs of the page comes through
 // shared memory (shared.ts).
 
+import { TkCanvas } from './canvas';
 import type { PyodideAPI } from './pyodide';
 import { createScreen } from './screen';
-import { INPUT, Messages, Picture, Ring, type Shared, type WindowEvent } from './shared';
+import { INPUT, Messages, Picture, Ring, type Question, type Shared, type WindowEvent } from './shared';
 import { guardStack } from './stack';
-import { loadPackages, startPyodide } from './start';
+import { loadPackages, loadTurtle, startPyodide } from './start';
 
 const modules = import.meta.glob<string>('./py/brownie_*.py', { query: '?raw', import: 'default', eager: true });
 
@@ -49,6 +50,8 @@ export type Answer =
 	| { type: 'window'; width: number; height: number; buffer: SharedArrayBuffer }
 	| { type: 'caption'; text: string }
 	| { type: 'cursor'; name: string }
+	/** null: no longer. */
+	| { type: 'ask'; question: Question | null }
 	| { type: 'image'; data: Uint8Array; title: string; slot: number }
 	| { type: 'sound' };
 
@@ -65,6 +68,10 @@ const lines: string[] = [];
 let ended = false;
 let quit = false;
 let sounding = false;
+/** The window of brownie_tk.py, while there is one. SDL's gets nothing then. */
+let tk: { events: WindowEvent[] } | null = null;
+let answers: string[] = [];
+const canvas = new TkCanvas();
 
 function show(width: number, height: number): Picture {
 	if (picture?.width !== width || picture.height !== height) {
@@ -82,13 +89,22 @@ const screen = createScreen({
 	size: { width: 1280, height: 720 }
 });
 
+/** Places that the mouse has only passed are of no use when a program is slow. */
+function keep(events: WindowEvent[], event: WindowEvent) {
+	const last = events.at(-1);
+	if (event.type === 'mousemove' && last?.type === 'mousemove' && last.buttons === event.buttons) events.pop();
+	events.push(event);
+}
+
 function pump() {
 	for (const { kind, data } of input.read()) {
 		if (kind === INPUT.line) lines.push(new TextDecoder().decode(data));
 		else if (kind === INPUT.end) ended = true;
+		else if (kind === INPUT.answer) answers.push(new TextDecoder().decode(data));
 		else {
 			const event = JSON.parse(new TextDecoder().decode(data)) as WindowEvent;
 			if (event.type === 'quit') quit = true;
+			else if (tk) keep(tk.events, event);
 			else screen.send(event);
 		}
 	}
@@ -130,6 +146,28 @@ const host = {
 	stack: navigator.userAgent.includes('Firefox/') ? 280_000 : 130_000,
 	opened: (width: number, height: number) => void show(width, height),
 	caption: (text: string) => post({ type: 'caption', text }),
+	// ---- for brownie_tk.py ----
+	canvas(on: boolean) {
+		tk = on ? { events: [] } : null;
+	},
+	events(): string {
+		if (!tk?.events.length) return '[]';
+		return JSON.stringify(tk.events.splice(0));
+	},
+	draw(changes: string) {
+		const image = canvas.draw(JSON.parse(changes));
+		if (image) show(image.width, image.height).put(new Uint8Array(image.data.buffer));
+	},
+	pixels: () => canvas.pixels(),
+	measure: (font: string, text: string, wrap: number) => canvas.measure(JSON.parse(font), text, wrap),
+	picture(number: number, width: number, height: number, data: { toJs(): Uint8Array }) {
+		canvas.picture(number, width, height, data.toJs());
+	},
+	ask(question: string) {
+		answers = [];
+		post({ type: 'ask', question: JSON.parse(question) });
+	},
+	answer: () => answers.shift(),
 	image(data: { toJs(): Uint8Array }, title: string, slot = -1) {
 		const bytes = data.toJs();
 		post({ type: 'image', data: bytes, title, slot }, [bytes.buffer]);
@@ -149,6 +187,7 @@ function writeFiles(changed: Record<string, Uint8Array | string>, removed: strin
 }
 
 async function need(names: string[]) {
+	if (names.includes('turtle')) await loadTurtle(python);
 	if (names.length === 0) return;
 	const missing = await loadPackages(python, names, (loading) => post({ type: 'package', names: loading }));
 	post({ type: 'package', names: [] });
@@ -196,6 +235,7 @@ function begin() {
 	lines.length = 0;
 	ended = quit = sounding = false;
 	picture = null;
+	runner.again();
 }
 
 async function handle(request: Request): Promise<unknown> {

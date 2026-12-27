@@ -977,6 +977,12 @@
 	"python_graphics": "Grafik",
 	"python_window": "Fenster",
 	"python_window_close": "Fenster schließen",
+	"python_ask": "Frage",
+	"python_ask_ok": "Übernehmen",
+	"python_ask_number": "Das ist keine Zahl.",
+	"python_ask_integer": "Das ist keine ganze Zahl.",
+	"python_ask_small": "Die Zahl muss mindestens {limit} sein.",
+	"python_ask_large": "Die Zahl darf höchstens {limit} sein.",
 	"python_plot": "Diagramm",
 	"python_plot_number": "Diagramm {number}",
 	"python_larger": "Groß anzeigen",
@@ -1053,6 +1059,8 @@
 	"python_hello": "Hallo Welt",
 	"example_raetsel_name": "Zahlenraten",
 	"example_raetsel_text": "Ein Spiel in der Konsole. Gut, um den Debugger auszuprobieren.",
+	"example_blume_name": "Blumenwiese",
+	"example_blume_text": "Eine Schildkröte zeichnet Blumen, wo du hinklickst.",
 	"example_fangspiel_name": "Äpfel fangen",
 	"example_fangspiel_text": "Ein Spiel mit pygame, gesteuert mit den Pfeiltasten."
 }
