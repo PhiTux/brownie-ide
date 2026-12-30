@@ -74,12 +74,12 @@
 <style>
 	section {
 		max-height: 260px;
-		min-height: 148px;
+		min-height: 120px;
 		overflow: auto;
-		padding: 14px 20px 18px;
+		padding: 8px 20px 12px;
 	}
 	h2 {
-		margin-bottom: 10px;
+		margin-bottom: 6px;
 		font-size: 16px;
 		font-weight: 600;
 	}

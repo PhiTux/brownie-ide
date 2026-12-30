@@ -2,6 +2,7 @@ import type { AssignedTests } from '../workspace.svelte';
 import { decryptClasses, sign, type Test, type TestResult } from '../tests';
 import { api, ApiError, fromBase64, toBase64 } from './api';
 import type { Connection } from './connection.svelte';
+import type { TaskFile } from './teaching';
 
 export interface Result {
 	time: number;
@@ -14,6 +15,7 @@ export interface CopyInfo {
 	task: string;
 	title: string;
 	text: string;
+	files: TaskFile[];
 	/** A software project: students may invite each other. */
 	team: boolean;
 	course: string;

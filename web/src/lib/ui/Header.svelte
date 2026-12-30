@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { m } from '../paraglide/messages';
 	import { account } from '../account/user.svelte';
+	import FullScreen from './FullScreen.svelte';
 	import SettingsButton from './SettingsButton.svelte';
 	import SharingBar from './SharingBar.svelte';
 
@@ -31,6 +32,7 @@
 		{/if}
 		<span class="space"></span>
 		{#if !account.user && account.server}<a class="button" href={account.setup ? '#/setup' : '#/login'}>{account.setup ? m.setup_title() : m.action_login()}</a>{/if}
+		<FullScreen leave />
 		<SettingsButton />
 	</div>
 </header>

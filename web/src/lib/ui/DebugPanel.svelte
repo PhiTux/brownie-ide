@@ -29,7 +29,7 @@
 	</button>
 {/snippet}
 
-<section class="card" aria-label={m.debug_title()}>
+<section class="card" aria-label={m.debug_title()} aria-busy={debug.busy}>
 	<div class="controls">
 		<div class="buttons">
 			{@render control(m.debug_first(), 'M5 5v12M17 5l-8 6 8 6z', atStart, () => void debug.goTo(0))}

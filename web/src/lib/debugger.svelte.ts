@@ -61,11 +61,15 @@ export class Debugger {
 		return !!windows && [...this.sources.values()].some((text) => windows.test(text));
 	}
 
+	/** Whether the state of the step is still to come. */
+	busy = $state(false);
+
 	/** The slider asks for more steps than can be answered meanwhile; only the last counts. */
 	async goTo(step: number) {
 		step = Math.max(0, Math.min(this.last, step));
 		this.step = step;
 		const number = ++this.#asked;
+		this.busy = true;
 		await this.#answering;
 		if (number !== this.#asked) return;
 		const answer = this.recorder.recordedStep(step);
@@ -80,6 +84,8 @@ export class Debugger {
 			this.choose(0);
 		} catch (error) {
 			console.warn(error);
+		} finally {
+			if (number === this.#asked) this.busy = false;
 		}
 	}
 

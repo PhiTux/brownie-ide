@@ -847,7 +847,7 @@ test('back in the folder of before, and what an open project is', async ({ brows
 	await expect(student.getByRole('heading', { name: 'Bank' })).toBeVisible();
 	await expect(student.getByRole('heading', { name: 'Woche 1' })).toHaveCount(0);
 	await student.getByRole('navigation', { name: 'Ordner' }).getByRole('button', { name: /^Woche 1/ }).click();
-	await student.getByRole('button', { name: 'Beginnen' }).click();
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(origin(student)).toHaveText(`Meine Bearbeitung ${name}`);
 	await student.getByRole('link', { name: 'Zur Übersicht' }).click();
 	await inFolder(student);
@@ -861,4 +861,158 @@ test('back in the folder of before, and what an open project is', async ({ brows
 	}
 	await page.context().close();
 	await student.context().close();
+});
+
+/** Drops files anywhere on the page. */
+async function drop(page: Page, dropped: Record<string, string>) {
+	const data = await page.evaluateHandle((dropped) => {
+		const data = new DataTransfer();
+		for (const [name, text] of Object.entries(dropped)) data.items.add(new File([text], name));
+		return data;
+	}, dropped);
+	await page.locator('body').dispatchEvent('dragover', { dataTransfer: data });
+	await page.locator('body').dispatchEvent('drop', { dataTransfer: data });
+}
+
+test('PDFs and Markdown files are the text of a task', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const mira = await school.person('Mira');
+	const page = await school.open(browser, lena.login);
+	const ask = async (method: string, path: string, data?: object) => (await page.request.fetch(`/api/${path}`, { method, data, headers: { origin: school.url } })).json();
+	const { id: course } = await ask('POST', 'courses', { name: `Kurs ${mira.login}`, year: '2026/27' });
+	await ask('POST', `courses/${course}/members`, { users: [mira.id] });
+	const pdfs = (page: Page) => page.getByRole('list', { name: 'PDFs zur Aufgabe' });
+	const text = page.getByLabel('Aufgabenstellung');
+
+	// Without a project there is nothing they could belong to.
+	await drop(page, { 'Blatt.pdf': '%PDF-1' });
+	await expect(page.getByRole('alert')).toContainText('Öffne das Projekt und lege sie dort ab.');
+
+	// A whole project with one Markdown file and a PDF.
+	const zip = zipSync({ 'Konto/Konto.java': strToU8(KONTO), 'Konto/README.md': strToU8('Schreibe ein **Konto**.'), 'Konto/Blatt 1.pdf': strToU8('%PDF-eins') });
+	await page.locator('input[type=file]').setInputFiles({ name: 'Konto.zip', mimeType: 'application/zip', buffer: Buffer.from(zip) });
+	await expect(classBox(page, 'Konto')).toBeVisible();
+	await expect(page.getByRole('list', { name: 'Weitere Dateien' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(text).toHaveValue('Schreibe ein **Konto**.');
+	await expect(pdfs(page).getByRole('listitem')).toHaveText(['Blatt 1.pdf']);
+
+	// Dropped into the open project, from the diagram too.
+	await page.getByRole('button', { name: 'Klassendiagramm', exact: true }).click();
+	await drop(page, { 'Blatt 2.pdf': '%PDF-zwei', 'mehr.md': 'Und eine Bank.' });
+	await page.getByRole('dialog').getByRole('button', { name: 'Darunter anfügen' }).click();
+	await expect(text).toHaveValue('Schreibe ein **Konto**.\n\nUnd eine Bank.');
+	await expect(pdfs(page).getByRole('listitem')).toHaveText(['Blatt 1.pdf', 'Blatt 2.pdf']);
+	await page.getByRole('button', { name: 'Klassendiagramm', exact: true }).click();
+	await expect(page.getByRole('list', { name: 'Weitere Dateien' })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+
+	// With the button, which refuses what is none.
+	await page.locator('input[data-pdf]').setInputFiles([{ name: 'falsch.pdf', mimeType: 'application/pdf', buffer: Buffer.from('nein') }, { name: 'Blatt 3.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-drei') }]);
+	await expect(page.getByText('falsch.pdf: Das ist keine PDF-Datei.')).toBeVisible();
+	await expect(pdfs(page).getByRole('listitem')).toHaveCount(3);
+	await page.getByRole('button', { name: 'Blatt 3.pdf löschen' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Löschen' }).click();
+	await expect(pdfs(page).getByRole('listitem')).toHaveCount(2);
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/teach.png` });
+
+	// All of it is there again later, and in the copy of the course.
+	await saved(page);
+	await page.reload();
+	await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(text).toHaveValue('Schreibe ein **Konto**.\n\nUnd eine Bank.');
+	const project = page.url().split('/').at(-1);
+	const { task: from } = await ask('GET', `projects/${project}`);
+	const { task } = await ask('POST', `tasks/${from}/courses`, { course, due: null });
+	await ask('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	await ask('PUT', `tasks/${task}/courses/${course}`, { published: true });
+	await page.goto(`/#/tasks/${task}`);
+	await expect(pdfs(page).getByRole('listitem')).toHaveCount(2);
+	await expect(page.getByRole('button', { name: 'PDF hochladen' })).toBeVisible();
+
+	// Students have them below the text, or alone.
+	const student = await school.open(browser, mira.login);
+	await student.getByRole('button', { name: 'Karten' }).click();
+	await expect(pdfs(student).getByRole('listitem')).toHaveText(['Blatt 1.pdf', 'Blatt 2.pdf']);
+	if (process.env.SHOTS) await student.screenshot({ path: `${process.env.SHOTS}/cards.png` });
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await expect(origin(student)).toBeVisible(); // the overview has the same text and PDFs
+	await expect(student.getByText('Und eine Bank.')).toBeVisible();
+	const link = student.getByRole('link', { name: 'Blatt 1.pdf', exact: true });
+	await expect(link).toHaveAttribute('target', '_blank');
+	const answer = await student.request.get((await link.getAttribute('href'))!);
+	expect(answer.headers()['content-type']).toBe('application/pdf');
+	expect(await answer.text()).toBe('%PDF-eins');
+	const download = student.waitForEvent('download');
+	await student.getByRole('link', { name: 'Blatt 1.pdf herunterladen' }).click();
+	expect((await download).suggestedFilename()).toBe('Blatt 1.pdf');
+	await expect(student.getByRole('button', { name: 'PDF hochladen' })).toHaveCount(0);
+	await ask('PATCH', `tasks/${task}`, { text: '' });
+	await student.reload();
+	await expect(student.getByRole('button', { name: 'Aufgabe', exact: true })).toHaveAttribute('aria-current', 'true');
+	await expect(pdfs(student).getByRole('listitem')).toHaveCount(2);
+	if (process.env.SHOTS) await student.screenshot({ path: `${process.env.SHOTS}/student.png` });
+	await page.context().close();
+	await student.context().close();
+});
+
+test('students begin projects of their own among the tasks', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const mira = await school.person('Mira');
+	const teacher = await school.open(browser, lena.login);
+	const ask = async (method: string, path: string, data?: object) => (await teacher.request.fetch(`/api/${path}`, { method, data, headers: { origin: school.url } })).json();
+	const name = `Kurs ${mira.login}`;
+	const { id: course } = await ask('POST', 'courses', { name, year: '2026/27' });
+	await ask('POST', `courses/${course}/members`, { users: [mira.id] });
+	for (const folder of ['Woche 1', 'Woche 2']) await ask('POST', `courses/${course}/folders`, { name: folder, parent: null });
+
+	const page = await school.open(browser, mira.login);
+	const tree = page.getByRole('navigation', { name: 'Ordner' });
+	await tree.getByRole('button', { name: 'Woche 1 0' }).click();
+	await page.getByRole('button', { name: 'Eigenes Projekt beginnen' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Lehrkräfte sehen dieses Projekt nicht, außer du lädst sie ein.');
+	await expect(dialog.getByRole('combobox', { name: 'Ordner' })).toHaveValue('Woche 1');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/new.png` });
+	await dialog.getByLabel('Name', { exact: false }).first().fill('Mein Spiel');
+	await dialog.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(origin(page)).toHaveText(`Privates Projekt ${name}`);
+	await saved(page);
+	await expect(page.getByRole('button', { name: 'Aufgabe', exact: true })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+
+	// It is where the student has put it, and moves by dragging or the menu.
+	await expect(tree.getByRole('button', { name: 'Woche 1 1' })).toBeVisible();
+	const entry = page.getByRole('listitem').filter({ has: page.getByRole('link', { name: 'Mein Spiel' }) });
+	await entry.dragTo(tree.getByRole('button', { name: 'Woche 2 0' }));
+	await expect(tree.getByRole('button', { name: 'Woche 2 1' })).toBeVisible();
+	await tree.getByRole('button', { name: new RegExp('^Alle Aufgaben') }).click();
+	await expect(page.getByText('Eigenes Projekt', { exact: true })).toBeVisible();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/own.png` });
+	const more = page.getByRole('button', { name: /^Mehr .*Mein Spiel/ });
+	await more.click();
+	await page.getByRole('menuitem', { name: 'In Ordner verschieben' }).click();
+	await choose(page, 'Ordner', 'Woche 1');
+	await page.getByRole('dialog').getByRole('button', { name: 'Verschieben' }).click();
+	await expect(tree.getByRole('button', { name: 'Woche 1 1' })).toBeVisible();
+	await more.click();
+	await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
+	await page.getByRole('dialog').getByRole('textbox').fill('Unser Spiel');
+	await page.getByRole('dialog').getByRole('button', { name: 'Umbenennen' }).click();
+	await expect(page.getByRole('link', { name: 'Unser Spiel' })).toBeVisible();
+
+	// The teacher sees nothing of it.
+	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
+	await expect(teacher.getByRole('button', { name: 'Woche 1 0' })).toBeVisible();
+	await expect(teacher.getByText('Unser Spiel')).toHaveCount(0);
+
+	// Without the course it is among the other projects.
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByRole('button', { name: 'Neues Projekt' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Unser Spiel' })).toHaveCount(0);
+	await ask('DELETE', `courses/${course}`);
+	await page.reload();
+	await expect(page.getByRole('link', { name: 'Unser Spiel' })).toBeVisible();
+	await page.context().close();
+	await teacher.context().close();
 });

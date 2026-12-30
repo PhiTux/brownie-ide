@@ -26,7 +26,7 @@ export interface Imported {
 }
 
 export class ImportError extends Error {
-	constructor(readonly code: 'no-sources') {
+	constructor(readonly code: 'no-sources' | 'only-task' | 'text-too-long') {
 		super(code);
 	}
 }
@@ -43,10 +43,11 @@ export function sortOf(path: string): 'source' | 'text' | 'library' | 'binary' |
 	return TEXT.test(path) ? 'text' : /\.jar$/i.test(path) ? 'library' : 'binary';
 }
 
-export function importFiles(files: Files): Imported {
+/** any: also without a source, for what belongs to a task. */
+export function importFiles(files: Files, any = false): Imported {
 	const root = findRoot([...files.keys()].filter((path) => !JUNK.test(path)));
 	const result = readFiles(files, root);
-	if (![...result.texts.keys()].some(isSource)) throw new ImportError('no-sources');
+	if (!any && !hasSources(result)) throw new ImportError('no-sources');
 	return result;
 }
 
@@ -58,6 +59,7 @@ export function readText(path: string, data: Uint8Array, guess = false): string 
 }
 
 const isSource = (path: string) => /\.(java|py)$/.test(path);
+export const hasSources = ({ texts }: Pick<Imported, 'texts'>) => [...texts.keys()].some(isSource);
 /** A project in Java may well have a script in Python with it. */
 const languageOf = (paths: string[]): Language => (paths.some((path) => path.endsWith('.py')) && !paths.some((path) => path.endsWith('.java')) ? 'python' : 'java');
 

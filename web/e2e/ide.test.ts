@@ -793,3 +793,18 @@ test('the code can be made larger and smaller', async ({ page }) => {
 	await page.keyboard.type('// noch da');
 	await expect(page.locator('.cm-content')).toContainText('// noch da');
 });
+
+test('full screen, also on the way back to the overview', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A { }' });
+	const full = () => page.evaluate(() => !!document.fullscreenElement);
+	await page.getByRole('button', { name: 'Vollbild', exact: true }).click();
+	const leave = page.getByRole('button', { name: 'Vollbild beenden' });
+	await expect(leave).toBeVisible();
+	expect(await full()).toBe(true);
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(page.getByRole('heading', { name: 'Java und Python' })).toBeVisible();
+	await leave.click();
+	await expect(leave).toHaveCount(0);
+	await expect.poll(full).toBe(false);
+	await expect(page.getByRole('button', { name: 'Vollbild' })).toHaveCount(0);
+});

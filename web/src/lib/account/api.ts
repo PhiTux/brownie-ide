@@ -7,11 +7,11 @@ export class ApiError extends Error {
 	}
 }
 
-/** Asks the server. The page is always at the root of the app, so the path is relative to it. */
+/** Asks the server. The body is sent as JSON, except for a file. The page is always at the root of the app, so the path is relative to it. */
 export async function api<T = unknown>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
 	let response: Response;
 	try {
-		response = await fetch(`api/${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }) });
+		response = await fetch(`api/${path}`, { method, ...(body === undefined ? {} : { ...(body instanceof Blob ? { body } : { body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } }) }) });
 	} catch {
 		throw new ApiError('offline');
 	}
@@ -39,6 +39,9 @@ export function explain(error: unknown): string {
 		'login-taken': m.error_login_taken,
 		'last-admin': m.error_last_admin,
 		'too-large': m.error_too_large,
+		'not-pdf': m.error_not_pdf,
+		'pdf-large': m.error_pdf_large,
+		'too-many-files': m.error_too_many_files,
 		'request-over': m.error_request_over,
 		'only-teacher': m.error_only_teacher,
 		'last-teacher': m.error_last_teacher,

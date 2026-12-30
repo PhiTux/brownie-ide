@@ -232,7 +232,11 @@ func (s *Server) taskRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"id": id, "title": title, "text": text, "team": team, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil, "begun": len(own) > 0}
+		files, err := s.filesOf(id)
+		if err != nil {
+			return nil, err
+		}
+		result := fields{"id": id, "title": title, "text": text, "team": team, "files": files, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil, "begun": len(own) > 0}
 		version, err := s.latestVersion(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -593,6 +597,10 @@ func (s *Server) copyTask(task, user string) (string, error) {
 			}
 		}
 		_, err := tx.Exec(`INSERT INTO tasks (id, owner_id, text, team, template_id, solution_id, origin_id, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, user, text, team, first.id, end, origin, now())
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(`INSERT INTO task_files (id, task_id, name, hash, size) SELECT lower(hex(randomblob(13))), ?, name, hash, size FROM task_files WHERE task_id = ?`, id, task)
 		return err
 	})
 }
@@ -684,12 +692,13 @@ func (s *Server) endWorkingTimes() {
 
 // courseTask is a task of a course, for its teachers and its students.
 type courseTask struct {
-	Task   string  `json:"task"`
-	Title  string  `json:"title"`
-	Text   string  `json:"text"`
-	Team   bool    `json:"team"`
-	Folder *string `json:"folder"`
-	Due    *int64  `json:"due"`
+	Task   string     `json:"task"`
+	Title  string     `json:"title"`
+	Text   string     `json:"text"`
+	Team   bool       `json:"team"`
+	Files  []taskFile `json:"files"`
+	Folder *string    `json:"folder"`
+	Due    *int64     `json:"due"`
 	// java or python.
 	Language string `json:"language"`
 	// The copy of the student, or the project of the teacher.
@@ -717,6 +726,27 @@ type courseTask struct {
 	Begun bool `json:"begun"`
 }
 
+// ownProject is one that a student has begun among the tasks. Only they see it.
+type ownProject struct {
+	Project  string  `json:"project"`
+	Title    string  `json:"title"`
+	Folder   *string `json:"folder"`
+	Language string  `json:"language"`
+	Opened   int64   `json:"opened"`
+	Changed  int64   `json:"changed"`
+	Created  int64   `json:"created"`
+}
+
+func (s *Server) ownProjects(course, user string) ([]ownProject, error) {
+	return list(s.db, func(row *sql.Rows, p *ownProject) error {
+		return row.Scan(&p.Project, &p.Title, &p.Folder, &p.Language, &p.Opened, &p.Changed, &p.Created)
+	}, `SELECT p.id, p.name, cp.folder_id, coalesce(json_extract(p.summary, '$.language'), 'java'), cp.opened, p.changed, p.created
+		FROM course_projects cp JOIN projects p ON p.id = cp.project_id WHERE cp.course_id = ? AND p.owner_id = ?`, course, user)
+}
+
+// learnsIn is whether a student (?2) is in a course (?1) that goes on.
+const learnsIn = `SELECT 1 FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived WHERE c.id = ?1 AND cm.user_id = ?2`
+
 type sharedCopy struct {
 	Project string `json:"project"`
 	Owner   string `json:"owner"`
@@ -724,15 +754,16 @@ type sharedCopy struct {
 
 // The task of a copy, for the workspace. Solution is whether it may be seen.
 type copyInfo struct {
-	Task     string `json:"task"`
-	Title    string `json:"title"`
-	Text     string `json:"text"`
-	Team     bool   `json:"team"`
-	Course   string `json:"course"`
-	Due      *int64 `json:"due"`
-	Over     bool   `json:"over"`
-	Solution bool   `json:"solution"`
-	Tests    []test `json:"tests"`
+	Task     string     `json:"task"`
+	Title    string     `json:"title"`
+	Text     string     `json:"text"`
+	Team     bool       `json:"team"`
+	Files    []taskFile `json:"files"`
+	Course   string     `json:"course"`
+	Due      *int64     `json:"due"`
+	Over     bool       `json:"over"`
+	Solution bool       `json:"solution"`
+	Tests    []test     `json:"tests"`
 	// How many tests run only when the teacher checks.
 	Hidden    int      `json:"hidden"`
 	Result    *result  `json:"result"`
@@ -803,6 +834,7 @@ func (s *Server) assignmentRoutes() {
 			return nil, err
 		}
 		var tasks []courseTask
+		own := []ownProject{}
 		if teaches {
 			tasks, err = list(s.db, func(row *sql.Rows, t *courseTask) error {
 				t.Shared = []sharedCopy{}
@@ -812,16 +844,47 @@ func (s *Server) assignmentRoutes() {
 					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created, coalesce(json_extract(p.summary, '$.language'), 'java')
 				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?1`, id, c.user.ID)
 		} else {
-			if in, err := has(s.db, `SELECT 1 FROM course_members cm JOIN courses c ON c.id = cm.course_id AND NOT c.archived WHERE c.id = ? AND cm.user_id = ?`, id, c.user.ID); err != nil || !in {
+			if in, err := has(s.db, learnsIn, id, c.user.ID); err != nil || !in {
 				return nil, firstOf(err, errNotFound)
+			}
+			if own, err = s.ownProjects(id, c.user.ID); err != nil {
+				return nil, err
 			}
 			tasks, err = s.studentTasks(id, c.user.ID)
 		}
 		if err != nil {
 			return nil, err
 		}
+		for i := range tasks {
+			if tasks[i].Files, err = s.filesOf(tasks[i].Task); err != nil {
+				return nil, err
+			}
+		}
 		folders, err := list(s.db, func(row *sql.Rows, f *folder) error { return row.Scan(&f.ID, &f.Parent, &f.Name) }, `SELECT id, parent_id, name FROM course_folders WHERE course_id = ?`, id)
-		return fields{"folders": folders, "tasks": tasks}, err
+		return fields{"folders": folders, "tasks": tasks, "own": own}, err
+	})
+
+	// Students choose the folder of their own projects.
+	s.handle("PUT /api/courses/{id}/projects/{project}", loggedIn, func(c *call) (any, error) {
+		course, project := c.PathValue("id"), c.PathValue("project")
+		if in, err := has(s.db, learnsIn, course, c.user.ID); err != nil || !in {
+			return nil, firstOf(err, errNotFound)
+		}
+		var in struct{ Folder *string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if err := s.folderIn(in.Folder, course); err != nil {
+			return nil, err
+		}
+		result, err := s.db.Exec(`UPDATE course_projects SET folder_id = ? WHERE project_id = ? AND course_id = ? AND project_id IN (SELECT id FROM projects WHERE owner_id = ?)`, in.Folder, project, course, c.user.ID)
+		if err != nil {
+			return nil, err
+		}
+		if count, _ := result.RowsAffected(); count == 0 {
+			return nil, errNotFound
+		}
+		return ok, nil
 	})
 
 	// Opens the copy of the student, makes it or brings it up to date. With
@@ -920,6 +983,9 @@ func (s *Server) assignmentRoutes() {
 		}
 		info.Tests = v.tests.visible()
 		info.Hidden = len(v.tests.List) - len(info.Tests)
+		if info.Files, err = s.filesOf(info.Task); err != nil {
+			return nil, err
+		}
 		info.Result, err = s.lastResult(id, "own", "late")
 		return info, err
 	})

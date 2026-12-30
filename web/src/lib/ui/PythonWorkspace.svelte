@@ -167,6 +167,7 @@
 	busy={!!dialog}
 	note={(kind, text) => workspace.note(kind, text)}
 	add={(imported, replace) => workspace.add(imported, replace)}
+	showTask={() => (left = 'task')}
 	onleave={() => workspace.close()}
 >
 	{#snippet actions()}
@@ -187,7 +188,7 @@
 				{:else}<h2>{m.editor_files()}</h2>{/if}
 			</div>
 			{#if left === 'task' && task && hasTask}<TaskPanel {task} />
-			{:else if left === 'task' && teaches}<TeachPanel task={teaches} before={opened.flushed} doc={project.doc} />
+			{:else if left === 'task' && teaches}<TeachPanel draft={opened.draft!} before={opened.flushed} doc={project.doc} />
 			{:else}<FileTree paths={workspace.paths} directories={workspace.directories} openDirectoryMenu={mayChange ? openDirectoryMenu : undefined} move={mayChange ? (item, into) => workspace.move(item, into) : undefined} active={workspace.active} running={workspace.running === 'program' ? workspace.program : null} choose={(path) => (workspace.active = path)} openMenu={openFileMenu} header={mayChange ? add : undefined} />{/if}
 		</div>
 		<Splitter name="files" label={m.python_split_files()} upright bind:share={filesShare} min={[170, 500]} />
@@ -268,7 +269,7 @@
 	.left {
 		width: 230px;
 		flex: none;
-		gap: 14px;
+		gap: var(--gap);
 	}
 	.left.wide {
 		width: 380px;
@@ -305,15 +306,15 @@
 		flex: 0 1 calc(var(--share) * 100%);
 	}
 	.debugger {
-		gap: 14px;
+		gap: var(--gap);
 	}
 	.title {
 		display: flex;
-		min-height: 46px;
+		min-height: var(--bar);
 		flex: none;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0 8px 0 20px;
+		padding: 0 6px 0 20px;
 	}
 	h2 {
 		min-width: 0;
@@ -328,7 +329,7 @@
 		margin-left: -14px;
 	}
 	nav button {
-		min-height: 46px;
+		min-height: var(--bar);
 		padding: 0 14px;
 		border: 0;
 		border-bottom: 3px solid transparent;
@@ -404,12 +405,12 @@
 	}
 	.file {
 		display: flex;
-		min-height: 46px;
+		min-height: var(--bar);
 		flex: none;
 		align-items: center;
 		justify-content: space-between;
 		gap: 10px;
-		padding: 0 8px 0 20px;
+		padding: 0 6px 0 20px;
 		border-bottom: 1px solid var(--line);
 	}
 	.editor {

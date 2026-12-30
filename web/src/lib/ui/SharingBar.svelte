@@ -70,7 +70,7 @@
 		flex-direction: column;
 		gap: 8px;
 	}
-	.sharing:empty {
+	.sharing:not(:has(> *)) {
 		display: none;
 	}
 	.sharing > div {

@@ -28,6 +28,7 @@ type Server struct {
 	live     *live
 	repos    repoLocks
 	runs     testRuns
+	files    taskFiles
 	mux      *http.ServeMux
 	stop     context.CancelFunc
 	done     sync.WaitGroup
@@ -54,6 +55,7 @@ func newServer(dir string) (*Server, error) {
 	s.projectRoutes()
 	s.courseRoutes()
 	s.taskRoutes()
+	s.taskFileRoutes()
 	s.testRoutes()
 	s.shareRoutes()
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) { writeError(w, errNotFound) })
@@ -62,6 +64,7 @@ func newServer(dir string) (*Server, error) {
 	s.stop = stop
 	s.done.Go(func() { s.saveRegularly(ctx) })
 	s.done.Go(func() { every(ctx, 10*time.Second, s.endWorkingTimes) })
+	s.done.Go(func() { every(ctx, time.Hour, s.removeUnusedFiles) })
 	return s, nil
 }
 

@@ -8,9 +8,10 @@
 	import type { Opened } from '../opened.svelte';
 	import { m } from '../paraglide/messages';
 	import type { Imported } from '../project/bluej';
-	import { explainImportError, importNotes, readChosen, type Chosen } from '../project/import';
+	import { explainImportError, importNotes, readChosen, type Chosen, type TaskParts } from '../project/import';
 	import { fileName } from '../project/project';
 	import DropArea from './DropArea.svelte';
+	import FullScreen from './FullScreen.svelte';
 	import History from './History.svelte';
 	import InviteDialog from './InviteDialog.svelte';
 	import NameDialog from './NameDialog.svelte';
@@ -19,6 +20,7 @@
 	import SharingBar from './SharingBar.svelte';
 	import SolutionDialog from './SolutionDialog.svelte';
 	import SolutionView from './SolutionView.svelte';
+	import TaskTextDialog from './TaskTextDialog.svelte';
 
 	interface Props {
 		opened: Opened;
@@ -34,24 +36,43 @@
 		note: (kind: 'info' | 'error', text: string) => void;
 		/** Takes what was imported into the project. */
 		add: (imported: Imported, replace: boolean) => Promise<void>;
+		/** Shows the text of the task, which has changed. */
+		showTask: () => void;
 		/** The program would have to end. */
 		onleave: () => void;
 		actions: Snippet;
 		children: Snippet;
 	}
-	let { opened, name, doing, loading, failed, busy, mayTest = false, note, add, onleave, actions, children }: Props = $props();
-	const { project, connection, task, solution, mayChange, canRename, mine, team, teaches, isSolution, origin, back } = $derived(opened);
+	let { opened, name, doing, loading, failed, busy, mayTest = false, note, add, showTask, onleave, actions, children }: Props = $props();
+	const { project, connection, task, solution, mayChange, canRename, mine, team, teaches, isSolution, origin, back, draft } = $derived(opened);
 
 	let dialog = $state.raw<{ kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null>(null);
 	const close = () => (dialog = null);
 	/** Whether a dialog is open, here or in what is inside. */
-	export const blocked = () => busy || !!dialog;
+	export const blocked = () => busy || !!dialog || newText !== null;
+	/** A Markdown file that was dropped, while the task has a text already. */
+	let newText = $state.raw<string | null>(null);
 
 	function onkeydown(e: KeyboardEvent) {
 		if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
 		// Never the page itself, as the browser would.
 		e.preventDefault();
 		if (!blocked() && !e.repeat) opened.saveVersion('saved').catch((error) => note('error', explain(error)));
+	}
+
+	async function describe(text: string, append: boolean) {
+		if (!(await draft!.write(text, append))) note('error', m.import_text_too_long());
+	}
+	/** PDFs and Markdown are for the text of the task, not for the code. */
+	async function takeParts({ text, pdfs }: TaskParts) {
+		if (!draft!.details) await draft!.load();
+		showTask();
+		const { added, problems } = await draft!.addPdfs(pdfs);
+		if (added.length) note('info', m.task_files_added({ files: added.join(', ') }));
+		if (problems.length) note('error', problems.join(' '));
+		if (!text || text === draft!.text.trim()) return;
+		if (draft!.text.trim()) newText = text;
+		else await describe(text, false);
 	}
 
 	/** Another project, dropped here, comes into this one. */
@@ -61,7 +82,9 @@
 		try {
 			files = await chosen;
 			if (!files.length) return;
-			const { imported, ...left } = await readChosen(files, mayTest);
+			const { imported, parts, ...left } = await readChosen(files, { keepTests: mayTest, forTask: !!draft });
+			if (parts) await takeParts(parts);
+			if (!imported.texts.size && !imported.binaries.size) return;
 			if (connection) {
 				// The server takes 48 MB.
 				const size = [...project.texts(), ...project.binaries(), ...imported.texts, ...imported.binaries].reduce((sum, [, content]) => sum + content.length, 0);
@@ -137,10 +160,10 @@
 <svelte:head><title>{name} – Brownie</title></svelte:head>
 <svelte:window {onpagehide} {onpageshow} {onkeydown} {onbeforeunload} />
 
-{#if mayChange}<DropArea text={project.language === 'python' ? m.python_drop() : m.project_drop()} ondropped={(files) => void dropped(files)} />{/if}
+{#if mayChange}<DropArea text={(project.language === 'python' ? m.python_drop() : m.project_drop()) + (draft ? `. ${m.task_drop()}` : '')} ondropped={(files) => void dropped(files)} />{/if}
 <input
 	type="file"
-	accept={project.language === 'java' ? '.zip,.jar,.java,.bluej,.txt' : undefined}
+	accept={project.language === 'java' ? `.zip,.jar,.java,.bluej,.txt${draft ? ',.md,.pdf' : ''}` : undefined}
 	multiple
 	hidden
 	bind:this={picker}
@@ -152,7 +175,7 @@
 <div class={['workspace', project.language]}>
 	<header>
 		<div class="card project">
-			<a href={back} aria-label={back.startsWith('#/tasks/') ? m.task_back() : m.app_overview()}><img src={asset('logo.webp')} alt="" width="38" height="38" /></a>
+			<a href={back} aria-label={back.startsWith('#/tasks/') ? m.task_back() : m.app_overview()}><img src={asset('logo.webp')} alt="" width="36" height="36" /></a>
 			<a class="back" href={back} aria-label={m.action_back()} title={m.action_back()}><svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M15.5 9H3M8 3.5 2.5 9 8 14.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg></a>
 			<div>
 				<h1>
@@ -190,9 +213,10 @@
 			{#if !account.user}
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
-			{#if connection?.info.mine && !isSolution && connection.info.kind !== 'template'}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_team() : m.share_invite()}</button>{/if}
+			{#if connection?.info.mine && !isSolution && connection.info.kind !== 'template'}<button type="button" class="button plain" aria-label={team ? m.share_invite_team() : m.share_invite()} title={team ? m.share_invite_team() : m.share_invite()} onclick={() => (dialog = { kind: 'invite' })}>{m.share_invite_action()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
 			{#if !account.user && account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
+			<FullScreen />
 			<SettingsButton main={account.user ? [{ text: m.action_zip(), run: () => void save() }] : []} {leaving} />
 		</div>
 	</header>
@@ -200,6 +224,10 @@
 	{@render children()}
 </div>
 
+{#if newText !== null && !dialog}
+	{const text = $derived(newText)}
+	<TaskTextDialog ondone={(append) => void describe(text, append)} onclose={() => (newText = null)} />
+{/if}
 {#if dialog?.kind === 'replace'}
 	{const { files, imported } = $derived(dialog)}
 	<ReplaceDialog {files} ondone={(replace) => void add(imported, replace)} onclose={close} />
@@ -221,35 +249,68 @@
 		--accent: var(--python);
 		--selection: light-dark(#cdeedd, #245240);
 	}
+	/* What is above and below the code takes little of its height. */
 	.workspace {
+		--gap: 10px;
+		/* The buttons in the header, the bars above the parts, and the buttons in those. */
+		--control: 40px;
+		--bar: 38px;
+		--small: 30px;
 		display: flex;
 		height: 100dvh;
-		padding: 14px;
+		padding: var(--gap);
 		flex-direction: column;
-		gap: 14px;
+		gap: var(--gap);
 		background: radial-gradient(circle, var(--dot) 1.3px, transparent 1.6px) 0 0 / 24px 24px var(--bg);
-	}	header {
+	}
+	/* Fingers need more. */
+	@media (pointer: coarse) {
+		.workspace {
+			--control: 44px;
+			--bar: 46px;
+			--small: 34px;
+		}
+	}
+	.workspace :global(.button.small) {
+		min-height: var(--small);
+		padding: 0 10px;
+		border-radius: 8px;
+		font-size: 14px;
+	}
+	header {
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 10px;
+		gap: var(--gap);
+	}
+	header :global(.button) {
+		min-height: var(--control);
+	}
+	header :global(.button:not(.bug)) {
+		padding: 0 12px;
+	}
+	header :global(.button) {
+		font-size: 15px;
+	}
+	header .card {
+		border-radius: 16px;
 	}	.project {
 		position: relative;
 		display: flex;
 		max-width: 100%;
 		align-items: center;
 		gap: 6px;
-		padding: 5px 18px 5px 8px;
+		padding: 4px 14px 4px 8px;
 		overflow: hidden;
 	}	.project > a {
 		display: inline-flex;
-		width: 44px;
-		height: 44px;
+		width: 42px;
+		height: var(--control);
 		flex: none;
 		align-items: center;
 		justify-content: center;
 	}	.project > .back {
-		width: 38px;
+		width: 36px;
 		margin-right: 4px;
 		border-radius: 10px;
 		color: var(--muted);
@@ -257,10 +318,10 @@
 		background: var(--hover);
 		color: var(--ink);
 	}	.project > div {
-		min-width: 190px;
+		min-width: 150px;
 	}	h1 {
 		font-size: 18px;
-		line-height: 1.3;
+		line-height: 22px;
 	}	h1 button {
 		max-width: 320px;
 		padding: 0;
@@ -278,23 +339,24 @@
 		display: block;
 		color: var(--muted);
 		font-size: 14px;
+		line-height: 18px;
 	}	/* Each kind has its colour, so that one sees at once where one is. */
 	.origin {
 		--color: var(--muted);
 		max-width: 220px;
 		flex: 0 1 auto;
 		margin-left: 10px;
-		padding: 3px 12px;
+		padding: 2px 12px;
 		overflow: hidden;
 		border-left: 4px solid var(--color);
 		border-radius: 8px;
 		background: color-mix(in srgb, var(--color) 13%, transparent);
-		line-height: 1.3;
 	}	.origin :is(strong, span) {
 		display: block;
 		overflow: hidden;
 		color: var(--ink);
 		font-size: 14px;
+		line-height: 18px;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}	.origin.template {
@@ -331,7 +393,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
-		padding: 5px;
+		padding: 4px;
 	}	.space {
 		flex: 1;
 	}	h1 {
@@ -339,7 +401,29 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-	}	@media (max-width: 900px) {
+	}
+	/* One line, as long as the name of the project has some room. */
+	@media (min-width: 1240px) {
+		header {
+			flex-wrap: nowrap;
+		}
+		.bar {
+			flex: none;
+			flex-wrap: nowrap;
+		}
+		.project {
+			min-width: 200px;
+		}
+		.project > div {
+			min-width: 90px;
+		}
+		.project > div > span {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+	}
+	@media (max-width: 900px) {
 		.workspace {
 			height: auto;
 			min-height: 100dvh;

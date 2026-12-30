@@ -3,34 +3,24 @@
 	import { onDestroy } from 'svelte';
 	import type { Doc } from 'yjs';
 	import { m } from '../paraglide/messages';
-	import { api, explain } from '../account/api';
+	import { explain } from '../account/api';
+	import type { TaskDraft } from '../account/draft.svelte';
 	import { titleOf, type TaskCourse, type TaskDetails } from '../account/teaching';
 	import { momentOf } from './dates';
 	import MarkdownField from './MarkdownField.svelte';
 	import PublishState from './PublishState.svelte';
+	import TaskFiles from './TaskFiles.svelte';
 	import TaskFlow from './TaskFlow.svelte';
 
 	/** What makes a project of a teacher a task. before: saves the project; doc: what is in it. */
-	let { task: id, before, doc }: { task: string; before: () => Promise<unknown>; doc: Doc } = $props();
-	let task = $state.raw<TaskDetails | null>(null);
-	let text = $state('');
-	let team = $state(false);
-	let stored = $state<'saved' | 'saving' | 'failed'>('saved');
+	let { draft, before, doc }: { draft: TaskDraft; before: () => Promise<unknown>; doc: Doc } = $props();
+	const { id, details: task, stored } = $derived(draft);
 	let problem = $state('');
 	let flow = $state.raw<{ mode: 'assign' | 'publish'; course?: string } | null>(null);
-	let timer: ReturnType<typeof setTimeout> | undefined;
-
-	async function refresh() {
-		try {
-			const first = !task;
-			task = await api<TaskDetails>('GET', `tasks/${id}`);
-			// What is being typed is newer.
-			if (first) ({ text, team } = task);
-		} catch (error) {
-			problem = explain(error);
-		}
-	}
-	void refresh();
+	const refresh = () => draft.refresh();
+	// svelte-ignore state_referenced_locally
+	void draft.load();
+	onDestroy(() => void draft.flush());
 
 	// Whether something is to be published may change with each change.
 	$effect(() => {
@@ -46,32 +36,10 @@
 		};
 	});
 
-	async function save() {
-		clearTimeout(timer);
-		timer = undefined;
-		const sent = { text, team };
-		try {
-			await api('PATCH', `tasks/${id}`, sent);
-			problem = '';
-			if (!timer) stored = 'saved';
-		} catch (error) {
-			stored = 'failed';
-			problem = explain(error);
-		}
-	}
-	function changed() {
-		stored = 'saving';
-		clearTimeout(timer);
-		timer = setTimeout(save, 800);
-	}
-	onDestroy(() => {
-		if (timer) void save();
-	});
-
 	async function start(mode: 'assign' | 'publish', course?: string) {
 		problem = '';
 		try {
-			if (timer) await save();
+			await draft.flush();
 			await before();
 			flow = { mode, course };
 		} catch (error) {
@@ -89,9 +57,10 @@
 <section class="card">
 	{#if task}
 		<PublishState {task} publish={() => start('publish')} />
-		<div class="text"><MarkdownField label={m.task_text()} placeholder={m.task_text_placeholder()} bind:value={text} oninput={changed} /></div>
+		<div class="text"><MarkdownField label={m.task_text()} placeholder={m.task_text_placeholder()} bind:value={draft.text} oninput={() => draft.changed()} /></div>
+		<TaskFiles task={id} files={draft.files} onchanged={(files) => draft.changeFiles(files)} />
 		<p class="muted" role="status">{stored === 'saved' ? m.project_saved_account() : stored === 'saving' ? m.project_saving() : ''}</p>
-		<label class="check"><input type="checkbox" bind:checked={team} onchange={save} />{m.task_team()}</label>
+		<label class="check"><input type="checkbox" bind:checked={draft.team} onchange={() => draft.save()} />{m.task_team()}</label>
 		<div class="course">
 			{#if task.course}
 				{const { course } = $derived(task as TaskDetails & { course: TaskCourse })}
@@ -100,7 +69,7 @@
 		</div>
 		<button type="button" class={['button', !task.course && 'primary']} onclick={() => start('assign')}>{task.course ? m.task_make_more() : m.task_make()}</button>
 	{/if}
-	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
+	{#if problem || draft.problem}<p class="error-text" role="alert">{problem || draft.problem}</p>{/if}
 </section>
 {#if flow}<TaskFlow {...flow} task={id} ondone={(task) => (task === id ? void refresh() : void goto(`#/tasks/${task}`))} onclose={() => (flow = null)} />{/if}
 

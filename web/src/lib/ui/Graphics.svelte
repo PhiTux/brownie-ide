@@ -78,7 +78,7 @@
 	}
 	header {
 		display: flex;
-		min-height: 46px;
+		min-height: var(--bar);
 		flex: none;
 		align-items: center;
 		gap: 6px;
@@ -102,7 +102,7 @@
 		overflow-x: auto;
 	}
 	nav button {
-		min-height: 46px;
+		min-height: var(--bar);
 		flex: none;
 		padding: 0 14px;
 		border: 0;

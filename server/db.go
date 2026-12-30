@@ -403,6 +403,27 @@ DROP TABLE apart;
 -- may be gone by now.
 ALTER TABLE users ADD COLUMN folder TEXT;
 ALTER TABLE users ADD COLUMN task_folder TEXT;
+`, `
+-- The PDFs that belong to the text of a task. They are in the directory
+-- "files" under their hash, see files.go.
+CREATE TABLE task_files (
+	id TEXT PRIMARY KEY,
+	task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	hash TEXT NOT NULL,
+	size INTEGER NOT NULL,
+	UNIQUE (task_id, name)
+);
+CREATE INDEX task_files_hash ON task_files(hash);
+-- Private projects of students that they have begun among the tasks of a
+-- course. It is only where they are listed: nobody else sees them there.
+CREATE TABLE course_projects (
+	project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+	course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+	folder_id TEXT REFERENCES course_folders(id) ON DELETE SET NULL,
+	opened INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX course_projects_course ON course_projects(course_id);
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

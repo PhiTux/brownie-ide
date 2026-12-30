@@ -175,6 +175,7 @@
 	mayTest={!!workspace.options.mayTest}
 	note={(kind, text) => workspace.note(kind, text)}
 	{add}
+	showTask={() => show('task')}
 	onleave={() => workspace.close()}
 >
 	{#snippet actions()}
@@ -221,7 +222,7 @@
 			{:else if task && hasTask && left === 'task'}
 				<TaskPanel {task} />
 			{:else if teaches && left === 'task'}
-				<TeachPanel task={teaches} before={opened.flushed} doc={project.doc} />
+				<TeachPanel draft={opened.draft!} before={opened.flushed} doc={project.doc} />
 			{:else}
 				<Diagram
 					bind:this={diagram}
@@ -352,7 +353,7 @@
 	.left {
 		flex: 1 1 440px;
 		max-width: 640px;
-		gap: 14px;
+		gap: var(--gap);
 	}
 	.left.sized {
 		min-width: 280px;
@@ -375,8 +376,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		min-height: 46px;
-		padding: 0 8px 0 24px;
+		min-height: var(--bar);
+		padding: 0 6px 0 24px;
 	}
 	h2 {
 		font-size: 16px;
@@ -422,7 +423,7 @@
 		display: flex;
 		flex: none;
 		align-items: center;
-		padding-right: 8px;
+		padding-right: 6px;
 		border-bottom: 1px solid var(--line);
 	}
 	nav {
@@ -434,7 +435,7 @@
 		overflow: auto;
 	}
 	nav button {
-		min-height: 46px;
+		min-height: var(--bar);
 		padding: 0 16px;
 		border: 0;
 		border-bottom: 3px solid transparent;
@@ -462,7 +463,7 @@
 		background: var(--hover);
 	}
 	.tab button {
-		min-height: 43px;
+		min-height: calc(var(--bar) - 3px);
 		padding-right: 4px;
 		border-bottom: 0;
 	}
@@ -483,7 +484,7 @@
 	}
 	/* Also without tabs, the button next to them stays where it is. */
 	.files {
-		min-height: 47px;
+		min-height: calc(var(--bar) + 1px);
 	}
 	@media (max-width: 900px) {
 		main {

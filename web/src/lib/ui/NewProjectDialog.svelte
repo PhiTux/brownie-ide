@@ -11,12 +11,26 @@
 
 <script lang="ts">
 	import { m } from '../paraglide/messages';
+	import type { Folder } from '../account/projects';
 	import type { Language } from '../project/language';
 	import type { Project } from '../project/project';
+	import Combobox from './Combobox.svelte';
 	import Dialog from './Dialog.svelte';
+	import { folderOptions } from './FolderDialog.svelte';
 	import { noFill } from './noFill';
 
-	let { create, onclose }: { create: (fill: (project: Project) => void) => void; onclose: () => void } = $props();
+	interface Props {
+		title?: string;
+		text?: string;
+		/** To choose one of them. */
+		folders?: Folder[];
+		folder?: string | null;
+		create: (fill: (project: Project) => void, folder: string | null) => void;
+		onclose: () => void;
+	}
+	let { title = m.home_new(), text, folders = [], folder = null, create, onclose }: Props = $props();
+	// svelte-ignore state_referenced_locally
+	let place = $state(folder ?? '');
 	const id = $props.id();
 	let name = $state(m.project_untitled());
 	let language = $state<Language>(stored());
@@ -35,12 +49,13 @@
 			project.name = name.trim() || m.project_untitled();
 			project.language = language;
 			if (language === 'python') project.addText('main.py', `print("${m.python_hello()}")\n`);
-		});
+		}, place || null);
 		onclose();
 	}
 </script>
 
-<Dialog title={m.home_new()} {onclose} onsubmit={submit}>
+<Dialog {title} {onclose} onsubmit={submit}>
+	{#if text}<p>{text}</p>{/if}
 	<div class="field">
 		<label for={id}>{m.project_name()}</label>
 		<!-- svelte-ignore a11y_autofocus (a dialog the user opened to type here) -->
@@ -55,6 +70,7 @@
 			</label>
 		{/each}
 	</fieldset>
+	{#if folders.length}<Combobox label={m.folder_target()} options={folderOptions(folders)} bind:value={place} />{/if}
 	{#snippet actions()}
 		<button class="button primary">{m.project_create()}</button>
 		<button type="button" class="button" onclick={onclose}>{m.action_cancel()}</button>

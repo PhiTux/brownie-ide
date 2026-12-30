@@ -82,7 +82,7 @@
 				<button type="button" class={['button', !course && 'primary']} onclick={() => (dialog = 'assign')}>{course ? m.task_make_more() : m.task_make()}</button>
 			</div>
 		</div>
-		{#key id}<div class="panel"><TaskText task={id} title={task.title} text={task.text} limit="320px" onsaved={refresh} /></div>{/key}
+		{#key id}<div class="panel"><TaskText task={id} title={task.title} text={task.text} files={task.files} limit="320px" onsaved={refresh} /></div>{/key}
 
 		<PublishState {task} publish={() => (dialog = 'publish')} />
 

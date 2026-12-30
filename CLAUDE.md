@@ -45,7 +45,13 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Zuweisung aufheben löscht die Aufgabe immer, auch wenn sie geändert oder begonnen wurde. Was Schüler geschrieben haben, behalten sie.
 - Wird eine Lehrkraft gelöscht (`leaveCourses` in `accounts.go`), gehen ihre Aufgaben ohne Rückfrage an eine andere Lehrkraft des Kurses.
   Nur für Kurse ohne eine andere wählt man, wer den Kurs bekommt, oder löscht ihn. Bei einer neuen Rolle verhindern solche Kurse die Änderung.
-- Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail.
+- Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail. Dazu kommen PDFs
+  (`files.go`, `ui/TaskFiles.svelte`), höchstens 20 zu je 20 MB. Schüler sehen sie unter dem Text oder allein, wenn es keinen gibt.
+  Text und PDFs gelten sofort, ohne neues Veröffentlichen.
+- PDFs und Markdown-Dateien werden bei Lehrkräften nie Dateien des Projekts, sondern Aufgabenstellung (`takeTaskParts` in `project/import.ts`).
+  Ausnahme: Hat ein ganzes Projekt mehrere Markdown-Dateien, bleiben sie darin. Bei Schülern und ohne Konto bleibt beides eine Datei.
+- Schüler können in einem Kurs eigene Projekte beginnen (`course_projects`) und wählen selbst den Ordner des Kurses. Es bleiben private
+  Projekte: Lehrkräfte sehen sie nicht, nicht einmal in der Liste, außer auf Einladung. Ohne den Kurs stehen sie unter „Meine Projekte“.
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
   gewählte Kurs steht im Konto (`chooseCourse`), nie in der Adresse. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
@@ -66,6 +72,9 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Die Eingabe in Java ist nur zu sehen, während das Programm darauf wartet (`waiting` in `workspace.svelte.ts`).
 - Oben in der IDE steht neben dem Namen, was offen ist (`origin` in `opened.svelte.ts`): privates Projekt, Vorlage, Lösung, eigene Bearbeitung,
   Schülerlösung oder gemeinsame Bearbeitung, bei Aufgaben mit dem Kurs.
+- In der IDE zählt jede Zeile Höhe: Höhe der Kopfzeile, Leisten und Abstände stehen als Variablen in `ui/ProjectFrame.svelte`, größer nur bei
+  Bedienung mit dem Finger (`pointer: coarse`). Alle Knöpfe
+  bleiben sichtbar und stehen oben, nicht über dem Quelltext (beides ausprobiert). Vollbild: `ui/FullScreen.svelte`.
 - Im Quelltext fasst die Schrift keine Zeichen zusammen (`<=`, `==`), dafür sorgt eine Regel in `app.css`.
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
 - Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
@@ -128,6 +137,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `web/src/lib/account`: Anfragen an den Server, Konto, Verbindung zu einem offenen Projekt
 - `server`: `accounts.go` Konten, `projects.go` Projekte und Rechte (nur `accessTo` entscheidet),
   `signin.go` Anmeldung mit IServ und Konten von außen, `ldap.go` Schulverzeichnis, `courses.go` Kurse, `tasks.go` Aufgaben und Kopien, `tests.go` Testläufe und Ergebnisse,
+  `files.go` PDFs der Aufgabenstellung (im Datenverzeichnis unter `files`, nach Hash, Unbenutztes löscht der Server stündlich),
   `shares.go` Freigaben und Anfragen, `live.go` meldet offenen Browsern Änderungen,
   `rooms.go` gemeinsames Bearbeiten (Yjs), `git.go` Verlauf, `db.go` Tabellen (`migrations` nur
   ergänzen, nie ändern). `main.go` und `site.go` liefern die App aus (Header für Threads, Zwischenspeicher, gzip)
@@ -211,6 +221,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [ ] Projekte und Aufgaben zusammengelegt (Lösung am Projekt, Aufgaben pro Kurs mit Ordnern,
   `ui/CourseTasks.svelte`, `ui/TeachPanel.svelte`). Tests bestanden (Go und Browser), vom
   Projektinhaber noch nicht geprüft.
+- [ ] PDFs und Markdown-Dateien als Aufgabenstellung, eigene Projekte von Schülern in einem Kurs. Tests bestanden (Go und Browser),
+  vom Projektinhaber noch nicht geprüft.
 - [ ] Etappe 6: Einladen, Anfragen, gemeinsames Bearbeiten mit fremden Schreibmarken. Tests
   bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur
   Lehrkräfte, außer in Softwareprojekten (Art einer Aufgabe, `tasks.team`): Dort laden sich auch

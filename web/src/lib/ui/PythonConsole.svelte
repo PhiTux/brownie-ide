@@ -210,15 +210,14 @@
 		padding: 0 8px 0 24px;
 		border-bottom: 1px solid var(--line);
 	}
+	@media (pointer: fine) {
+		header {
+			--small: 24px;
+		}
+	}
 	h2 {
 		font-size: 14px;
 		font-weight: 600;
-	}
-	header .button {
-		min-height: 24px;
-		padding: 0 10px;
-		border-radius: 8px;
-		font-size: 13px;
 	}
 	.entry {
 		white-space: pre-wrap;

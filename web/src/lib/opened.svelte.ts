@@ -3,6 +3,7 @@
 import { account } from './account/user.svelte';
 import { api, ApiError } from './account/api';
 import type { Connection } from './account/connection.svelte';
+import { TaskDraft } from './account/draft.svelte';
 import type { CopyTask } from './account/task.svelte';
 import type { Project } from './project/project';
 
@@ -21,6 +22,8 @@ export class Opened {
 	readonly connection?: Connection;
 	readonly task?: CopyTask;
 	readonly solution?: Openable['solution'];
+	/** The text of the task that a teacher prepares here, and its PDFs. */
+	readonly draft: TaskDraft | null;
 
 	readonly canRename = $derived.by(() => (this.connection ? (this.connection.info.kind === 'private' && this.connection.info.mine) || (this.connection.info.kind === 'template' && account.isTeacher) : !this.solution));
 	readonly mayChange = $derived.by(() => (this.connection ? this.connection.info.mayWrite : !this.solution));
@@ -30,8 +33,8 @@ export class Opened {
 	/** The task that a teacher prepares here: in the project itself or in its solution. */
 	readonly teaches = $derived.by(() => (account.isTeacher && this.connection && this.connection.info.kind !== 'copy' ? this.connection.info.task : null));
 	readonly isSolution = $derived.by(() => this.connection?.info.kind === 'solution');
-	/** Students have nothing to read there without a text, unless the teacher has changed a file that they have, too. */
-	readonly hasTask = $derived.by(() => !!this.task && (account.isTeacher || !!this.task.info.text.trim() || this.task.info.conflicts.length > 0));
+	/** Students have nothing to read there without a text or a PDF, unless the teacher has changed a file that they have, too. */
+	readonly hasTask = $derived.by(() => !!this.task && (account.isTeacher || !!this.task.info.text.trim() || this.task.info.files.length > 0 || this.task.info.conflicts.length > 0));
 	readonly back = $derived.by(() => {
 		if (this.solution) return account.isTeacher ? '#/tasks' : '#/';
 		if (!this.connection) return '#/';
@@ -39,7 +42,8 @@ export class Opened {
 		// From their own copy, teachers go back to the course, as students do.
 		if (account.isTeacher && kind === 'copy' && mine) return '#/tasks';
 		if (account.isTeacher) return task && (kind === 'copy' || kind === 'template' || !mine) ? `#/tasks/${task}` : '#/';
-		return kind === 'copy' ? '#/' : '#/projects';
+		// Also what they have begun among the tasks of a course.
+		return kind === 'copy' || this.connection.info.course ? '#/' : '#/projects';
 	});
 
 	/** What this is, and of which course; null: only in this browser. */
@@ -60,6 +64,7 @@ export class Opened {
 		this.connection = connection;
 		this.task = task;
 		this.solution = solution;
+		this.draft = this.teaches ? new TaskDraft(this.teaches) : null;
 	}
 
 	/** The server has to have the project before it makes something of it. */
@@ -78,6 +83,7 @@ export class Opened {
 	}
 
 	close() {
+		void this.draft?.flush();
 		clearTimeout(this.#timer);
 	}
 }

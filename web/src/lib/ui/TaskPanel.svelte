@@ -7,6 +7,7 @@
 	import { momentOf } from './dates';
 	import Dialog from './Dialog.svelte';
 	import Markdown from './Markdown.svelte';
+	import TaskFiles from './TaskFiles.svelte';
 
 	let { task }: { task: CopyTask } = $props();
 	const info = $derived(task.info);
@@ -55,6 +56,7 @@
 		</div>
 	{/if}
 	{#if info.text}<Markdown text={info.text} />{/if}
+	<TaskFiles task={info.task} files={info.files} />
 	{#if info.team && !account.isTeacher}<p>{m.task_team_text()}</p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	{#if account.isTeacher && task.connection.info.mine}<p class="muted">{m.task_own_text()}</p>

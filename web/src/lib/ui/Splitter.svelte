@@ -93,7 +93,7 @@
 	.splitter {
 		position: relative;
 		display: flex;
-		height: 14px;
+		height: var(--gap);
 		flex: none;
 		align-items: center;
 		justify-content: center;
@@ -102,9 +102,26 @@
 		user-select: none;
 	}
 	.upright {
-		width: 14px;
+		width: var(--gap);
 		height: auto;
 		cursor: col-resize;
+	}
+	/* Easier to catch than it is wide. */
+	.splitter::before {
+		position: absolute;
+		inset: -3px 0;
+		content: '';
+	}
+	.upright::before {
+		inset: 0 -3px;
+	}
+	@media (pointer: coarse) {
+		.splitter::before {
+			inset: -8px 0;
+		}
+		.upright::before {
+			inset: 0 -8px;
+		}
 	}
 	.splitter::after {
 		width: 44px;
@@ -126,7 +143,7 @@
 		/* Everything is in one column there, which scrolls. */
 		.splitter {
 			width: auto;
-			height: 14px;
+			height: var(--gap);
 			visibility: hidden;
 		}
 		.splitter::after {

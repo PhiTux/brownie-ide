@@ -27,6 +27,13 @@ export interface CourseDetails extends Omit<Course, 'members' | 'teachers'> {
 	members: { id: string; name: string; login: string; seen: number }[];
 }
 
+/** A PDF that belongs to the text of a task. */
+export interface TaskFile {
+	id: string;
+	name: string;
+	size: number;
+}
+
 export interface TaskCourse {
 	id: string;
 	name: string;
@@ -44,6 +51,7 @@ export interface CourseTask {
 	task: string;
 	title: string;
 	text: string;
+	files: TaskFile[];
 	/** A software project: students may invite each other. */
 	team: boolean;
 	folder: string | null;
@@ -71,10 +79,22 @@ export interface CourseTask {
 	begun: boolean;
 }
 
+/** What a student has begun among the tasks of a course. Nobody else sees it there. */
+export interface OwnProject {
+	project: string;
+	title: string;
+	folder: string | null;
+	language: Language;
+	opened: number;
+	changed: number;
+	created: number;
+}
+
 export interface TaskDetails {
 	id: string;
 	title: string;
 	text: string;
+	files: TaskFile[];
 	team: boolean;
 	/** The projects. */
 	project: string;

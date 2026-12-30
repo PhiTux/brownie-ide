@@ -2,11 +2,13 @@
 	import { onDestroy } from 'svelte';
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
+	import type { TaskFile } from '../account/teaching';
 	import Markdown from './Markdown.svelte';
 	import MarkdownField from './MarkdownField.svelte';
+	import TaskFiles from './TaskFiles.svelte';
 
-	/** The text of a task, which its teachers can change on the spot. limit: how high it may be. */
-	let { task, title, text, limit, onsaved }: { task: string; title: string; text: string; limit: string; onsaved: () => void } = $props();
+	/** The text of a task with its PDFs, which its teachers can change on the spot. limit: how high it may be. */
+	let { task, title, text, files, limit, onsaved }: { task: string; title: string; text: string; files: TaskFile[]; limit: string; onsaved: () => void } = $props();
 	let editing = $state(false);
 	let draft = $state('');
 	let problem = $state('');
@@ -59,6 +61,7 @@
 			}}>{text ? m.task_text_edit() : m.task_text_add()}</button
 		>
 	{/if}
+	<TaskFiles {task} {files} onchanged={onsaved} />
 </div>
 
 <style>

@@ -256,6 +256,8 @@ zahlen.append({"a": (1, 2)})
 	for (let step = 2; !(await current.textContent())?.includes('konto ='); step++) {
 		await press('Schritt vor');
 		await expect(panel).toContainText(`Schritt ${step} von`);
+		// The number changes at once, the line only when the state is there.
+		await expect(panel).toHaveAttribute('aria-busy', 'false');
 	}
 	await expect(panel.getByRole('listitem').filter({ hasText: 'zahlen' })).toContainText('[3, 1, 2]');
 	await expect(log(page).locator('.later').first()).toContainText('Größe 3');

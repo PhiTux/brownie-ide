@@ -2,12 +2,13 @@
 	import { goto } from '$app/navigation';
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
-	import { listProjects, type Folder, type ServerEntry } from '../account/projects';
+	import { createProject, listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import { sharing } from '../account/sharing.svelte';
-	import { openCopy, titleOf, type Course, type CourseTask } from '../account/teaching';
+	import { openCopy, titleOf, type Course, type CourseTask, type OwnProject } from '../account/teaching';
 	import { account } from '../account/user.svelte';
+	import type { Project } from '../project/project';
 	import ConfirmDialog from './ConfirmDialog.svelte';
-	import { momentOf, shortMomentOf } from './dates';
+	import { dayOf, momentOf, shortMomentOf } from './dates';
 	import FolderDialog from './FolderDialog.svelte';
 	import FolderPath from './FolderPath.svelte';
 	import FolderTree, { isIn, NO_FOLDER, stillThere } from './FolderTree.svelte';
@@ -20,9 +21,11 @@
 	import Menu, { type MenuContent } from './Menu.svelte';
 	import { movable } from './move';
 	import NameDialog from './NameDialog.svelte';
+	import NewProjectDialog from './NewProjectDialog.svelte';
 	import NoDrop from './NoDrop.svelte';
 	import PickProjectDialog from './PickProjectDialog.svelte';
 	import TakeOver from './TakeOver.svelte';
+	import TaskFiles from './TaskFiles.svelte';
 	import TaskFlow from './TaskFlow.svelte';
 	import { noFill } from './noFill';
 
@@ -34,12 +37,15 @@
 	const joinText = $derived(courses?.length ? m.course_join_more() : m.course_join());
 	let folders = $state.raw<Folder[]>([]);
 	let tasks = $state.raw<CourseTask[] | null>(null);
+	/** What the student has begun here without a task. */
+	let own = $state.raw<OwnProject[]>([]);
+	const all = $derived([...(tasks ?? []), ...own]);
 	let chosen = $state<string | null>(null);
 	let search = $state('');
 	let problem = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'join' } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove' | 'restart'; entry: CourseTask } | null
+		{ kind: 'join' | 'new' } | { kind: 'own-rename' | 'own-move' | 'own-delete'; project: OwnProject } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove' | 'restart'; entry: CourseTask } | null
 	>(null);
 	const close = () => (dialog = null);
 	let now = $state(Date.now());
@@ -67,6 +73,7 @@
 		id = course;
 		chosen = course === account.course ? account.taskFolder : null;
 		tasks = null;
+		own = [];
 		folders = [];
 		if (!course) return;
 		void refresh();
@@ -76,11 +83,12 @@
 		const of = id;
 		if (!of) return;
 		try {
-			const answer = await api<{ folders: Folder[]; tasks: CourseTask[] }>('GET', `courses/${of}/tasks`);
+			const answer = await api<{ folders: Folder[]; tasks: CourseTask[]; own: OwnProject[] }>('GET', `courses/${of}/tasks`);
 			if (of !== id) return;
 			folders = answer.folders;
 			tasks = answer.tasks;
-			chosen = stillThere(folders, tasks.map((t) => t.folder), chosen);
+			own = answer.own;
+			chosen = stillThere(folders, all.map((t) => t.folder), chosen);
 		} catch (error) {
 			if (of === id) problem = explain(error);
 		}
@@ -91,27 +99,30 @@
 	const nameOf = (folder: string | null) => folders.find((f) => f.id === folder)?.name;
 	const running = $derived((tasks ?? []).filter((t) => t.published && t.due && t.due > now).sort((a, b) => a.due! - b.due!));
 	/** What was opened last, but only where all tasks are shown. */
-	const recent = $derived(chosen !== null ? [] : (tasks ?? []).filter((t) => t.opened && !running.includes(t)).sort((a, b) => b.opened - a.opened).slice(0, 3));
-	const others = $derived(
+	const recent = $derived(chosen !== null ? [] : all.filter((t) => t.opened && !running.some((r) => r === t)).sort((a, b) => b.opened - a.opened).slice(0, 3));
+	const rest = <T extends CourseTask | OwnProject>(some: T[]) =>
 		inOrder(
-			(tasks ?? []).filter((t) => isIn(folders, t.folder, chosen) && !running.includes(t) && !recent.includes(t)),
+			some.filter((t) => isIn(folders, t.folder, chosen) && !running.some((r) => r === t) && !recent.includes(t)),
 			account.taskSort,
 			(t) => t.title
-		)
-	);
+		);
+	const others = $derived(rest(tasks ?? []));
 	const row = $derived(account.view === 'rows');
 	/** Those that are running are always there, also when they are in another folder. */
 	const groups = $derived(
-		[
-			{ id: 'running', title: m.tasks_running(), list: running },
-			{ id: 'recent', title: m.tasks_recent(), list: recent },
-			{ id: 'others', title: chosen === NO_FOLDER ? m.folder_top() : chosen ? m.tasks_in_folder() : m.tasks_others(), list: others }
-		]
+		(
+			[
+				{ id: 'running', title: m.tasks_running(), list: running },
+				{ id: 'recent', title: m.tasks_recent(), list: recent },
+				{ id: 'others', title: chosen === NO_FOLDER ? m.folder_top() : chosen ? m.tasks_in_folder() : m.tasks_others(), list: others },
+				{ id: 'own', title: m.own_projects(), list: rest(own) }
+			] as { id: string; title: string; list: (CourseTask | OwnProject)[] }[]
+		)
 			.map((group) => ({ ...group, list: group.list.filter((t) => t.title.toLowerCase().includes(search.trim().toLowerCase())) }))
 			.filter((group) => group.list.length)
 	);
 	/** Of the chosen folder, there may be nothing below those that are running. */
-	const empty = $derived(search ? !groups.length : !(tasks ?? []).some((t) => isIn(folders, t.folder, chosen)));
+	const empty = $derived(search ? !groups.length : !all.some((t) => isIn(folders, t.folder, chosen)));
 
 	async function run(what: () => Promise<unknown>) {
 		problem = '';
@@ -122,6 +133,26 @@
 		}
 		await refresh();
 	}
+	const move = (project: string, folder: string | null) => run(() => api('PUT', `courses/${id}/projects/${project}`, { folder }));
+	async function begin(fill: (project: Project) => void, folder: string | null) {
+		problem = '';
+		try {
+			await goto(`#/s/${await createProject(fill, folder, id)}`);
+		} catch (error) {
+			problem = explain(error);
+		}
+	}
+	const openOwnMenu = (project: OwnProject, anchor: HTMLElement) => {
+		menu = {
+			label: m.project_more({ name: project.title }),
+			anchor,
+			main: [
+				{ text: m.action_rename(), run: () => (dialog = { kind: 'own-rename', project }) },
+				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'own-move', project }) }] : []),
+				{ text: m.action_delete(), danger: true, run: () => (dialog = { kind: 'own-delete', project }) }
+			]
+		};
+	};
 	const set = (entry: CourseTask, change: object) => run(() => api('PUT', `tasks/${entry.task}/courses/${id}`, change));
 
 	const join = (code: string) =>
@@ -194,6 +225,20 @@
 <Header />
 <NoDrop />
 
+{#snippet ownCard(p: OwnProject)}
+	<li class={{ row }} {@attach movable(p.project)}>
+		<div class="name">
+			<h3><a href="#/s/{p.project}">{p.title}</a></h3>
+			<div><LanguageLabel language={p.language} /></div>
+			{#if p.folder !== chosen && p.folder}<p class="folder"><FolderIcon />{nameOf(p.folder)}</p>{/if}
+		</div>
+		<p class="muted">{m.own_project()}</p>
+		<p class="muted">{m.card_changed({ day: dayOf(p.changed) })}</p>
+		<div class="buttons"><a class={['button', { small: row }]} href="#/s/{p.project}">{m.task_continue()}</a></div>
+		<button type="button" class="more" aria-label={m.project_more({ name: p.title })} aria-haspopup="menu" onclick={(e) => openOwnMenu(p, e.currentTarget)}><More /></button>
+	</li>
+{/snippet}
+
 {#snippet card(t: CourseTask)}
 	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
 		<div class="name">
@@ -202,6 +247,7 @@
 			{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
 		</div>
 		{#if t.text && !row}<div class="text"><Markdown text={t.text} limit="9.5em" /></div>{/if}
+		{#if t.files.length && !row}<div class="text"><TaskFiles task={t.task} files={t.files} /></div>{/if}
 		{#if t.published || t.due || row}<p class="muted">{t.published || t.due ? dueText(t.due) : ''}</p>{/if}
 		{#if teaching}
 			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
@@ -251,11 +297,11 @@
 		{#if course && (teaching || folders.length)}
 			<FolderTree
 				{folders}
-				contents={(tasks ?? []).map((t) => t.folder)}
+				contents={all.map((t) => t.folder)}
 				bind:chosen
 				all={m.tasks_all()}
 				deleteText={(name) => m.folder_delete_tasks({ name })}
-				onmove={teaching ? (task, folder) => void run(() => api('PUT', `tasks/${task}/courses/${id}`, { folder })) : undefined}
+				onmove={teaching ? (task, folder) => void run(() => api('PUT', `tasks/${task}/courses/${id}`, { folder })) : (project, folder) => void move(project, folder)}
 				change={teaching ? (method, folder, body) => void run(() => api(method, `courses/${id}/folders${folder}`, body)) : undefined}
 			/>
 		{/if}
@@ -269,7 +315,8 @@
 					<div class="actions">
 						<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
 						<ListOptions order="taskSort" />
-						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>{/if}
+						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>
+						{:else}<button type="button" class="button" onclick={() => (dialog = { kind: 'new' })}>{m.own_new()}</button>{/if}
 					</div>
 				{/if}
 			</div>
@@ -279,9 +326,9 @@
 			{:else if tasks}
 				{#each groups as group (group.id)}
 					{#if groups.length > 1 || group.id !== 'others'}<h2>{group.title}</h2>{/if}
-					<ul class={account.view}>{#each group.list as t (t.task)}{@render card(t)}{/each}</ul>
+					<ul class={account.view}>{#each group.list as t ('task' in t ? t.task : t.project)}{#if 'task' in t}{@render card(t)}{:else}{@render ownCard(t)}{/if}{/each}</ul>
 				{/each}
-				{#if empty}<p>{search ? m.home_nothing_found() : tasks.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
+				{#if empty}<p>{search ? m.home_nothing_found() : all.length ? m.tasks_folder_empty() : teaching ? m.tasks_none_teacher() : m.tasks_none()}</p>{/if}
 			{/if}
 		</section>
 	</div>
@@ -290,6 +337,17 @@
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'join'}
 	<NameDialog title={joinText} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
+{:else if dialog?.kind === 'new'}
+	<NewProjectDialog title={m.own_new()} text={m.own_new_text()} {folders} folder={chosen} create={(fill, folder) => void begin(fill, folder)} onclose={close} />
+{:else if dialog?.kind === 'own-rename'}
+	{const { project } = $derived(dialog)}
+	<NameDialog title={m.project_rename()} current={project.title} action={m.action_rename()} ondone={(name) => run(() => api('PUT', `projects/${project.project}/name`, { name }))} onclose={close} />
+{:else if dialog?.kind === 'own-move'}
+	{const { project } = $derived(dialog)}
+	<FolderDialog {folders} current={project.folder} ondone={(folder) => move(project.project, folder)} onclose={close} />
+{:else if dialog?.kind === 'own-delete'}
+	{const { project } = $derived(dialog)}
+	<ConfirmDialog title={m.project_delete()} text={m.project_delete_account({ name: project.title })} onconfirm={() => run(() => api('DELETE', `projects/${project.project}`))} onclose={close} />
 {:else if dialog?.kind === 'pick'}
 	<PickProjectDialog title={m.task_add()} text={[m.task_add_text(), m.task_from_project(), m.task_assign_text()]} action={m.task_add_next()} projects={dialog.projects} folders={dialog.folders} browse ondone={(project) => (dialog = { kind: 'assign', task: project.task! })} onclose={() => dialog?.kind === 'pick' && close()} />
 {:else if dialog?.kind === 'assign'}

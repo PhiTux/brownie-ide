@@ -169,7 +169,10 @@ func (s *Server) projectRoutes() {
 		}, `SELECT p.id, p.kind, p.name, p.changed, p.created, l.folder_id, p.summary, t.id, t.solution_id,
 				(SELECT json_group_array(name) FROM (SELECT DISTINCT c.name FROM tasks made JOIN task_courses tc ON tc.task_id = made.id JOIN courses c ON c.id = tc.course_id WHERE made.origin_id = p.id AND NOT c.archived ORDER BY c.name COLLATE NOCASE))
 			FROM projects p LEFT JOIN placements l ON l.project_id = p.id AND l.user_id = p.owner_id LEFT JOIN tasks t ON t.template_id = p.id
-			WHERE p.owner_id = ?1 AND (p.kind = 'private' OR p.kind = 'copy' AND NOT EXISTS (
+			WHERE p.owner_id = ?1 AND (p.kind = 'private' AND NOT EXISTS (
+				-- Those that a student has begun in a course are there.
+				SELECT 1 FROM course_projects cp JOIN course_members cm ON cm.course_id = cp.course_id AND cm.user_id = ?1
+				JOIN courses c ON c.id = cp.course_id AND NOT c.archived WHERE cp.project_id = p.id) OR p.kind = 'copy' AND NOT EXISTS (
 				-- Copies are with the tasks of a course, as long as there is one.
 				SELECT 1 FROM copies cp JOIN task_courses tc ON tc.task_id = cp.task_id AND tc.published
 				JOIN `+places+` cm ON cm.course_id = tc.course_id AND cm.user_id = ?1
@@ -184,6 +187,8 @@ func (s *Server) projectRoutes() {
 			Folder  *string
 			Summary json.RawMessage
 			State   []byte
+			// Of a student who begins it among the tasks there. Folder is one of the course then.
+			Course string
 		}
 		// Base64 takes a third more.
 		if err := json.NewDecoder(http.MaxBytesReader(c.w, c.Body, maxProjectSize*3/2)).Decode(&in); err != nil {
@@ -207,12 +212,24 @@ func (s *Server) projectRoutes() {
 		if err != nil || incomplete(doc) {
 			return nil, errInvalid
 		}
+		if in.Course != "" {
+			if learns, err := has(s.db, learnsIn, in.Course, c.user.ID); err != nil || !learns {
+				return nil, firstOf(err, errDenied)
+			}
+			if err := s.folderIn(in.Folder, in.Course); err != nil {
+				return nil, err
+			}
+		}
 		id := newID()
 		err = s.inTx(func(tx *sql.Tx) error {
 			if err := s.insertProject(tx, id, c.user.ID, "private", name, doc.EncodeStateAsUpdate(), in.Summary); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(missingTasks+` AND p.id = ?`, id); err != nil {
+				return err
+			}
+			if in.Course != "" {
+				_, err := tx.Exec(`INSERT INTO course_projects (project_id, course_id, folder_id, opened) VALUES (?, ?, ?, ?)`, id, in.Course, in.Folder, now())
 				return err
 			}
 			return place(tx, c.user.ID, id, in.Folder)
@@ -226,6 +243,9 @@ func (s *Server) projectRoutes() {
 		}
 		id := c.PathValue("id")
 		if err := s.noteOpened(c.user.ID, `SELECT task_id FROM copies WHERE project_id = ?1 UNION SELECT id FROM tasks WHERE ?1 IN (template_id, solution_id)`, id); err != nil {
+			return nil, err
+		}
+		if _, err := s.db.Exec(`UPDATE course_projects SET opened = ? WHERE project_id = ? AND project_id IN (SELECT id FROM projects WHERE owner_id = ?)`, now(), id, c.user.ID); err != nil {
 			return nil, err
 		}
 		return s.projectInfo(id, c.user)
@@ -377,7 +397,7 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		Task     *string `json:"task"`
 		// Whether the owner is one.
 		Student bool `json:"student"`
-		// Whose task it is, or belongs to.
+		// Whose task it is, or belongs to, or where a student has begun it.
 		Course *string `json:"course"`
 		// Of a solution: the project it belongs to.
 		Project *string `json:"project"`
@@ -389,7 +409,8 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 	// A solution has the name of its project.
 	err = s.db.QueryRow(`SELECT p.kind, coalesce(main.name, p.name), u.name, u.id, main.id,
 			CASE WHEN p.kind = 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) ELSE (SELECT task_id FROM task_teachers WHERE task_id = t.id AND user_id = ?2 AND ?3) END, t.solution_id, u.role = 'student',
-			(SELECT k.name FROM task_courses tc JOIN courses k ON k.id = tc.course_id WHERE tc.task_id = coalesce(t.id, (SELECT task_id FROM copies WHERE project_id = p.id)))
+			coalesce((SELECT k.name FROM task_courses tc JOIN courses k ON k.id = tc.course_id WHERE tc.task_id = coalesce(t.id, (SELECT task_id FROM copies WHERE project_id = p.id))),
+				(SELECT k.name FROM course_projects cp JOIN courses k ON k.id = cp.course_id AND NOT k.archived JOIN course_members cm ON cm.course_id = k.id AND cm.user_id = p.owner_id WHERE cp.project_id = p.id))
 		FROM projects p JOIN users u ON u.id = p.owner_id
 		LEFT JOIN tasks t ON p.kind IN ('private', 'template') AND t.template_id = p.id OR p.kind = 'solution' AND t.solution_id = p.id
 		LEFT JOIN projects main ON p.kind = 'solution' AND main.id = t.template_id WHERE p.id = ?1`, id, user.ID, user.Role == "teacher").Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Project, &info.Task, &info.Solution, &info.Student, &info.Course)
@@ -401,13 +422,13 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 }
 
 func (s *Server) folderRoutes() {
-	s.foldersAt("/api/folders", loggedIn, "folders", "user_id", "placements", func(c *call) (string, error) { return c.user.ID, nil }, func(string) error { return nil })
-	s.foldersAt("/api/courses/{id}/folders", teachers, "course_folders", "course_id", "task_courses", s.requestedCourse, s.courseChanged)
+	s.foldersAt("/api/folders", loggedIn, "folders", "user_id", []string{"placements"}, func(c *call) (string, error) { return c.user.ID, nil }, func(string) error { return nil })
+	s.foldersAt("/api/courses/{id}/folders", teachers, "course_folders", "course_id", []string{"task_courses", "course_projects"}, s.requestedCourse, s.courseChanged)
 }
 
-// foldersAt has the folders in one of the two tables. contents is the table
-// that tells what is in them. owner is whose folders the request is about.
-func (s *Server) foldersAt(path string, allowed who, table, column, contents string, owner func(c *call) (string, error), changed func(owner string) error) {
+// foldersAt has the folders in one of the two tables. contents are the
+// tables that tell what is in them. owner is whose folders the request is about.
+func (s *Server) foldersAt(path string, allowed who, table, column string, contents []string, owner func(c *call) (string, error), changed func(owner string) error) {
 	// own fails unless that folder is one of them. nil is none.
 	own := func(q querier, whose string, id *string) error {
 		if id == nil {
@@ -511,8 +532,10 @@ func (s *Server) foldersAt(path string, allowed who, table, column, contents str
 				return err
 			}
 			if parent != nil {
-				if _, err := tx.Exec(`UPDATE `+contents+` SET folder_id = ? WHERE folder_id = ?`, parent, id); err != nil {
-					return err
+				for _, contents := range contents {
+					if _, err := tx.Exec(`UPDATE `+contents+` SET folder_id = ? WHERE folder_id = ?`, parent, id); err != nil {
+						return err
+					}
 				}
 			}
 			_, err := tx.Exec(`DELETE FROM `+table+` WHERE id = ?`, id)

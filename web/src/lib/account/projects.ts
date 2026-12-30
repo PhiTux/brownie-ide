@@ -28,20 +28,22 @@ export interface Folder {
 
 export const listProjects = () => api<{ folders: Folder[]; projects: ServerEntry[] }>('GET', 'projects');
 
-async function upload(project: Project, folder: string | null): Promise<string> {
+async function upload(project: Project, folder: string | null, course?: string): Promise<string> {
 	const { id } = await api<{ id: string }>('POST', 'projects', {
 		name: project.name,
 		folder,
+		course,
 		summary: summarize(project),
 		state: toBase64(Y.encodeStateAsUpdate(project.doc))
 	});
 	return id;
 }
 
-export function createProject(fill: (project: Project) => void, folder: string | null = null): Promise<string> {
+/** course: where a student begins it among the tasks. The folder is one of the course then. */
+export function createProject(fill: (project: Project) => void, folder: string | null = null, course?: string): Promise<string> {
 	const project = new Project();
 	fill(project);
-	return upload(project, folder);
+	return upload(project, folder, course);
 }
 
 /** Moves a project from this browser into the account. */
