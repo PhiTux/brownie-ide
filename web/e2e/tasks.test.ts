@@ -784,7 +784,7 @@ test('files dropped on the tasks: it says where they belong', async ({ browser, 
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
 	for (const [person, text] of [[lena, 'Danach machst du daraus hier im Kurs mit „Projekt als Aufgabe hinzufügen“ eine Aufgabe.'], [mira, 'Aufgaben stellt deine Lehrkraft.']] as const) {
 		const page = await school.open(browser, person.login);
-		await page.getByRole('link', { name: 'Aufgaben' }).click();
+		await page.getByRole('link', { name: person === lena ? 'Aufgaben' : 'Kurse', exact: true }).click();
 		await expect(page.getByText('In diesem Kurs gibt es noch keine Aufgabe.')).toBeVisible();
 		const data = await page.evaluateHandle(() => {
 			const data = new DataTransfer();

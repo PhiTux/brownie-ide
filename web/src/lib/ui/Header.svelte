@@ -13,7 +13,7 @@
 		const all = [];
 		if (user.role === 'teacher') all.push({ id: '/', text: m.nav_my_projects() }, { id: '/tasks', text: m.nav_tasks() });
 		if (account.isStaff) all.push({ id: '/courses', text: m.nav_courses() });
-		if (user.role === 'student') all.push({ id: '/', text: m.nav_tasks() }, { id: '/projects', text: m.nav_my_projects() });
+		if (user.role === 'student') all.push({ id: '/', text: m.nav_courses() }, { id: '/projects', text: m.nav_my_projects() });
 		if (account.isStaff) all.push({ id: '/users', text: m.nav_users() });
 		return all;
 	});

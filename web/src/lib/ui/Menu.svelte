@@ -18,6 +18,12 @@
 		current: string;
 		choose: (value: string) => void;
 	}
+	/** Can be on or off, and stays visible. */
+	export interface MenuCheck {
+		text: string;
+		checked: boolean;
+		change: (on: boolean) => void;
+	}
 	export interface MenuContent {
 		label: string;
 		/** What it opened from. */
@@ -25,6 +31,9 @@
 		/** Where on the screen, if not at the anchor. */
 		at?: { x: number; y: number };
 		main: MenuItem[];
+		/** Whether main is shown as buttons, to tell them from the settings below. */
+		buttons?: boolean;
+		checks?: MenuCheck[];
 		/** Shown instead of main, if that is empty. */
 		empty?: string;
 		groups?: MenuGroup[];
@@ -37,7 +46,7 @@
 </script>
 
 <script lang="ts">
-	let { label, anchor, at, main, empty, groups = [], choices = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
+	let { label, anchor, at, main, buttons = false, checks = [], empty, groups = [], choices = [], more = [], onclose }: MenuContent & { onclose: () => void } = $props();
 	let opened = $state<string | null>(null);
 	// svelte-ignore state_referenced_locally
 	const from = anchor;
@@ -102,7 +111,13 @@
 	{ontoggle}
 >
 	<div>
-		{#each main as item, i (i)}{@render entry(item)}{:else}{#if empty}<p>{empty}</p>{/if}{/each}
+		<div class={{ buttons }}>{#each main as item, i (i)}{@render entry(item)}{:else}{#if empty}<p>{empty}</p>{/if}{/each}</div>
+		{#each checks as check (check.text)}
+			<button type="button" role="menuitemcheckbox" class="check" aria-checked={check.checked} onclick={() => check.change(!check.checked)}>
+				<svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" /><path d="M5.500 10.500 8.500 13.500 14.500 7" /></svg>
+				{check.text}
+			</button>
+		{/each}
 		{#each groups as group (group.title)}
 			<button type="button" role="menuitem" class="group" aria-expanded={opened === group.title} onclick={() => (opened = opened === group.title ? null : group.title)}>
 				<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 7 5 3 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" /></svg>
@@ -155,6 +170,47 @@
 	button:focus-visible {
 		background: var(--hover);
 		outline-offset: -3px;
+	}
+	.buttons {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 8px 16px;
+	}
+	.buttons button {
+		min-height: 42px;
+		padding: 6px 14px;
+		border: 1px solid var(--button-line);
+		border-radius: 12px;
+		background: var(--button);
+		font-weight: 600;
+	}
+	.buttons button:is(:hover, :focus-visible) {
+		background: var(--button-hover);
+	}
+	.check {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
+	.check svg {
+		flex: none;
+		fill: none;
+		stroke: var(--strong);
+		stroke-width: 1.5;
+	}
+	.check path {
+		stroke: none;
+		stroke-width: 2.5;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.check[aria-checked='true'] rect {
+		fill: var(--accent);
+		stroke: var(--accent);
+	}
+	.check[aria-checked='true'] path {
+		stroke: var(--on-accent);
 	}
 	.choice {
 		padding: 8px 16px 10px;

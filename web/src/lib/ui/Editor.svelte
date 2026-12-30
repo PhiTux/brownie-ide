@@ -5,6 +5,7 @@
 	import { m } from '../paraglide/messages';
 	import type { Debugger } from '../debugger.svelte';
 	import type { Place } from '../output.svelte';
+	import type { Breakpoints } from '../breakpoints.svelte';
 	import type { Project } from '../project/project';
 	import { createEditor, type CodeLanguage, type Editor, type Mark } from './codemirror';
 	import { scopes } from './theme.svelte';
@@ -18,6 +19,7 @@
 		readonly diagnostics: (Mark & { file: string | null })[];
 		readonly debug: Debugger | null;
 		readonly debugOutdated: boolean;
+		readonly breakpoints: Breakpoints;
 	}
 	/** compile: what else is to happen when the user saves. */
 	let { workspace, language, compile = () => {}, awareness, fixed, empty = m.editor_empty() }: { workspace: Host; language: CodeLanguage; compile?: () => void; awareness?: Awareness; fixed?: boolean; /** What to do while nothing is open. */ empty?: string } = $props();
@@ -33,7 +35,7 @@
 		}
 		let manager = undo.get(text);
 		if (!manager) undo.set(text, (manager = new Y.UndoManager(text)));
-		editor ??= createEditor(host, { compile, language, awareness, fixed });
+		editor ??= createEditor(host, { compile, language, awareness, fixed, toggleBreakpoint: (line) => workspace.active && workspace.breakpoints.toggle(workspace.active, line) });
 		editor.show(text, manager, workspace.active!, m.editor_label({ name: workspace.active! }));
 	});
 	$effect(() => {
@@ -49,6 +51,10 @@
 	$effect(() => {
 		void text;
 		editor?.mark(workspace.diagnostics.filter((d) => d.file === workspace.active));
+	});
+	$effect(() => {
+		void text;
+		editor?.showBreakpoints(workspace.breakpoints.of(workspace.active));
 	});
 	$effect(() => {
 		const { jump } = workspace;

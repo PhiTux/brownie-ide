@@ -284,3 +284,166 @@ test('objects and methods that are called by hand', async ({ page }) => {
 	await expect(panel(page)).toContainText('Konto.einzahlen');
 	await page.screenshot({ path: process.env.SHOT ?? test.info().outputPath('calls.png') });
 });
+
+const dot = (page: Page, line: number) => page.locator('.cm-breakpoints .cm-gutterElement').nth(line - 1);
+const dots = (page: Page) => page.locator('.cm-breakpoint');
+const settled = (page: Page) => expect(panel(page)).toHaveAttribute('aria-busy', 'false');
+const live = async (page: Page) => {
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: 'Live anhalten' }).click();
+	await page.keyboard.press('Escape');
+};
+
+const LOOP = `import java.util.Scanner;
+
+public class Haupt {
+    static int summe;
+
+    public static void main(String[] args) {
+        int[] zahlen = {5, 2, 8};
+        for (int zahl : zahlen) {
+            // dazu
+            dazu(zahl);
+        }
+        System.out.println("Summe " + summe);
+        int alter = new Scanner(System.in).nextInt();
+        System.out.println("Alter " + alter);
+    }
+
+    static void dazu(int zahl) {
+        int vorher = summe;
+        summe = vorher + zahl;
+    }
+}`;
+
+test('a red point: the recording begins there', async ({ page }) => {
+	await open(page, { 'Haupt.java': LOOP.replace(/.*alter.*\n/g, '') });
+	// Next to the head of a method, it goes to the first line in it.
+	await dot(page, 15).click();
+	await expect(dots(page)).toHaveCount(1);
+	await dot(page, 15).hover();
+	await page.mouse.move(0, 0);
+	await dot(page, 15).hover();
+	await expect(dot(page, 15)).toHaveAttribute('title', /Der Debugger beginnt erst ab hier/);
+	await debug(page);
+	await expect(panel(page)).toContainText('Schritt 1 von');
+	await expect(current(page)).toHaveText('        int vorher = summe;');
+	await expect(dot(page, 16)).toHaveClass(/cm-breakpoint/);
+	await expect(panel(page)).toContainText('Haupt.dazu');
+	await press(page, 'Haupt.main Zeile 10');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'zahlen' })).toContainText('int[3]');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'summe' })).toContainText('0');
+	await press(page, 'Bis diese Methode fertig ist');
+	await settled(page);
+	await expect(current(page)).toContainText('for (int zahl');
+	await press(page, 'Debugger schließen');
+
+	// The point moves along with the code, and can be taken away.
+	await page.locator('.cm-line').first().click();
+	await page.keyboard.press('Home');
+	await page.keyboard.press('Enter');
+	await expect(dot(page, 17)).toHaveClass(/cm-breakpoint/);
+	await expect(dots(page)).toHaveCount(1);
+	await dot(page, 17).click();
+	await expect(dots(page)).toHaveCount(0);
+
+	// One that is never reached.
+	await page.keyboard.press('Control+End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('class Nie { void nie() { int x = 1; } }');
+	await page.keyboard.press('F9');
+	await expect(dots(page)).toHaveCount(1);
+	await debug(page);
+	await expect(log(page)).toContainText('an keinem roten Punkt vorbeigekommen');
+});
+
+test('live: the program waits at the red points, and one can go back meanwhile', async ({ page }) => {
+	await open(page, { 'Haupt.java': LOOP });
+	await live(page);
+	await dot(page, 10).click();
+	await debug(page);
+	await expect(panel(page)).toContainText('Das Programm wartet vor dieser Zeile.');
+	await expect(current(page)).toHaveText('            dazu(zahl);');
+	await expect(panel(page)).toContainText('Schritt 1 von 1');
+	await expect(log(page)).not.toContainText('Summe');
+
+	// Into the method, line by line, and back to what was recorded.
+	await press(page, 'Schritt vor');
+	await expect(current(page)).toHaveText('        int vorher = summe;');
+	await settled(page);
+	await expect(panel(page)).toContainText('Schritt 2 von 2');
+	await press(page, 'Schritt zurück');
+	await expect(panel(page)).toContainText('Schon gelaufen');
+	await expect(current(page)).toHaveText('            dazu(zahl);');
+	await settled(page);
+	await press(page, 'Schritt vor');
+	await expect(panel(page)).toContainText('Das Programm wartet vor dieser Zeile.');
+	await settled(page);
+	await press(page, 'Bis diese Methode fertig ist');
+	await expect(current(page)).toContainText('for (int zahl');
+	await settled(page);
+	await press(page, 'Weiter');
+	await expect(current(page)).toHaveText('            dazu(zahl);');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'zahl' }).first()).toContainText('2');
+	await settled(page);
+	// Over the call; what is recorded of it stays.
+	await press(page, 'Nächste Zeile, ohne in aufgerufene Methoden zu gehen');
+	await expect(current(page)).toContainText('for (int zahl');
+	await settled(page);
+
+	// Without the point, it runs on until it needs an input. That can be typed as usual.
+	await dot(page, 10).click();
+	await dot(page, 14).click();
+	await press(page, 'Weiter');
+	await expect(panel(page)).toContainText('Das Programm läuft');
+	await expect(log(page)).toContainText('Summe 15');
+	const input = page.getByRole('textbox', { name: /Eingabe/ });
+	await input.fill('17');
+	await input.press('Enter');
+	await expect(panel(page)).toContainText('Das Programm wartet vor dieser Zeile.');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'alter' })).toContainText('17');
+	await press(page, 'Weiter');
+	await expect(log(page)).toContainText('Alter 17');
+	await expect(panel(page)).not.toContainText('Das Programm wartet');
+	await settled(page);
+	await press(page, 'Zum Anfang');
+	await expect(current(page)).toHaveText('            dazu(zahl);');
+});
+
+test('live: stopping, closing the debugger, and a run longer than the recording', async ({ page }) => {
+	await open(page, {
+		'Haupt.java': `public class Haupt {
+    public static void main(String[] args) {
+        long summe = 0;
+        for (int i = 0; i < 12000; i++) {
+            summe += i;
+        }
+        System.out.println("Summe " + summe);
+    }
+}`
+	});
+	await live(page);
+	// Without a point, it waits at the first line.
+	await debug(page);
+	await expect(current(page)).toHaveText('        long summe = 0;');
+	await press(page, 'Stopp');
+	await expect(log(page)).toContainText('Programm angehalten');
+	await expect(page.getByRole('button', { name: 'Ausführen' })).toBeEnabled();
+	await expect(log(page)).not.toContainText('Summe');
+
+	await dot(page, 7).click();
+	await dot(page, 3).click();
+	await debug(page);
+	await expect(current(page)).toHaveText('        long summe = 0;');
+	await settled(page);
+	await press(page, 'Weiter');
+	await expect(current(page)).toContainText('"Summe "', { timeout: 60_000 });
+	await expect(panel(page)).toContainText('ältere Schritte sind nicht mehr dabei');
+	await expect(panel(page).getByRole('listitem').filter({ hasText: 'summe' })).toContainText('71994000');
+	await settled(page);
+	// It does not wait for somebody who is gone.
+	await press(page, 'Debugger schließen');
+	await expect(log(page)).toContainText('Summe 71994000');
+	await expect(page.getByRole('button', { name: 'Ausführen' })).toBeEnabled();
+	await expect(panel(page)).toHaveCount(0);
+});

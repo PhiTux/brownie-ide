@@ -221,7 +221,7 @@
 	};
 </script>
 
-<svelte:head><title>{m.nav_tasks()} – Brownie</title></svelte:head>
+<svelte:head><title>{account.user?.role === 'student' ? m.nav_courses() : m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
 <NoDrop />
 

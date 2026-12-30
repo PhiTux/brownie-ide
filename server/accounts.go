@@ -573,6 +573,19 @@ func (s *Server) accountRoutes() {
 		return ok, s.startSession(c, created[0].ID, false)
 	})
 
+	s.handle("PUT /api/settings/school", admins, func(c *call) (any, error) {
+		var in struct{ Name string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		name, err := cleanName(in.Name)
+		if err != nil {
+			return nil, err
+		}
+		_, err = s.db.Exec(`UPDATE schools SET name = ? WHERE id = 1`, name)
+		return fields{"name": name}, err
+	})
+
 	s.handle("POST /api/login", anyone, func(c *call) (any, error) {
 		var in struct {
 			Login, Password string

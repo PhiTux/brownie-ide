@@ -5,6 +5,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { importFor, matching, packageParts, parameterText, plainDoc, suggestions, type Suggestion } from '../java/completion';
+import { memberPlace, writeMethod } from '../java/override';
 import { format } from '../java/format';
 import type { CallHint, Completions } from '../runtime/runtime';
 import type { CodeLanguage } from './codemirror';
@@ -15,6 +16,8 @@ import { scopeColors } from './scopes';
 interface Answers {
 	completions(path: string, text: string, offset: number): Promise<Completions | null>;
 	callHint(path: string, text: string, offset: number): Promise<CallHint | null>;
+	/** Methods that can be written at a place in a class, since a superclass or an interface has them. */
+	inherited(path: string, text: string, offset: number): Promise<Suggestion[]>;
 }
 
 export const javaCode = (answers: Answers): CodeLanguage => ({
@@ -22,7 +25,7 @@ export const javaCode = (answers: Answers): CodeLanguage => ({
 	extras: scopeColors,
 	help: (path) =>
 		help({
-			complete: (context) => complete(context, path, answers.completions),
+			complete: (context) => complete(context, path, answers),
 			async hint(text, offset) {
 				const found = await answers.callHint(path, text, offset);
 				return found && { ...found, signatures: found.signatures.map((signature) => signatureOf(signature)) };
@@ -39,7 +42,7 @@ function signatureOf(signature: CallHint['signatures'][number]) {
 const WORD = /[\p{L}\p{N}_$]*$/u;
 const inText = (state: EditorState, pos: number) => /Comment|String|Character|TextBlock/.test(syntaxTree(state).resolveInner(pos, -1).name);
 
-async function complete(context: CompletionContext, path: string, ask: Answers['completions']): Promise<CompletionResult | null> {
+async function complete(context: CompletionContext, path: string, { completions, inherited }: Answers): Promise<CompletionResult | null> {
 	const { state, pos, explicit } = context;
 	if (inText(state, pos)) return null;
 	const line = state.doc.lineAt(pos);
@@ -50,13 +53,15 @@ async function complete(context: CompletionContext, path: string, ask: Answers['
 	if (!explicit && !word && !/(\.|::|@|\bnew |\bimport )$/.test(lead)) return null;
 
 	const text = state.doc.toString();
-	const answer = await ask(path, text, pos);
+	const answer = await completions(path, text, pos);
 	if (!answer || context.aborted) return null;
+	const methods = memberPlace(text, pos) ? await inherited(path, text, pos) : [];
+	if (context.aborted) return null;
 	const own = /^\s*package\s+([\w.]+)/m.exec(text)?.[1] ?? '';
-	const all = suggestions(answer, own);
+	const all = [...methods, ...suggestions(answer, own)];
 	const imported = /^\s*import\s+((?:\w+\.)+)$/.exec(lead);
 	if (imported) for (const name of packageParts(imported[1])) all.push({ name, label: name, detail: '', boost: -10 });
-	return result(all, answer.start, state.sliceDoc(answer.start, pos));
+	return result(all, pos - word.length, word);
 }
 
 /** Also for the letters that follow: they do not need another answer. */
@@ -88,14 +93,20 @@ function option(suggestion: Suggestion): Option {
 		info: doc,
 		apply: (view, completion, from, to) => insert(view, completion, suggestion, from, to),
 		deprecated: suggestion.deprecated,
-		more: suggestion.call !== undefined || suggestion.from !== undefined
+		more: suggestion.call !== undefined || suggestion.from !== undefined || suggestion.method !== undefined
 	};
 }
 
-function insert(view: EditorView, completion: Completion, { name, call, from: origin }: Suggestion, from: number, to: number) {
+function insert(view: EditorView, completion: Completion, { name, call, from: origin, method }: Suggestion, from: number, to: number) {
 	const { state } = view;
 	// The rest of a word the cursor is in goes too.
 	to += /^[\p{L}\p{N}_$]*/u.exec(state.sliceDoc(to, Math.min(to + 200, state.doc.length)))![0].length;
+	const member = method && memberPlace(state.doc.toString(), from);
+	if (method && member) {
+		const { changes, cursor } = writeMethod(state.doc.toString(), member.start, to, method);
+		view.dispatch({ changes, selection: { anchor: cursor }, scrollIntoView: true, userEvent: 'input.complete', annotations: pickedCompletion.of(completion) });
+		return;
+	}
 	const added = origin === undefined ? null : importFor(state.doc.toString(), name, origin);
 	const written = added && 'qualified' in added ? added.qualified : name;
 	const parentheses = call !== undefined && state.sliceDoc(to, to + 1) !== '(';

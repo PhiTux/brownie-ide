@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 /**
  * System.in of the project, in place of the class with this name in the runtime
  * (see input.ts). It does the same, and also tells the page when the program has
- * to wait for something to be typed.
+ * to wait for something to be typed. Commands for the recorder come the same way.
  */
 final class UserInput extends InputStream {
 	/** Where the runtime sends its answers, each with its length before it. It ignores events that it does not know. */
@@ -21,9 +21,23 @@ final class UserInput extends InputStream {
 	private byte[] data = new byte[0];
 	private int at;
 	private boolean ended;
-	private OutputStream control;
+	private static OutputStream control;
 
-	synchronized void push(byte[] more) {
+	/** Begins what is not for the program, but for the recorder. Nobody can type it. */
+	private static final String COMMAND = "\0debugger\n";
+
+	void push(byte[] more) {
+		if (more.length > 0 && more[0] == 0) {
+			String text = new String(more, StandardCharsets.UTF_8);
+			if (text.startsWith(COMMAND)) {
+				Recorder.control(text.substring(COMMAND.length()));
+				return;
+			}
+		}
+		append(more);
+	}
+
+	private synchronized void append(byte[] more) {
 		byte[] all = new byte[data.length - at + more.length];
 		System.arraycopy(data, at, all, 0, data.length - at);
 		System.arraycopy(more, 0, all, data.length - at, more.length);
@@ -57,7 +71,7 @@ final class UserInput extends InputStream {
 	public synchronized int read(byte[] target, int offset, int length) throws IOException {
 		if (offset < 0 || length < 0 || length > target.length - offset) throw new IndexOutOfBoundsException();
 		if (length == 0) return 0;
-		if (at == data.length && !ended) tell();
+		if (at == data.length && !ended) tell(WAITING);
 		while (at == data.length && !ended) {
 			try {
 				wait();
@@ -79,12 +93,12 @@ final class UserInput extends InputStream {
 	}
 
 	/** In one piece, so that nothing gets between. What was printed before it is there first. */
-	private void tell() {
+	static synchronized void tell(byte[] event) {
 		System.out.flush();
 		System.err.flush();
 		try {
 			if (control == null) control = new FileOutputStream(CONTROL);
-			control.write(ByteBuffer.allocate(4 + WAITING.length).putInt(WAITING.length).put(WAITING).array());
+			control.write(ByteBuffer.allocate(4 + event.length).putInt(event.length).put(event).array());
 		} catch (IOException e) {
 			// The program can still be given something, only nobody is told.
 		}

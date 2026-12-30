@@ -316,7 +316,7 @@ def _shadowed(directory):
     return [name for name in sys.modules if name.partition(".")[0] in names and name != "__main__" and not _is_of_project(sys.modules[name])]
 
 
-def run(path, record=False, everywhere=False):
+def run(path, record=False, everywhere=False, points="{}", live=False):
     """Returns how it ended, or something to wait for if the program uses await."""
     path = f"{PROJECT}/{path}"
     directory = os.path.dirname(path)
@@ -347,8 +347,12 @@ def run(path, record=False, everywhere=False):
             code = compile(source, path, "exec", _AWAIT, dont_inherit=True)
         return iter([code])
 
-    own = (lambda name: name.startswith(PROJECT + "/")) if everywhere else (lambda name: os.path.dirname(name) == directory)
-    return _guard(compiled, main.__dict__, own if record else None, restore)
+    points = {f"{PROJECT}/{name}": lines for name, lines in json.loads(points).items()}
+
+    def own(name):
+        return name.startswith(PROJECT + "/") if everywhere else os.path.dirname(name) == directory or name in points
+
+    return _guard(compiled, main.__dict__, (lambda: brownie_recorder.Recorder(own, points, live)) if record else None, restore)
 
 
 _incomplete = object()
@@ -373,9 +377,9 @@ def evaluate(source):
     return _guard(lambda: codes, sys.modules["__main__"].__dict__, None, lambda: None, several=True)
 
 
-def _guard(compiled, namespace, own, restore, several=False):
+def _guard(compiled, namespace, recorded, restore, several=False):
     global recorder
-    recorder = brownie_recorder.Recorder(own) if own else None
+    recorder = recorded() if recorded else None
     note_files()
     if recorder:
         brownie_io.flush()

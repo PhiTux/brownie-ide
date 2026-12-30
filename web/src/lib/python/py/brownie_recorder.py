@@ -3,6 +3,9 @@
 It uses sys.monitoring, so a program may have a trace function of its own.
 Each step keeps which functions were active and their variables. Objects are
 kept once for each time they have changed.
+
+If the user has put points next to lines, it begins there. And the program can
+wait at a line until the page says how far to go on.
 """
 
 import ast
@@ -15,6 +18,7 @@ import zlib
 from bisect import bisect_right
 from collections import deque
 
+import brownie_host as host  # made in worker.ts
 import brownie_io
 
 MAX_STEPS = 10_000
@@ -25,6 +29,9 @@ MAX_ELEMENTS = 100
 MAX_OBJECTS = 1000
 MAX_TEXT = 300
 MAX_PICTURES = 60_000_000
+
+#: Seconds after which a program that does not wait looks for what the page wants.
+POLL = 0.1
 
 _monitoring = sys.monitoring
 _TOOL = _monitoring.DEBUGGER_ID
@@ -68,9 +75,21 @@ class _Known:
 
 
 class Recorder:
-    def __init__(self, wanted):
+    def __init__(self, wanted, points=None, live=False):
+        """points: lines by the name of their file. live: whether the program waits at them, or at once if there are none."""
         #: Tells of the name of a file whether its lines are to be recorded.
         self._wanted = wanted
+        self._points = {}
+        self._mark(points or {})
+        self._live = live
+        self._recording = not self._points
+        #: It waits at the next line with no more active functions than this.
+        self._until = sys.maxsize if live and self._recording else 0
+        self._waits = False
+        self._polled = 0.0
+        self._dropped = False
+        #: What a window has shown before it began.
+        self._shown = None
         self._files = {}
         self.steps = []
         self.end = None
@@ -132,6 +151,21 @@ class Recorder:
         if not wanted:
             return _monitoring.DISABLE
         begin = time.perf_counter()
+        if self._live and begin - self._polled > POLL:
+            self._polled = begin
+            self._listen()
+        marked = line in self._points.get(name, ())
+        if not self._recording:
+            if not marked:
+                if code.co_name == "<module>":
+                    self._modules.setdefault(name, frame.f_globals)
+                return None
+            self._recording = True
+            if self._shown:
+                self.picture(*self._shown)
+                self._shown = None
+        elif self._live and (len(self.steps) >= MAX_STEPS or self.effort > MAX_EFFORT):
+            self._drop()
         try:
             stack = self._stack
             if not stack or stack[-1].frame is not frame:
@@ -140,10 +174,62 @@ class Recorder:
             self._take()
         finally:
             self.effort += time.perf_counter() - begin
-        if len(self.steps) >= MAX_STEPS:
+        if self._live:
+            if marked or len(self._stack) <= self._until:
+                self._wait()
+        elif len(self.steps) >= MAX_STEPS:
             self._finish("steps")
         elif self.effort > MAX_EFFORT:
             self._finish("time")
+
+    def _drop(self):
+        """Gives up all steps, to have room for others. Only while the user is there it goes on without an end."""
+        self._dropped = True
+        self.steps.clear()
+        self._stack.clear()
+        self._known.clear()
+        self._numbers.clear()
+        self.effort = 0.0
+        del self._pictures[:-1]
+        self._picture_steps[:] = [0] * len(self._pictures)
+        self._picture_bytes = sum(len(picture[2]) for picture in self._pictures)
+
+    def _wait(self):
+        """Until the page says how far to go on. It can ask for the steps meanwhile."""
+        brownie_io.flush()
+        self._waits = True
+        host.paused(self.summary())
+        try:
+            while self._waits:
+                self._listen()
+                if self._waits:
+                    brownie_io.pause(30)
+        except KeyboardInterrupt:
+            # What it does to end is not of interest any more.
+            self._live = self._waits = False
+            raise
+
+    def _listen(self):
+        for wish in json.loads(host.wishes()):
+            if "go" in wish:
+                self._until = wish["go"]
+                self._waits = False
+            else:
+                self._mark({f"/project/{path}": lines for path, lines in wish["points"].items()})
+                self._live = wish["live"]
+
+    def _mark(self, points):
+        """One at a line without code goes to the next that has some. The page is told where they are then."""
+        self._points = {}
+        moved = {}
+        for name, lines in points.items():
+            known = _code_lines(name)
+            found = {line: known(line) for line in lines}
+            self._points[name] = {line for line in found.values() if line}
+            moved[name.removeprefix("/project/")] = [found[line] or line for line in lines]
+        self._points = {name: lines for name, lines in self._points.items() if lines}
+        if moved:
+            host.points(json.dumps(moved))
 
     def _follow(self, frame):
         stack = self._stack
@@ -176,7 +262,8 @@ class Recorder:
         if code.co_name == "<module>":
             names = self._names_of(code.co_filename)
             self._modules.setdefault(code.co_filename, frame.f_globals)
-        self._stack.append(_Frame(frame, self._uids, names))
+        self._stack.append(entry := _Frame(frame, self._uids, names))
+        entry.line = frame.f_lineno or 0
 
     def _names_of(self, file):
         """What a file calls variables: names it gives values to, not those it imports."""
@@ -415,6 +502,10 @@ class Recorder:
         """What a window shows from the next step on."""
         if self.end or self._picture_bytes > MAX_PICTURES:
             return
+        if not self._recording:
+            data = pixels()
+            self._shown = (width, height, lambda: data)
+            return
         begin = time.perf_counter()
         step = len(self.steps)
         data = pixels()
@@ -448,7 +539,7 @@ class Recorder:
     # ---- afterwards ----
 
     def summary(self):
-        return json.dumps({"steps": len(self.steps), "end": self.end, "depth": [len(step[0]) for step in self.steps], "pictures": bool(self._pictures)})
+        return json.dumps({"steps": len(self.steps), "end": self.end, "depth": [len(step[0]) for step in self.steps], "pictures": bool(self._pictures), "dropped": self._dropped, "armed": bool(self._points)})
 
     def state(self, number):
         frames, statics, out, err = self.steps[number]
@@ -505,6 +596,40 @@ class Recorder:
 
     def pixels(self, at):
         return zlib.decompress(self._pictures[at][2])
+
+
+def _code_lines(name):
+    """Gives, for a line of a file, the first from there on at which Python can wait, or None."""
+    try:
+        with open(name, "rb") as file:
+            source = file.read()
+        tree = ast.parse(source)
+        todo = [compile(source, name, "exec", ast.PyCF_ALLOW_TOP_LEVEL_AWAIT, dont_inherit=True)]
+    except (OSError, SyntaxError, ValueError, RecursionError):
+        return lambda line: None
+    lines = set()
+    while todo:
+        code = todo.pop()
+        lines.update(line for _, _, line in code.co_lines() if line)
+        todo.extend(constant for constant in code.co_consts if isinstance(constant, types.CodeType))
+    # Who marks the head of a function means the function, not the moment in which it is defined.
+    heads = {}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = node.body
+            if len(body) > 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                body = body[1:]
+            for line in range(min([node.lineno, *(other.lineno for other in node.decorator_list)]), body[0].lineno):
+                heads[line] = body[0].lineno
+
+    def find(line):
+        for _ in range(len(heads) + 1):
+            line = min((other for other in lines if other >= heads.get(line, line)), default=None)
+            if line not in heads:
+                break
+        return line
+
+    return find
 
 
 class _Missing:

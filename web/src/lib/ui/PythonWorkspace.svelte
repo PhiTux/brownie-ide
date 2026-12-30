@@ -4,6 +4,7 @@
 	import { m } from '../paraglide/messages';
 	import { isPython, PythonWorkspace } from '../python/workspace.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import { debugLive } from '../debugger.svelte';
 	import DebugPanel from './DebugPanel.svelte';
 	import Editor from './Editor.svelte';
 	import FileTree from './FileTree.svelte';
@@ -78,13 +79,37 @@
 	}
 
 	function openDebugMenu(anchor: HTMLElement) {
-		const { program, debugEverywhere, paths } = workspace;
+		const { program, paths } = workspace;
 		menu = {
 			label: m.debug_title(),
 			anchor,
+			buttons: true,
 			main: [
-				...(program ? [{ text: m.python_debug_run({ name: program }), run: () => void workspace.run(program, { debug: true }) }] : []),
-				...(paths.some((path) => isPython(path) && path.includes('/')) ? [{ text: debugEverywhere ? m.python_debug_here() : m.python_debug_everywhere(), run: () => (workspace.debugEverywhere = !debugEverywhere) }] : [])
+				...(program ? [{ text: m.python_debug_run({ name: program }), run: () => void workspace.run(program, { debug: true }) }] : [])
+			],
+			checks: paths.some((path) => isPython(path) && path.includes('/'))
+				? [
+						{
+							text: m.python_debug_everywhere(),
+							get checked() {
+								return workspace.debugEverywhere;
+							},
+							change: (on: boolean) => (workspace.debugEverywhere = on)
+						}
+					]
+				: [],
+			choices: [
+				{
+					title: m.debug_way(),
+					options: [
+						{ value: 'whole', text: m.debug_way_whole() },
+						{ value: 'live', text: m.debug_way_live() }
+					],
+					get current() {
+						return debugLive.on ? 'live' : 'whole';
+					},
+					choose: (value: string) => (debugLive.on = value === 'live')
+				}
 			]
 		};
 	}
@@ -143,7 +168,8 @@
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.python_failed() : m.runtime_unsupported();
 		if (packages.length) return m.python_packages_loading({ names: packages.join(', ') });
 		if (workspace.waiting) return m.python_waiting();
-		if (workspace.recording) return m.python_recording();
+		if (workspace.debug?.live === 'paused') return m.debug_waiting();
+		if (workspace.recording && !debugLive.on) return m.python_recording();
 		return workspace.running === 'program' ? m.runtime_running() : null;
 	});
 </script>

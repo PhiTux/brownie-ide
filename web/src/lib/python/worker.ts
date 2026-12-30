@@ -5,7 +5,7 @@
 import { Fonts } from './fonts';
 import type { PyodideAPI } from './pyodide';
 import { createScreen } from './screen';
-import { INPUT, Messages, Picture, Ring, type Shared, type WindowEvent } from './shared';
+import { INPUT, Messages, Picture, Ring, type DebugWish, type Shared, type WindowEvent } from './shared';
 import { guardStack } from './stack';
 import { loadPackages, loadTkinter, startPyodide } from './start';
 
@@ -14,7 +14,7 @@ const modules = import.meta.glob<string>('./py/brownie_*.py', { query: '?raw', i
 export type Request =
 	| { type: 'start'; base: string; version: string; packages: string; shared: Shared; size: { width: number; height: number }; language: string }
 	| { type: 'files'; changed: Record<string, Uint8Array | string>; removed: string[]; /** All, also those that are empty. */ directories: string[] }
-	| { type: 'run'; path: string; record: boolean; everywhere: boolean }
+	| { type: 'run'; path: string; record: boolean; everywhere: boolean; points: Record<string, number[]>; live: boolean }
 	| { type: 'evaluate'; source: string }
 	| { type: 'complete'; text: string }
 	| { type: 'step'; number: number }
@@ -54,7 +54,11 @@ export type Answer =
 	| { type: 'caption'; text: string }
 	| { type: 'cursor'; name: string }
 	| { type: 'image'; data: Uint8Array; title: string; slot: number }
-	| { type: 'sound' };
+	| { type: 'sound' }
+	/** The program waits for the user in the debugger. */
+	| { type: 'paused'; recording: string }
+	/** Where the points of the debugger really are. */
+	| { type: 'points'; points: string };
 
 const post = (answer: Answer, transfer: Transferable[] = []) => (postMessage as (message: Answer, transfer: Transferable[]) => void)(answer, transfer);
 
@@ -96,10 +100,18 @@ function keep(events: WindowEvent[], event: WindowEvent) {
 	events.push(event);
 }
 
-function pump() {
+/** What the page has wanted of the debugger. Steps are answered at once. */
+let wishes: DebugWish[] = [];
+
+function receive() {
 	for (const { kind, data } of input.read()) {
 		if (kind === INPUT.line) lines.push(new TextDecoder().decode(data));
 		else if (kind === INPUT.end) ended = true;
+		else if (kind === INPUT.debug) {
+			const wish = JSON.parse(new TextDecoder().decode(data)) as DebugWish;
+			if ('step' in wish) post({ type: 'answer', id: wish.id, value: recorded(wish.step) });
+			else wishes.push(wish);
+		}
 		else {
 			const event = JSON.parse(new TextDecoder().decode(data)) as WindowEvent;
 			if (event.type === 'quit') quit = true;
@@ -107,6 +119,10 @@ function pump() {
 			else screen.send(event);
 		}
 	}
+}
+
+function pump() {
+	receive();
 	if (screen.sounding !== sounding) {
 		sounding = screen.sounding;
 		if (sounding) post({ type: 'sound' });
@@ -131,6 +147,13 @@ const host = {
 		return Atomics.compareExchange(shared.interrupt, 0, 2, 0) === 2;
 	},
 	pump,
+	paused: (recording: string) => post({ type: 'paused', recording }),
+	points: (points: string) => post({ type: 'points', points }),
+	/** As JSON. */
+	wishes(): string {
+		receive();
+		return JSON.stringify(wishes.splice(0));
+	},
 	/** undefined: there is none yet. */
 	line: () => lines.shift() ?? (ended ? '' : undefined),
 	waiting: (on: boolean) => post({ type: 'waiting', on }),
@@ -227,8 +250,23 @@ async function install() {
 	else required = text;
 }
 
+/** What there was at a step. */
+function recorded(step: number) {
+	const recorder = runner.recorder;
+	if (!recorder) return null;
+	const state = JSON.parse(recorder.state(step));
+	const at = recorder.picture_at(step)?.toJs();
+	if (at) {
+		const [number, width, height] = at as number[];
+		state.picture = { width, height, pixels: recorder.pixels(number).toJs() };
+	}
+	return state;
+}
+
 async function finish(result: string | (Promise<string> & { destroy?(): void })): Promise<Ended> {
 	const answer = JSON.parse(typeof result === 'string' ? result : await result) as Ended;
+	// The page may still wait for a step.
+	receive();
 	if (answer.status === 'incomplete') return { ...answer, window: alive };
 	alive = !!answer.window;
 	const [changed, removed] = JSON.parse(runner.changed_files()) as [string[], string[]];
@@ -242,6 +280,7 @@ function begin() {
 	input.ring.clear();
 	audio.clear();
 	lines.length = 0;
+	wishes = [];
 	ended = quit = sounding = false;
 	picture = null;
 	runner.again();
@@ -295,7 +334,7 @@ async function handle(request: Request): Promise<unknown> {
 				await need(JSON.parse(runner.imports([PROJECT + request.path])));
 				// While packages were loading, it could be stopped, too.
 				if (Atomics.compareExchange(shared.interrupt, 0, 2, 0) === 2) return { status: 'stopped', error: null } satisfies Ended;
-				return finish(runner.run(request.path, request.record, request.everywhere));
+				return finish(runner.run(request.path, request.record, request.everywhere, JSON.stringify(request.points), request.live));
 			});
 		case 'evaluate':
 			return running(async () => {
@@ -305,17 +344,8 @@ async function handle(request: Request): Promise<unknown> {
 			});
 		case 'complete':
 			return JSON.parse(runner.complete(request.text));
-		case 'step': {
-			const recorder = runner.recorder;
-			if (!recorder) return null;
-			const state = JSON.parse(recorder.state(request.number));
-			const at = recorder.picture_at(request.number)?.toJs();
-			if (at) {
-				const [number, width, height] = at as number[];
-				state.picture = { width, height, pixels: recorder.pixels(number).toJs() };
-			}
-			return state;
-		}
+		case 'step':
+			return recorded(request.number);
 	}
 }
 

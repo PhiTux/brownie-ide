@@ -19,9 +19,14 @@ export interface Suggestion {
 	from?: string;
 	doc?: string;
 	deprecated?: boolean;
+	/** A method of a superclass or an interface, to be written into the class. */
+	method?: { head: string; body: string; imports: { name: string; from: string }[] };
 }
 
 const packages = Object.entries(jdk).map(([name, types]) => ({ name, types: types.split(' ') }));
+
+/** The packages of the JDK with a type of this name, the more usual ones first. */
+export const packagesOf = (name: string) => packages.filter(({ types }) => types.includes(name)).map((p) => p.name);
 
 const STATEMENTS = 'if else for while do switch case default break continue return new this super true false null try catch finally throw final var instanceof';
 const TYPES = 'int double boolean char long float short byte';

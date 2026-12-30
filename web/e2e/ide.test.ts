@@ -524,6 +524,76 @@ test('what is no project is refused with a reason', async ({ page }) => {
 	await expect(page.getByRole('alert')).toContainText('keine Quelltexte in Java oder Python');
 });
 
+test('suggestions for methods of superclasses and interfaces', async ({ page }) => {
+	await open(page, {
+		'Form.java': `public abstract class Form {
+    protected String name;
+    /** Wie groß sie ist. */
+    public abstract double berechneFlaeche(int stellen);
+    protected abstract void male(String farbe);
+    public void bewege() { }
+    public final void bleibe() { }
+}`,
+		'Kreis.java': `public class Kreis extends Form implements java.awt.event.ActionListener {
+    private int radius;
+
+}`
+	});
+	const popup = page.locator('.cm-tooltip-autocomplete');
+	const accept = async () => {
+		await page.waitForTimeout(150);
+		await page.keyboard.press('Enter');
+	};
+	const code = () => page.locator('.cm-content').evaluate((content) => [...content.querySelectorAll('.cm-line')].map((line) => line.textContent).join('\n'));
+	await classBox(page, 'Kreis').click();
+	await page.locator('.cm-line').nth(2).click();
+
+	// Without a word, those that are still missing come first.
+	await page.keyboard.type('    ');
+	await page.keyboard.press('Control+Space');
+	await expect(popup.getByRole('option').first()).toBeVisible();
+	await expect(popup).toContainText('male(String farbe)');
+	await expect(popup).toContainText('actionPerformed(ActionEvent)');
+	await expect(popup).toContainText('bewege()');
+	await expect(popup).not.toContainText('bleibe()');
+	await page.keyboard.press('Escape');
+
+	await page.keyboard.type('ber');
+	await expect(popup.getByRole('option').first()).toContainText('berechneFlaeche(int stellen)');
+	await expect(page.locator('.cm-completionInfo')).toContainText('Wie groß sie ist.');
+	await accept();
+	await page.keyboard.type('return 1;');
+	expect(await code()).toContain('    @Override\n    public double berechneFlaeche(int stellen) {\n        return 1;\n    }');
+
+	// Who has begun to write it gets the rest.
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('protected void mal');
+	await expect(popup.getByRole('option').first()).toContainText('male(String farbe)');
+	await accept();
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('action');
+	await expect(popup.getByRole('option').first()).toContainText('actionPerformed');
+	await accept();
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await page.keyboard.type('bew');
+	await expect(popup.getByRole('option').first()).toContainText('bewege()');
+	await accept();
+	const written = await code();
+	expect(written).toContain('    @Override\n    protected void male(String farbe) {\n');
+	expect(written).toContain('import java.awt.event.ActionEvent;');
+	expect(written).toContain('    public void actionPerformed(ActionEvent e) {');
+	expect(written).toContain('        super.bewege();');
+	expect(written.match(/protected void/g)).toHaveLength(1);
+	await page.getByRole('button', { name: 'Übersetzen' }).click();
+	await expect(log(page)).toContainText('Übersetzt: 2 Klassen, keine Fehler');
+});
+
 test('suggestions while typing, also in code with mistakes', async ({ page }) => {
 	await open(page, {
 		'Lampe.java': `public class Lampe {
@@ -794,17 +864,65 @@ test('the code can be made larger and smaller', async ({ page }) => {
 	await expect(page.locator('.cm-content')).toContainText('// noch da');
 });
 
-test('full screen, also on the way back to the overview', async ({ page }) => {
+test('full screen, also on the way back to the overview', async ({ page, browserName }) => {
 	await open(page, { 'A.java': 'public class A { }' });
 	const full = () => page.evaluate(() => !!document.fullscreenElement);
 	await page.getByRole('button', { name: 'Vollbild', exact: true }).click();
 	const leave = page.getByRole('button', { name: 'Vollbild beenden' });
 	await expect(leave).toBeVisible();
 	expect(await full()).toBe(true);
+	// Escape ends it, but first it closes what is open. In Firefox, the page does not get the key.
+	await page.locator('.cm-content').click();
+	await page.keyboard.press('Control+f');
+	await expect(page.locator('.cm-find')).toBeVisible();
+	await page.keyboard.press('Escape');
+	if (browserName === 'chromium') {
+		await expect(page.locator('.cm-find')).toHaveCount(0);
+		expect(await full()).toBe(true);
+		await page.keyboard.press('Escape');
+	}
+	await expect.poll(full).toBe(false);
+	await page.getByRole('button', { name: 'Vollbild', exact: true }).click();
+	await expect.poll(full).toBe(true);
 	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
 	await expect(page.getByRole('heading', { name: 'Java und Python' })).toBeVisible();
 	await leave.click();
 	await expect(leave).toHaveCount(0);
 	await expect.poll(full).toBe(false);
 	await expect(page.getByRole('button', { name: 'Vollbild' })).toHaveCount(0);
+});
+
+test('finding and replacing in the code', async ({ page }) => {
+	await open(page, { 'A.java': 'public class A {\n    int zahl = 1;\n    int Zahl2 = zahl + zahl;\n}' });
+	await page.locator('.cm-content').click();
+	await page.keyboard.press('Control+f');
+	const bar = page.getByRole('search');
+	const find = bar.getByRole('searchbox', { name: 'Suchen' });
+	await expect(find).toBeFocused();
+	await page.keyboard.type('zahl');
+	await expect(bar.getByRole('status')).toHaveText(/ von 4$/);
+	await expect(page.locator('.cm-searchMatch')).toHaveCount(4);
+	await bar.getByRole('button', { name: 'Groß- und Kleinschreibung beachten' }).click();
+	await expect(bar.getByRole('status')).toHaveText(/ von 3$|^3$/);
+	await page.keyboard.press('Enter');
+	await page.keyboard.press('Enter');
+	await expect(bar.getByRole('status')).toHaveText(/ von 3$/);
+	await bar.getByRole('searchbox', { name: 'Ersetzen durch' }).fill('wert');
+	await bar.getByRole('button', { name: 'Alle ersetzen' }).click();
+	await expect(page.locator('.cm-content')).toContainText('int Zahl2 = wert + wert;');
+	await expect(bar.getByRole('status')).toHaveText('Kein Treffer');
+
+	// With groups, also in what replaces it.
+	await bar.getByRole('button', { name: 'Regulärer Ausdruck' }).click();
+	await find.fill('(wert');
+	await expect(bar.getByRole('status')).toHaveText('Ungültig');
+	await find.fill('(wert) \\+ \\w+');
+	await expect(bar.getByRole('status')).toHaveText('1 von 1');
+	await bar.getByRole('searchbox', { name: 'Ersetzen durch' }).fill('$1 * 2');
+	await bar.getByRole('button', { name: 'Ersetzen', exact: true }).click();
+	await expect(page.locator('.cm-content')).toContainText('int Zahl2 = wert * 2;');
+	await find.focus();
+	await page.keyboard.press('Escape');
+	await expect(bar).toHaveCount(0);
+	await expect(page.locator('.cm-content')).toBeFocused();
 });

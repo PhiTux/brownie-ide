@@ -35,7 +35,13 @@
 	}
 </script>
 
-<svelte:window onkeydown={(e) => large && e.key === 'Escape' && (large = false)} />
+<svelte:window
+	onkeydown={(e) => {
+		if (!large || e.key !== 'Escape') return;
+		large = false;
+		e.preventDefault();
+	}}
+/>
 
 <section class={['card', { large }]} aria-label={m.python_graphics()}>
 	<header>

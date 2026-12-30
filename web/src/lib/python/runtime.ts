@@ -2,7 +2,7 @@
 // and passes on what comes from it.
 
 import { asset } from '$app/paths';
-import { createShared, INPUT, Messages, Picture, Ring, signal, type Shared, type WindowEvent } from './shared';
+import { createShared, INPUT, Messages, Picture, Ring, signal, type DebugWish, type Shared, type WindowEvent } from './shared';
 import { Speaker } from './speaker';
 import type { Answer, Ended, Mistake, Request } from './worker';
 import type { Place } from './start';
@@ -24,6 +24,10 @@ export interface PythonEvents {
 	onCursor(name: string): void;
 	/** A picture (PNG). One with the same slot, if that is not negative, is a newer version of it. */
 	onImage(data: Uint8Array, title: string, slot: number): void;
+	/** The program waits for the user in the debugger. recording: as brownie_recorder.py describes it. */
+	onPaused(recording: string): void;
+	/** Where the points of the debugger really are, by file. */
+	onPoints(points: Record<string, number[]>): void;
 	/** Python was started again, so everything that was in it is gone. */
 	onRestart(reason: 'stopped' | 'crashed'): void;
 }
@@ -61,6 +65,8 @@ export class Python {
 	#made = '';
 	#timer: ReturnType<typeof setInterval> | undefined;
 	#running = false;
+	/** Whether the program waits for the user in the debugger, and listens meanwhile. */
+	#paused = false;
 	#closed = false;
 
 	private constructor(private readonly events: PythonEvents) {}
@@ -121,6 +127,11 @@ export class Python {
 				return events.onCursor(message.name);
 			case 'image':
 				return events.onImage(message.data, message.title, message.slot);
+			case 'paused':
+				this.#paused = true;
+				return events.onPaused(message.recording);
+			case 'points':
+				return events.onPoints(JSON.parse(message.points));
 			case 'sound':
 				this.#speaker ??= new Speaker();
 				return this.#speaker.play(this.#shared.audio);
@@ -142,6 +153,7 @@ export class Python {
 		this.#read();
 		this.#rest();
 		this.#worker.terminate();
+		this.#paused = false;
 		this.#speaker?.stop();
 		const waiting = [...this.#waiting.values()];
 		this.#waiting.clear();
@@ -181,7 +193,7 @@ export class Python {
 			for (const [path, data] of Object.entries(ended.files?.changed ?? {})) this.#files.set(path, data);
 			return ended;
 		} finally {
-			this.#running = false;
+			this.#running = this.#paused = false;
 			// Its buttons may still print something.
 			if (!window) this.#rest();
 			if (!this.#closed) this.#read();
@@ -189,9 +201,9 @@ export class Python {
 		}
 	}
 
-	/** everywhere: whether files in other directories are recorded, too. */
-	run(path: string, { record = false, everywhere = false } = {}): Promise<Ended> {
-		return this.#run({ type: 'run', path, record, everywhere });
+	/** everywhere: whether files in other directories are recorded, too. points: the lines at which that begins, by file. live: whether the program waits there. */
+	run(path: string, { record = false, everywhere = false, points = {} as Record<string, number[]>, live = false } = {}): Promise<Ended> {
+		return this.#run({ type: 'run', path, record, everywhere, points, live });
 	}
 
 	/** Runs what was typed into the console. */
@@ -204,7 +216,22 @@ export class Python {
 	}
 
 	step(number: number): Promise<any> {
-		return this.#ask({ type: 'step', number });
+		if (!this.#paused) return this.#ask({ type: 'step', number });
+		const id = this.#number++;
+		const answer = new Promise((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
+		this.#wish({ step: number, id });
+		return answer;
+	}
+	/** Lets a program that waits in the debugger go on: until no more functions than these are active, or to the next point. */
+	go(depth: number) {
+		this.#paused = false;
+		this.#wish({ go: Math.min(depth, 2 ** 31) });
+	}
+	setPoints(points: Record<string, number[]>, live: boolean) {
+		this.#wish({ points, live });
+	}
+	#wish(wish: DebugWish) {
+		this.#send(INPUT.debug, JSON.stringify(wish));
 	}
 
 	#send(kind: number, text = '') {
@@ -226,6 +253,7 @@ export class Python {
 	async stop(): Promise<{ restarted: boolean }> {
 		const running = [...this.#waiting.keys()];
 		if (running.length === 0) return { restarted: false };
+		this.#paused = false;
 		Atomics.store(this.#shared.interrupt, 0, 2);
 		signal(this.#shared);
 		this.#worker.postMessage({ id: -1, request: { type: 'cancel' } satisfies Request });

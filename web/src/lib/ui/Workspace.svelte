@@ -12,6 +12,7 @@
 	import CallDialog from './CallDialog.svelte';
 	import ClassDialog from './ClassDialog.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import { debugLive } from '../debugger.svelte';
 	import DebugPanel from './DebugPanel.svelte';
 	import Bug from './icons/Bug.svelte';
 	import CloseIcon from './icons/Close.svelte';
@@ -93,7 +94,10 @@
 	});
 
 	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Escape') linking = null;
+		if (e.key === 'Escape' && linking) {
+			linking = null;
+			e.preventDefault();
+		}
 		if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
 		const key = e.key.toLowerCase();
 		if (frame.blocked()) return;
@@ -111,9 +115,23 @@
 		menu = {
 			label: m.debug_title(),
 			anchor,
+			buttons: true,
 			main: [
 				...(workspace.hasMain ? [{ text: m.debug_main(), run: () => void workspace.run(undefined, { debug: true }) }] : []),
 				{ text: on ? m.debug_calls_off() : workspace.debugLosesObjects ? m.debug_calls_on_objects() : m.debug_calls_on(), run: () => void workspace.setDebugCalls(!on) }
+			],
+			choices: [
+				{
+					title: m.debug_way(),
+					options: [
+						{ value: 'whole', text: m.debug_way_whole() },
+						{ value: 'live', text: m.debug_way_live() }
+					],
+					get current() {
+						return debugLive.on ? 'live' : 'whole';
+					},
+					choose: (value: string) => (debugLive.on = value === 'live')
+				}
 			]
 		};
 	}
@@ -157,6 +175,7 @@
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.runtime_failed() : m.runtime_unsupported();
 		if (workspace.compiling) return m.runtime_compiling();
 		if (workspace.waiting) return m.python_waiting();
+		if (workspace.debug?.live === 'paused') return m.debug_waiting();
 		return workspace.running ? m.runtime_running() : null;
 	});
 	const titleOf = (path: string) => (path.endsWith('.java') ? className(path) : path);

@@ -78,7 +78,16 @@ export type WindowEvent =
 	| { type: 'focus' | 'blur' | 'quit' };
 
 /** The kinds of messages in Shared.input. */
-export const INPUT = { event: 1, line: 2, end: 3 };
+export const INPUT = { event: 1, line: 2, end: 3, debug: 4 };
+
+/** What the page wants of a program that is looked at while it runs. */
+export type DebugWish =
+	/** The answer comes as that to the request with this id. */
+	| { step: number; id: number }
+	/** On, until no more functions than these are active, or to the next point. */
+	| { go: number }
+	/** Lines by file, and whether the program waits there. */
+	| { points: Record<string, number[]>; live: boolean };
 
 /** Sound: samples of two channels, one after the other, as SDL makes them. */
 export const AUDIO_RATE = 44100;

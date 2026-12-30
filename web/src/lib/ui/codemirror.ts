@@ -6,11 +6,13 @@ import { python } from '@codemirror/lang-python';
 import { bracketMatching, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorState, Prec, StateEffect, StateField, type ChangeSpec, type Extension } from '@codemirror/state';
-import { Decoration, drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
+import { Decoration, drawSelection, EditorView, gutter, GutterMarker, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, WidgetType, type DecorationSet } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import type * as Y from 'yjs';
+import { debugLive } from '../debugger.svelte';
+import { searching } from './search';
 import type { Diagnostic } from '../runtime/runtime';
 
 /** What the editor does for the files with code of a project, and not for others. */
@@ -41,6 +43,8 @@ export interface Editor {
 	goTo(line: number, column?: number): void;
 	/** Shows which line of a file is about to run, and those that wait for it to be done. Also if the file is shown only later. */
 	showStep(step: Step | null): void;
+	/** Red points next to these lines. */
+	showBreakpoints(lines: number[]): void;
 	/** Whether what is in the same braces has a colour. */
 	colorScopes(on: boolean): void;
 	/** Shows the code in another size, with the same line at the top. */
@@ -73,11 +77,16 @@ const look = EditorView.theme({
 	'.cm-line': { padding: '0 16px 0 4px' },
 	'.cm-gutters': { backgroundColor: 'var(--surface)', color: 'var(--muted)', border: '0' },
 	'.cm-lineNumbers .cm-gutterElement': { minWidth: '44px', padding: '0 14px 0 8px' },
+	'.cm-breakpoints': { width: '20px', cursor: 'pointer' },
+	'.cm-breakpoints .cm-gutterElement': { display: 'flex', alignItems: 'center', justifyContent: 'flex-end' },
+	'.cm-breakpoints .cm-gutterElement::before': { content: '""', width: '12px', height: '12px', borderRadius: '50%' },
+	'.cm-breakpoints .cm-gutterElement:hover::before': { backgroundColor: 'color-mix(in srgb, var(--breakpoint) 35%, transparent)' },
+	'.cm-breakpoints .cm-breakpoint::before, .cm-breakpoints .cm-breakpoint:hover::before': { backgroundColor: 'var(--breakpoint)' },
+	'.cm-breakpoints + .cm-lineNumbers': { cursor: 'pointer' },
 	'.cm-activeLine, .cm-activeLineGutter': { backgroundColor: 'color-mix(in srgb, var(--hover) 60%, transparent)' },
 	'.cm-cursor': { borderLeftColor: 'var(--ink)', borderLeftWidth: '2px' },
 	'&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground': { background: 'var(--selection) !important' },
 	'.cm-matchingBracket, &.cm-focused .cm-matchingBracket': { backgroundColor: 'var(--selection)', color: 'inherit' },
-	'.cm-panels': { backgroundColor: 'var(--surface)', color: 'var(--ink)' },
 	'.cm-error-line': { backgroundColor: 'var(--error-bg)' },
 	'.cm-step-now': { backgroundColor: 'var(--step)', boxShadow: 'inset 3px 0 var(--step-line)' },
 	'.cm-step-waiting': { boxShadow: 'inset 3px 0 var(--strong)' },
@@ -161,6 +170,48 @@ const stepped = StateField.define<DecorationSet>({
 	provide: (field) => EditorView.decorations.from(field)
 });
 
+const setBreakpoints = StateEffect.define<number[]>();
+const breakpoints = StateField.define<number[]>({
+	create: () => [],
+	update(lines, transaction) {
+		for (const effect of transaction.effects) if (effect.is(setBreakpoints)) lines = effect.value;
+		return lines;
+	}
+});
+const point = new (class extends GutterMarker {
+	elementClass = 'cm-breakpoint';
+})();
+
+/** The points, and what sets them: a click next to the line or on its number, or F9. */
+function breakpointGutter(toggle: (line: number) => void): Extension {
+	const mousedown = (view: EditorView, { from }: { from: number }, event: Event) => {
+		if ((event as MouseEvent).button !== 0) return false;
+		toggle(view.state.doc.lineAt(from).number);
+		return true;
+	};
+	/** Says what a point does, or would do. */
+	const mousemove = (view: EditorView, { from }: { from: number }, event: Event) => {
+		const element = (event.target as HTMLElement).closest<HTMLElement>('.cm-gutterElement');
+		if (!element) return false;
+		const isSet = view.state.field(breakpoints).includes(view.state.doc.lineAt(from).number);
+		const title = isSet ? (debugLive.on ? m.breakpoint_live() : m.breakpoint_whole()) : m.breakpoint_add();
+		if (element.title !== title) element.title = title;
+		return false;
+	};
+	return [
+		breakpoints,
+		gutter({
+			class: 'cm-breakpoints',
+			renderEmptyElements: true,
+			lineMarker: (view, { from }) => (view.state.field(breakpoints).includes(view.state.doc.lineAt(from).number) ? point : null),
+			lineMarkerChange: (update) => update.startState.field(breakpoints) !== update.state.field(breakpoints),
+			domEventHandlers: { mousedown, mousemove }
+		}),
+		lineNumbers({ domEventHandlers: { mousedown, mousemove } }),
+		keymap.of([{ key: 'F9', run: (view) => (toggle(view.state.doc.lineAt(view.state.selection.main.head).number), true) }])
+	];
+}
+
 function build(state: EditorState, diagnostics: Mark[]): DecorationSet {
 	const length = state.doc.length;
 	const ranges = diagnostics
@@ -201,7 +252,7 @@ export function readOnly(label: string, path = ''): Extension {
 	];
 }
 
-export function createEditor(parent: HTMLElement, { compile, language, awareness, fixed }: { compile: () => void; language: CodeLanguage; awareness?: Awareness; /** Whether it can only be looked at. */ fixed?: boolean }): Editor {
+export function createEditor(parent: HTMLElement, { compile, language, awareness, fixed, toggleBreakpoint }: { compile: () => void; language: CodeLanguage; awareness?: Awareness; /** Whether it can only be looked at. */ fixed?: boolean; toggleBreakpoint: (line: number) => void }): Editor {
 	const view = new EditorView({ parent });
 	const scopes = new Compartment();
 	let colored = false;
@@ -218,7 +269,6 @@ export function createEditor(parent: HTMLElement, { compile, language, awareness
 	}
 
 	const base: Extension = [
-		lineNumbers(),
 		highlightActiveLineGutter(),
 		highlightSpecialChars(),
 		drawSelection(),
@@ -230,6 +280,7 @@ export function createEditor(parent: HTMLElement, { compile, language, awareness
 		closeBrackets(),
 		highlightActiveLine(),
 		highlightSelectionMatches(),
+		searching(),
 		syntaxHighlighting(highlighting),
 		look,
 		marks,
@@ -262,7 +313,7 @@ export function createEditor(parent: HTMLElement, { compile, language, awareness
 				EditorState.create({
 					doc,
 					selection: { anchor: Math.min(place?.anchor ?? 0, doc.length) },
-					extensions: [base, syntaxOf(path) ?? EditorView.lineWrapping, current.isCode ? [fixed ? [] : language.help(path), scopes.of(colored ? language.extras : [])] : [], yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
+					extensions: [current.isCode ? breakpointGutter(toggleBreakpoint) : lineNumbers(), base, syntaxOf(path) ?? EditorView.lineWrapping, current.isCode ? [fixed ? [] : language.help(path), scopes.of(colored ? language.extras : [])] : [], yCollab(text, awareness ?? null, { undoManager: undo }), EditorView.contentAttributes.of({ 'aria-label': label })]
 				})
 			);
 			view.scrollDOM.scrollTop = place?.top ?? 0;
@@ -285,6 +336,10 @@ export function createEditor(parent: HTMLElement, { compile, language, awareness
 			if (!step && !next) return;
 			step = next;
 			if (next || view.state.field(stepped).size) drawStep();
+		},
+		showBreakpoints(lines) {
+			const shown = view.state.field(breakpoints, false);
+			if (shown && shown.join() !== lines.join()) view.dispatch({ effects: setBreakpoints.of(lines) });
 		},
 		zoom(percent) {
 			const value = String(percent / 100);

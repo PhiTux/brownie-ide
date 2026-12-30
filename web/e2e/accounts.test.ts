@@ -38,6 +38,23 @@ test('log in with a given password, choose an own one, log out', async ({ page, 
 	await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible();
 });
 
+test('an administrator renames the school', async ({ browser, page, school }) => {
+	const admin = await school.open(browser, 'lea');
+	await admin.goto('/#/users/signin');
+	const form = admin.getByRole('form', { name: 'Schule', exact: true });
+	const name = form.getByLabel('Name der Schule');
+	await expect(name).toHaveValue('Testschule');
+	await name.fill(' Schule  am Bach ');
+	await form.getByRole('button', { name: 'Speichern' }).click();
+	await expect(form.getByRole('status')).toHaveText('Gespeichert.');
+	await expect(name).toHaveValue('Schule am Bach');
+	await admin.screenshot({ path: test.info().outputPath('school.png') });
+	await page.goto(`${school.url}/#/login`);
+	await expect(page.getByText('Schule am Bach')).toBeVisible();
+	await school.api('PUT', 'settings/school', { name: 'Testschule' });
+	await admin.context().close();
+});
+
 test('a project started without an account moves into it', async ({ browser, school }) => {
 	const { login } = await school.person('Mira');
 	const context = await browser.newContext({ baseURL: school.url, locale: 'de-DE' });
@@ -119,6 +136,28 @@ test('folders', async ({ browser, school }) => {
 	await expect(folders.getByRole('button', { name: /^Informatik/ })).toHaveCount(0);
 	await expect(folders.getByRole('button', { name: /^Vererbung/ })).toBeVisible();
 	await page.context().close();
+});
+
+test('nothing moves in the header while one types', async ({ browser, school }) => {
+	const { login } = await school.person('Mia');
+	const page = await school.open(browser, login);
+	await page.goto('/#/projects');
+	await page.locator('input[type=file]').setInputFiles({ name: 'P.zip', mimeType: 'application/zip', buffer: Buffer.from(zipSync({ 'P/A.java': strToU8('class A { }') })) });
+	const text = page.locator('header').getByRole('status');
+	await expect(text).toHaveText(status.saved, { timeout: 40_000 });
+	// Both texts and the place of the buttons, each time something changes.
+	await text.evaluate((element) => {
+		const seen = ((window as unknown as { seen: string[] }).seen = [] as string[]);
+		const look = () => seen.push(`${element.textContent}|${document.querySelector('header .bar')!.getBoundingClientRect().left}`);
+		look();
+		new MutationObserver(look).observe(element, { childList: true, characterData: true, subtree: true });
+	});
+	await page.locator('.cm-content').click();
+	await page.keyboard.type('// a');
+	const seen = () => page.evaluate(() => [...new Set((window as unknown as { seen: string[] }).seen)].map((entry) => entry.split('|')));
+	await expect.poll(async () => (await seen()).map(([text]) => text)).toContain('Wird gespeichert …');
+	await expect(text).toHaveText(status.saved);
+	expect(new Set((await seen()).map(([, left]) => left)).size).toBe(1);
 });
 
 test('two devices, the history, and going back', async ({ browser, school }) => {

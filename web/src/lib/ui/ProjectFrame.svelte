@@ -147,6 +147,9 @@
 		return connection.pending ? m.project_saving() : m.project_saved_account();
 	});
 
+	/** These take turns while one types. There is always room for the longest, so that nothing next to it moves. */
+	const usual = $derived(connection ? [m.project_saved_account(), m.project_saving(), m.project_saved_version()].join('\n') : m.project_saved());
+
 	/** Changes that nobody has yet would be lost. */
 	const onbeforeunload = (e: BeforeUnloadEvent) => {
 		if (connection?.pending) e.preventDefault();
@@ -184,7 +187,7 @@
 					{:else if mine}{name}
 					{:else}{connection!.info.owner}: {name}{/if}
 				</h1>
-				<span role="status" class={{ failed: failed }}>{status}</span>
+				<span role="status" class={{ failed: failed }} data-usual={usual}>{status}</span>
 			</div>
 			{#if origin}
 				<p class={['origin', origin.kind]} title={origin.course ? m.origin_of({ what: origins[origin.kind](), course: origin.course }) : undefined}>
@@ -340,6 +343,13 @@
 		color: var(--muted);
 		font-size: 14px;
 		line-height: 18px;
+	}	.project [data-usual]::after {
+		display: block;
+		height: 0;
+		overflow: hidden;
+		content: attr(data-usual);
+		visibility: hidden;
+		white-space: pre;
 	}	/* Each kind has its colour, so that one sees at once where one is. */
 	.origin {
 		--color: var(--muted);

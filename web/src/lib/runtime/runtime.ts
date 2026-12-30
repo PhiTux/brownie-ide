@@ -113,6 +113,8 @@ export interface Recording {
 	end: 'finished' | 'steps' | 'time' | 'values' | null;
 	/** How many methods were active at each step. */
 	depth: number[];
+	/** Whether older steps were given up, since there is only room for so many. */
+	dropped?: boolean;
 }
 
 /** A value, or an object of the same step. */

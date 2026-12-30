@@ -19,7 +19,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Muss ohne Docker laufen: `npm run dev` zum Entwickeln, `npm run program` baut eine einzelne Datei.
 - Eine Installation gehört zu einer Schule.
 - Anmeldung von außen (IServ, LDAP) gibt es immer nur zusätzlich zu Konten mit Passwort. Eingerichtet wird sie in der App
-  von Admins (`routes/users/signin`). Ein Admin mit Passwort muss immer bleiben (`keepAdmin`), falls IServ ausfällt.
+  von Admins (`routes/users/signin`), dort ändern sie auch den Namen der Schule. Ein Admin mit Passwort muss immer bleiben (`keepAdmin`), falls IServ ausfällt.
 - IServ (`signin.go`): OpenID Connect nur mit Standardbibliothek. Beim ersten Anmelden entsteht ein Konto ohne Passwort, die Rolle
   zählt nur dabei. Wiedererkannt wird man an der UUID oder an `sub` (`identities`), nie am Benutzernamen: Gibt es schon ein Konto
   mit dem Namen, muss man dessen Passwort eingeben (`routes/connect`) oder ein neues beginnen.
@@ -53,6 +53,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Schüler können in einem Kurs eigene Projekte beginnen (`course_projects`) und wählen selbst den Ordner des Kurses. Es bleiben private
   Projekte: Lehrkräfte sehen sie nicht, nicht einmal in der Liste, außer auf Einladung. Ohne den Kurs stehen sie unter „Meine Projekte“.
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
+- Bei Schülern heißt die Übersicht in der Kopfzeile „Kurse“, bei Lehrkräften „Aufgaben“.
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
   gewählte Kurs steht im Konto (`chooseCourse`), nie in der Adresse. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
 - Der zuletzt angesehene Ordner steht im Konto, einer für die Projekte (`users.folder`) und einer für den zuletzt gewählten Kurs
@@ -74,7 +75,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Schülerlösung oder gemeinsame Bearbeitung, bei Aufgaben mit dem Kurs.
 - In der IDE zählt jede Zeile Höhe: Höhe der Kopfzeile, Leisten und Abstände stehen als Variablen in `ui/ProjectFrame.svelte`, größer nur bei
   Bedienung mit dem Finger (`pointer: coarse`). Alle Knöpfe
-  bleiben sichtbar und stehen oben, nicht über dem Quelltext (beides ausprobiert). Vollbild: `ui/FullScreen.svelte`.
+  bleiben sichtbar und stehen oben, nicht über dem Quelltext (beides ausprobiert). Vollbild: `ui/FullScreen.svelte`, Escape beendet es, schließt in Chromium aber zuerst Menüs und Vorschläge.
 - Im Quelltext fasst die Schrift keine Zeichen zusammen (`<=`, `==`), dafür sorgt eine Regel in `app.css`.
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
 - Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
@@ -159,12 +160,20 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `jdk.bundle.gz` darf nicht mit `Content-Encoding: gzip` ausgeliefert werden.
 - Die Laufzeit kommt von der Pages-Seite von browser-jvm und ist über Prüfsummen festgelegt.
   Nach jeder neuen Fassung dort: `node scripts/runtime.mjs --update`, sonst scheitert der Bau.
-- Dass ein Java-Programm auf eine Eingabe wartet, sagt die Laufzeit nicht. `web/jvm` ersetzt deshalb ihre Klasse `UserInput`
-  (`runtime/input.ts`, gebaut nach `static/jvm`). Ändert sich die Klasse in browser-jvm, muss diese hier mit.
+- `web/jvm` ersetzt zwei Klassen der Laufzeit (`runtime/input.ts`, mit `build.sh` und JDK 21 oder neuer nach `static/jvm` gebaut, danach `?v=`
+  erhöhen): `UserInput` sagt, dass ein Programm auf eine Eingabe wartet, `Recorder` beginnt erst an roten Punkten und kann das Programm
+  anhalten. Befehle der Seite an ihn kommen als Eingabe mit einem Nullzeichen am Anfang (`runtime/debugging.ts`). Ändern sich die Klassen
+  in browser-jvm, müssen diese hier mit.
 - Der Debugger (`debugger.svelte.ts`, `ui/DebugPanel.svelte`) sieht sich einen aufgezeichneten Lauf an. Im Menü des
   Käfer-Knopfs wählt man: `main` einmal debuggen, oder ab jetzt alle eigenen Aufrufe (`debugCalls`). Übersetzen beendet beides immer. Ein- und
   Ausschalten der Aufzeichnung (`#record` in `workspace.svelte.ts`) lädt die Klassen neu und verwirft alle Objekte. Abgeschaltet wird
   deshalb erst bei einem normalen Aufruf ohne Objekte in der Leiste. Klicks in Fenstern werden nicht aufgezeichnet.
+- Rote Punkte (`breakpoints.svelte.ts`, Klick links neben die Zeile oder auf ihre Nummer, F9) gelten für das geöffnete Projekt, werden nicht
+  gespeichert und wandern mit dem Text mit. Der Debugger beginnt am ersten, den das Programm erreicht, ohne Punkte am Anfang. An Zeilen ohne Code rücken
+  sie beim Start zur nächsten mit Code. Im Menü des Käfer-Knopfs wählt man den Ablauf: „Erst aufzeichnen“ (Vorgabe) oder „Live anhalten“
+  (`debugLive`, merkt sich der Browser). Live wartet das Programm an jedem Punkt, ohne Punkte an der ersten Zeile, und alles wird
+  trotzdem aufgezeichnet, man kann also zurück. Sind 10.000 Schritte voll, fallen dann die alten weg, statt dass die Aufzeichnung endet.
+  Schließt man den Debugger, läuft das Programm weiter.
 - Python läuft im Worker ohne Pausen: `input`, `sleep` und Fenster warten mit `Atomics.wait` (`shared.ts`). „Stopp“ löst einen
   `KeyboardInterrupt` aus; reagiert das Programm nicht in 1,5 s, wird Python neu gestartet und die Variablen sind weg.
 - Der Stack ist in Chromium knapp, `_protect` in `brownie_run.py` macht deshalb früh einen `RecursionError`. Nur beim Übersetzen von
@@ -200,7 +209,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Projektinhaber geprüft („funktioniert soweit“).
 - [ ] Vorschläge beim Tippen, mit Parametern, Javadoc der eigenen Klassen und Importen.
   `javac` in der Laufzeit findet sie (`complete`, `parameters`), `java/completion.ts` ergänzt
-  Schlüsselwörter und JDK-Klassen und sortiert, `ui/help.ts` zeigt sie an. Mit der veröffentlichten
+  Schlüsselwörter und JDK-Klassen und sortiert, `ui/help.ts` zeigt sie an. In einer Klasse kommen Methoden von Oberklassen und
+  Interfaces dazu, abstrakte zuerst (`java/override.ts`), mit `@Override`, Kopf und Importen. Mit der veröffentlichten
   Laufzeit in Chromium getestet, vom Projektinhaber noch nicht geprüft.
 - [ ] Formatieren mit Strg+Umschalt+I (`java/format.ts`, arbeitet auf Tokens und ändert nur
   Leerraum), Übersetzen mit Strg+K, Klassenmenü per Rechtsklick (Tablet: lange drücken). Tests
@@ -212,6 +222,7 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - [x] Debugger: Käfer-Knopf neben „Ausführen“, danach vor und zurück durch den Lauf, mit Zeile, aktiven Methoden, Variablen,
   Objekten und statischen Feldern. Höchstens 10.000 Schritte. Vom Projektinhaber geprüft („funktioniert super“).
 - [ ] Debugger für eigene Aufrufe (Objekte erzeugen, Methoden aufrufen). Tests bestanden, vom Projektinhaber noch nicht geprüft.
+- [ ] Rote Punkte und Live-Debuggen in Java und Python. Tests bestanden (Chromium und Firefox), vom Projektinhaber noch nicht geprüft.
 - [ ] Fehler schon beim Tippen anzeigen
 - [ ] Etappe 4: Anmeldung, Konten verwalten, Projekte auf dem Server, Ordner, Verlauf mit
   Vergleich und Wiederherstellen. Tests bestanden (Go und Browser), vom Projektinhaber noch

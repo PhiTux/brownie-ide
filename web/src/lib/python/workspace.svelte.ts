@@ -1,5 +1,6 @@
 import { explain } from '../account/api';
-import { Debugger } from '../debugger.svelte';
+import { Breakpoints } from '../breakpoints.svelte';
+import { Debugger, debugLive } from '../debugger.svelte';
 import { laterOutput } from '../java/recorded';
 import { OutputLog, type OutputEntry, type Place } from '../output.svelte';
 import { m } from '../paraglide/messages';
@@ -92,6 +93,8 @@ export class PythonWorkspace {
 	debug = $state.raw<Debugger | null>(null);
 	/** Whether to go into the files of other directories. */
 	debugEverywhere = $state(false);
+	/** Where the debugger begins, or waits. */
+	readonly breakpoints: Breakpoints;
 	/** Whether a run is being recorded. */
 	recording = $state(false);
 	/** Changes with each change of the code. */
@@ -100,9 +103,9 @@ export class PythonWorkspace {
 		void this.#version;
 		return !!this.debug && [...this.debug.sources].some(([path, text]) => this.project.text(path)?.toString() !== text);
 	});
-	readonly later = $derived(this.debug?.state ? laterOutput(this.output, this.debug.begin, this.debug.state.output, this.debug.step === this.debug.last) : new Map<number, number>());
+	readonly later = $derived(this.debug?.state && this.debug.live !== 'running' ? laterOutput(this.output, this.debug.begin, this.debug.state.output, this.debug.step === this.debug.last) : new Map<number, number>());
 	/** What the window showed at the step. */
-	readonly still = $derived((this.debug?.state as (RecordedStep & { picture?: Still }) | null)?.picture ?? null);
+	readonly still = $derived(this.debug?.live === 'running' ? null : (this.debug?.state as (RecordedStep & { picture?: Still }) | null)?.picture ?? null);
 
 	readonly ready = $derived(this.runtime.state === 'ready');
 	/** What the button starts: the file that is open, or else the last program. */
@@ -129,6 +132,10 @@ export class PythonWorkspace {
 		private readonly options: { /** Whether the files of the project may be changed. */ mayChange: () => boolean }
 	) {
 		this.#helper = new Helper(() => project.sources());
+		this.breakpoints = new Breakpoints(project, () => {
+			// The next run gets them anyway.
+			if (this.debug?.live && !this.debugOutdated) this.#python?.setPoints(this.#points(), true);
+		});
 		this.#refresh();
 		this.active = this.#first ?? this.paths[0] ?? null;
 		project.files.observeDeep(this.#onFiles);
@@ -150,6 +157,7 @@ export class PythonWorkspace {
 	};
 
 	#onFiles = () => {
+		this.breakpoints.refresh();
 		this.#refresh();
 		this.#version++;
 		clearTimeout(this.#timer);
@@ -243,7 +251,7 @@ export class PythonWorkspace {
 	#moving(place: (path: string) => string, move: () => void) {
 		const { active } = this;
 		const last = this.#last;
-		this.project.doc.transact(move);
+		this.breakpoints.moving(() => this.project.doc.transact(move), place);
 		if (last) this.#last = place(last);
 		if (active) this.active = place(active);
 	}
@@ -299,6 +307,10 @@ export class PythonWorkspace {
 				onCaption: (text) => (this.caption = text),
 				onCursor: (name) => (this.cursor = name),
 				onImage: this.#onImage,
+				onPaused: (recording) => this.#paused?.(JSON.parse(recording) as Recording),
+				onPoints: (points) => {
+					for (const [path, lines] of Object.entries(points)) this.breakpoints.set(path, lines);
+				},
 				onRestart: (reason) => {
 					this.#restarts++;
 					this.debug = null;
@@ -376,9 +388,13 @@ export class PythonWorkspace {
 		}
 		this.#last = path;
 		this.#old = true;
-		await this.#guard('program', debug, this.log.print('call', path), (python) => python.run(path, { record: debug, everywhere: this.debugEverywhere }));
+		await this.#guard('program', debug, this.log.print('call', path), (python) => python.run(path, { record: debug, everywhere: this.debugEverywhere, points: this.#points(), live: debugLive.on }));
 		// There was nothing new to show.
 		if (this.#old && !this.running) this.closeGraphics();
+	}
+
+	#points(): Record<string, number[]> {
+		return Object.fromEntries([...this.breakpoints.lines].filter(([path]) => isPython(path)));
 	}
 
 	/** Runs what was typed into the console. False: there has to be more of it. */
@@ -404,6 +420,12 @@ export class PythonWorkspace {
 		python.setFiles(new Map<string, string | Uint8Array>([...this.project.texts(), ...this.project.binaries()]), this.directories);
 		const restarts = this.#restarts;
 		let window = false;
+		let shown: Debugger | null = null;
+		this.#paused = (recording) => {
+			this.log.flush();
+			if (!shown) this.debug = shown = this.#show(recording, sources, begin, false, true);
+			else if (this.debug === shown) shown.paused(recording);
+		};
 		try {
 			const ended = await start(python);
 			window = !!ended.window;
@@ -421,7 +443,12 @@ export class PythonWorkspace {
 				// Who tries something in the console stays where they are.
 				if (!debug && what === 'program') this.active = error.file;
 			}
-			if (debug) this.#show(ended, sources, begin);
+			if (!debug) return ended;
+			const recording = JSON.parse(ended.recording ?? 'null') as (Recording & { armed?: boolean }) | null;
+			if (!recording?.steps) this.note('info', recording?.armed ? m.debug_not_reached() : m.debug_nothing());
+			else if (!shown) this.debug = this.#show(recording, sources, begin, ended.status === 'error' && recording.end === 'finished', false);
+			// The user may have closed it.
+			else if (this.debug === shown) (shown as Debugger).ended(recording);
 			return ended;
 		} catch (error) {
 			if (!(error instanceof Restarted)) this.note('error', explain(error));
@@ -430,6 +457,7 @@ export class PythonWorkspace {
 		} finally {
 			if (this.#restarts !== restarts) this.#old = false;
 			this.running = null;
+			this.#paused = null;
 			this.recording = false;
 			this.waiting = false;
 			this.live = window;
@@ -440,13 +468,15 @@ export class PythonWorkspace {
 		}
 	}
 
-	#show(ended: Ended, sources: Map<string, string>, begin: number) {
-		const recording = JSON.parse(ended.recording ?? 'null') as Recording | null;
-		if (!recording?.steps) return this.note('info', m.debug_nothing());
+	/** Shows the program where it waits now. */
+	#paused: ((recording: Recording) => void) | null = null;
+
+	#show(recording: Recording, sources: Map<string, string>, begin: number, failed: boolean, waits: boolean): Debugger {
 		const python = this.#python!;
-		this.debug = new Debugger(pythonTraces, { recordedStep: (step) => python.step(step) }, recording, sources, begin, ended.status === 'error' && recording.end === 'finished', (path) => {
+		const open = (path: string) => {
 			if (this.project.files.has(path)) this.active = path;
-		});
+		};
+		return new Debugger(pythonTraces, { recordedStep: (step) => python.step(step), go: (depth) => python.go(depth) }, recording, sources, begin, failed, open, waits);
 	}
 
 	/** What a program has written comes into the project. Code that is there already stays as the user has written it. */
@@ -497,7 +527,12 @@ export class PythonWorkspace {
 	}
 
 	closeDebugger() {
+		const live = this.debug?.live;
 		this.debug = null;
+		// Nobody would let the program go on.
+		if (!live) return;
+		this.#python?.setPoints({}, false);
+		this.#python?.go(0);
 	}
 
 	clearOutput() {

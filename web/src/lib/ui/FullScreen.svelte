@@ -15,13 +15,22 @@
 	async function toggle() {
 		if (document.fullscreenElement) return document.exitFullscreen();
 		await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
-		// Where the browser allows it, Escape still closes menus and suggestions. Holding it down ends the full screen.
+		// Where the browser allows it, Escape first closes menus and suggestions. Elsewhere it always ends the full screen.
 		const { keyboard } = navigator as { keyboard?: { lock?: (keys: string[]) => Promise<void> } };
 		await keyboard?.lock?.(['Escape']);
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || !document.fullscreenElement || document.querySelector('dialog[open], :popover-open')) return;
+		// Others listen, too: whoever has used the key has said so by then.
+		setTimeout(() => {
+			if (!e.defaultPrevented && document.fullscreenElement) void document.exitFullscreen().catch(console.warn);
+		});
 	}
 </script>
 
 <svelte:document onfullscreenchange={update} />
+<svelte:window {onkeydown} />
 
 {#if document.fullscreenEnabled && (screen.full || !leave)}
 	<button type="button" class="button plain" aria-label={text} title={text} onclick={() => void toggle().catch(console.warn)}>

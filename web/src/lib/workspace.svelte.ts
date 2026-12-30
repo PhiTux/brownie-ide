@@ -1,5 +1,9 @@
 import { ApiError, explain } from './account/api';
-import { Debugger } from './debugger.svelte';
+import { Breakpoints } from './breakpoints.svelte';
+import { Debugger, debugLive } from './debugger.svelte';
+import type { Suggestion } from './java/completion';
+import { memberPlace, overrides } from './java/override';
+import { codeLines, lineFrom } from './java/lines';
 import { javaTraces } from './java/traces';
 import { laterOutput } from './java/recorded';
 import { analyse, arrows, binaryName, className, codeOnly, isClassName, type SourceInfo } from './java/source';
@@ -10,8 +14,9 @@ import { OutputLog, type OutputEntry, type Place } from './output.svelte';
 import { sortOf, type Imported } from './project/bluej';
 import { fileName, type Project } from './project/project';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
-import { tellingInput } from './runtime/input';
-import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
+import { goCommand, pointsCommand } from './runtime/debugging';
+import { tellingWaits } from './runtime/input';
+import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type Recording, type SessionError, type WindowInfo } from './runtime/runtime';
 
 export interface BenchObject {
 	name: string;
@@ -85,10 +90,12 @@ export class Workspace {
 	debug = $state.raw<Debugger | null>(null);
 	/** Whether each call the user makes is looked at in the debugger, not only a run started with it. Until the next compiling. */
 	debugCalls = $state(false);
+	/** Where the debugger begins, or waits. */
+	readonly breakpoints: Breakpoints;
 	/** Whether the code is no longer the one that ran. */
 	readonly debugOutdated = $derived(!!this.debug && this.stale.size > 0);
 	/** What the program had not printed yet at the step: from where on in each entry of the output. */
-	readonly later = $derived(this.debug?.state ? laterOutput(this.output, this.debug.begin, this.debug.state.output, this.debug.step === this.debug.last) : new Map<number, number>());
+	readonly later = $derived(this.debug?.state && this.debug.live !== 'running' ? laterOutput(this.output, this.debug.begin, this.debug.state.output, this.debug.step === this.debug.last) : new Map<number, number>());
 
 	testing = $state(false);
 	/** Of the tests in the project. */
@@ -114,6 +121,10 @@ export class Workspace {
 	readonly debugLosesObjects = $derived(!this.#recording && this.bench.length > 0);
 	/** Which run is to be shown in the debugger; the last one counts. */
 	#watched = 0;
+	/** Shows the program where it waits now. */
+	#paused: (() => Promise<void>) | null = null;
+	/** The lines that Java can stop at, by the path of the file as Java knows it. */
+	#lines = new Map<string, number[]>();
 	/** How often Java was started again. That loses a recording. */
 	#restarts = 0;
 	#answered: ReturnType<typeof setTimeout> | undefined;
@@ -130,6 +141,7 @@ export class Workspace {
 		readonly project: Project,
 		readonly options: WorkspaceOptions = {}
 	) {
+		this.breakpoints = new Breakpoints(project, () => this.#pointsChanged());
 		this.#refresh();
 		// Of several, the user chooses.
 		if (this.sources.size === 1) this.active = [...this.sources.keys()][0];
@@ -142,6 +154,7 @@ export class Workspace {
 
 	#refresh = () => {
 		const { project } = this;
+		this.breakpoints.refresh();
 		this.name = project.name;
 		const infos = new Map<string, SourceInfo>();
 		for (const [path, text] of project.sources()) infos.set(path, analyse(text));
@@ -164,7 +177,7 @@ export class Workspace {
 	/** A file gets another path, and its tab stays where it is. */
 	#renamed(path: string, rename: () => string): string {
 		const { tabs, active } = this;
-		const target = rename();
+		const target = this.breakpoints.moving(rename, (other, target) => (other === path ? target : other));
 		this.tabs = tabs.map((other) => (other === path ? target : other));
 		this.#active = active === path ? target : active;
 		return target;
@@ -295,9 +308,12 @@ export class Workspace {
 			this.#hasJUnit = !!this.options.mayTest && this.hasTests;
 			if (this.#hasJUnit) Object.assign(libraries, await loadJUnit());
 			const session = await JavaSession.start({
-				runtime: await tellingInput(runtime, () => {
-					clearTimeout(this.#answered);
-					this.waiting = this.running;
+				runtime: await tellingWaits(runtime, {
+					onInput: () => {
+						clearTimeout(this.#answered);
+						this.waiting = this.running;
+					},
+					onPause: () => void this.#paused?.().catch(console.warn)
 				}),
 				libraries,
 				files,
@@ -378,6 +394,7 @@ export class Workspace {
 			if (success) {
 				this.#compiled = texts;
 				this.#classFiles = classFiles;
+				this.#lines = codeLines(classFiles);
 				this.#classes.clear();
 				this.bench = [];
 				this.#counters.clear();
@@ -499,6 +516,14 @@ export class Workspace {
 
 	/** text: the code of path as the editor has it. */
 	completions = (path: string, text: string, offset: number) => this.#ask<Completions>('complete', path, text, offset);
+	/** Methods of superclasses and interfaces, to be written at this place in a class. */
+	inherited = async (path: string, text: string, offset: number): Promise<Suggestion[]> => {
+		const place = memberPlace(text, offset);
+		const answer = place && (await this.completions(path, place.probe, place.offset));
+		if (!answer) return [];
+		const sources = new Map(this.project.sources()).set(path, text);
+		return overrides(answer, text, { sources: sources.values(), describe: (name) => this.describe(name) });
+	};
 	callHint = (path: string, text: string, offset: number) => this.#ask<CallHint>('parameters', path, text, offset);
 
 	inspect(target: { id: number }, offset = 0) {
@@ -521,16 +546,66 @@ export class Workspace {
 		this.log.entries = this.output.map((entry) => ({ ...entry, object: undefined }));
 	}
 
-	/** Shows a run in the debugger, as soon as nothing more is recorded of it. */
-	async #watch(session: Session, texts: Map<string, string>, begin: number, run: Promise<unknown>) {
+	/** The points at lines that Java knows. One at a line without code goes to the next with some. */
+	#points(texts: Map<string, string>): Map<string, number[]> {
+		const points = new Map<string, number[]>();
+		for (const [path, wanted] of this.breakpoints.lines) {
+			const file = [...this.#lines.keys()].filter((name) => path === name || path.endsWith('/' + name)).sort((a, b) => b.length - a.length)[0];
+			// In other code, they would be other lines.
+			if (!file || this.project.text(path)?.toString() !== texts.get(path)) continue;
+			const lines = wanted.map((line) => lineFrom(this.#lines.get(file)!, line));
+			this.breakpoints.set(path, lines.map((line, i) => line ?? wanted[i]));
+			const found = lines.filter((line) => line !== null);
+			if (found.length) points.set(file, found);
+		}
+		return points;
+	}
+
+	#pointsChanged() {
+		const { debug } = this;
+		// The next run gets them anyway.
+		if (debug?.live && !this.debugOutdated) void this.#session?.input(pointsCommand(this.#points(debug.sources), true)).catch(console.warn);
+	}
+
+	/** Tells the recorder how the next call is to be looked at. Afterwards, #watch shows it. */
+	async #arm(session: Session, texts: Map<string, string>, debug: boolean): Promise<{ live: boolean; points: boolean }> {
+		const points = debug ? this.#points(texts) : new Map<string, number[]>();
+		const live = debug && debugLive.on;
+		if (this.#recording) await session.input(pointsCommand(points, live));
+		return { live, points: points.size > 0 };
+	}
+
+	/** Shows a run in the debugger: each time the program waits, and as soon as nothing more is recorded of it. */
+	async #watch(session: Session, texts: Map<string, string>, begin: number, run: Promise<unknown>, { live, points }: { live: boolean; points: boolean }) {
 		const restarts = this.#restarts;
 		const number = ++this.#watched;
+		let shown: Debugger | null = null;
+		const show = (recording: Recording, failed: boolean, waits: boolean) =>
+			(this.debug = shown = new Debugger(
+				javaTraces,
+				{ recordedStep: (step) => session.recordedStep(step), go: (depth) => void session.input(goCommand(depth)).catch(console.warn) },
+				recording,
+				texts,
+				begin,
+				failed,
+				(path) => {
+					if (this.sources.has(path)) this.active = path;
+				},
+				waits
+			));
+		this.#paused = async () => {
+			const recording = await session.recording();
+			if (this.#closed || this.#restarts !== restarts || number !== this.#watched || !this.running) return;
+			this.log.flush();
+			if (!shown) show(recording, false, true);
+			else if (this.debug === shown) shown.paused(recording);
+		};
 		const ended = run.then(
 			() => 'ended',
 			(error: SessionError) => (error.code === 'exception' ? 'failed' : 'ended')
 		);
 		for (;;) {
-			const state = await Promise.race([ended, new Promise<string>((resolve) => setTimeout(resolve, 500, 'running'))]);
+			const state = await (live ? ended : Promise.race([ended, new Promise<string>((resolve) => setTimeout(resolve, 500, 'running'))]));
 			const recording = await session.recording().catch(() => null);
 			if (this.#closed) return;
 			if (this.#restarts !== restarts) return void this.#print('info', m.debug_lost());
@@ -538,17 +613,19 @@ export class Workspace {
 			if (!recording || !this.#recording || number !== this.#watched) return;
 			// What goes on after a limit may never end.
 			if (state === 'running' && recording.end === null) continue;
-			if (recording.steps === 0) return void this.#print('info', m.debug_nothing());
+			if (recording.steps === 0) return void this.#print('info', points ? m.debug_not_reached() : m.debug_nothing());
 			this.log.flush();
-			this.debug = new Debugger(javaTraces, session, recording, texts, begin, state === 'failed' && recording.end === 'finished', (path) => {
-				if (this.sources.has(path)) this.active = path;
-			});
-			return;
+			// The user may have closed it.
+			if (shown) return void (this.debug === shown && (shown as Debugger).ended(recording));
+			return void show(recording, state === 'failed' && recording.end === 'finished', false);
 		}
 	}
 
 	closeDebugger() {
+		const live = this.debug?.live;
 		this.debug = null;
+		// Nobody would let the program go on.
+		if (live) void this.#session?.input(pointsCommand(new Map(), false)).then(() => this.#session?.input(goCommand(0))).catch(console.warn);
 	}
 
 	/** From now on, the debugger shows each call, or no longer. */
@@ -581,8 +658,9 @@ export class Workspace {
 			const begin = this.#print('call', `${shortType(info.name)}.main()`);
 			this.#finished = null;
 			const target = main.modifiers.includes('static') ? info.name : ((await session.construct(info.name, [], { signature: `${info.name}()` })) as { id: number });
+			const how = await this.#arm(session, texts, debug);
 			const run = session.invoke(target, main.signature, main.parameters.length ? [[]] : []);
-			if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+			if (debug) void this.#watch(session, texts, begin, run, how).catch(console.warn);
 			await run;
 			if (!this.windows.some((w) => w.visible)) this.#finished = this.#print('info', m.output_finished());
 		}, debug);
@@ -598,8 +676,9 @@ export class Workspace {
 			name ||= this.freeName(type);
 			const begin = this.#print('call', `${type} ${name} = new ${type}(${written});`);
 			await this.#guard(async (session) => {
+				const how = await this.#arm(session, texts, debug);
 				const run = session.construct(call.className, values, { signature: call.member.signature });
-				if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+				if (debug) void this.#watch(session, texts, begin, run, how).catch(console.warn);
 				this.addToBench((await run) as { type: string; id: number }, name);
 			}, debug);
 		} else {
@@ -607,8 +686,9 @@ export class Workspace {
 			const on = typeof target === 'string' ? shortType(target) : target.name;
 			const begin = this.#print('call', `${on}.${member.name}(${written});`);
 			await this.#guard(async (session) => {
+				const how = await this.#arm(session, texts, debug);
 				const run = session.invoke(typeof target === 'string' ? target : { id: target.id }, member.signature, values);
-				if (debug) void this.#watch(session, texts, begin, run).catch(console.warn);
+				if (debug) void this.#watch(session, texts, begin, run, how).catch(console.warn);
 				const value = await run;
 				if (value.type !== 'void') this.#printValue(value);
 			}, debug);
@@ -629,11 +709,14 @@ export class Workspace {
 		this.#ended = promise;
 		try {
 			await this.#record(session, debug);
+			// Nothing waits yet, not even an object that is made only to call its main.
+			await this.#arm(session, new Map(), false);
 			await run(session);
 		} catch (error) {
 			this.#report(error as SessionError);
 		} finally {
 			this.running = false;
+			this.#paused = null;
 			this.#noInput();
 			this.calls++;
 			resolve();

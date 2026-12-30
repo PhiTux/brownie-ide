@@ -1,4 +1,4 @@
-// Goes back and forth in a run that was recorded.
+// Goes back and forth in a run that was recorded, or is still being so.
 
 import type { RecordedStep, RecordedValue, Recording } from './runtime/runtime';
 
@@ -21,7 +21,34 @@ export interface Traces {
 /** What has recorded the run. */
 export interface Recorder {
 	recordedStep(step: number): Promise<RecordedStep>;
+	/** Lets a program that waits run on: until no more methods than these are active, or to the next point. */
+	go?(depth: number): void;
 }
+
+/** Whether the program is to wait while one looks at it. This browser remembers it. */
+const LIVE = 'debug-live';
+function stored(): boolean {
+	try {
+		return localStorage.getItem(LIVE) === '1';
+	} catch {
+		return false;
+	}
+}
+let live = $state(stored());
+export const debugLive = {
+	get on() {
+		return live;
+	},
+	set on(on: boolean) {
+		live = on;
+		try {
+			if (on) localStorage.setItem(LIVE, '1');
+			else localStorage.removeItem(LIVE);
+		} catch {
+			// Then it holds until the page is left.
+		}
+	}
+};
 
 export class Debugger {
 	step = $state(0);
@@ -31,13 +58,16 @@ export class Debugger {
 	frame = $state(0);
 	/** What the user has opened or closed, by its path from the variable. */
 	opened = $state.raw<Map<string, boolean>>(new Map());
+	recording = $state.raw<Recording>({ steps: 0, end: null, depth: [] });
+	/** Whether the program waits for the user after the last step, or is on its way to the next; null: it has ended. */
+	live = $state<'paused' | 'running' | null>(null);
 	#asked = 0;
 	#answering: Promise<void> = Promise.resolve();
 
 	constructor(
 		readonly traces: Traces,
 		readonly recorder: Recorder,
-		readonly recording: Recording,
+		recording: Recording,
 		/** What was compiled for the run. */
 		readonly sources: Map<string, string>,
 		/** The entry in the output that the run begins with. */
@@ -45,10 +75,40 @@ export class Debugger {
 		/** Whether an exception has ended it. */
 		failed: boolean,
 		/** Brings a file to the front. */
-		private readonly open: (path: string) => void
+		private readonly open: (path: string) => void,
+		/** Whether the program waits after the last step. */
+		live = false
 	) {
+		this.recording = recording;
+		if (live) this.live = 'paused';
 		// Where something went wrong is what one wants to see then.
-		void this.goTo(failed ? this.last : 0);
+		void this.goTo(failed || live ? this.last : 0);
+	}
+
+	/** The program waits again. */
+	paused(recording: Recording) {
+		this.recording = recording;
+		this.live = 'paused';
+		void this.goTo(this.last);
+	}
+
+	/** It has ended, but what was recorded is still there. */
+	ended(recording: Recording) {
+		const wasThere = this.live === 'running' || this.step === this.last;
+		this.recording = recording;
+		this.live = null;
+		void this.goTo(wasThere ? this.last : this.step);
+	}
+
+	#go(depth: number) {
+		if (this.live !== 'paused') return;
+		this.live = 'running';
+		this.recorder.go?.(depth);
+	}
+
+	/** To the next point. */
+	resume() {
+		this.#go(0);
 	}
 
 	get last(): number {
@@ -96,17 +156,23 @@ export class Debugger {
 		if (path) this.open(path);
 	}
 
+	/** To the next line. Where the recording ends, a program that waits runs it. */
+	next() {
+		this.#after(Infinity);
+	}
 	/** To the next line of this method, or of the one that has called it if it ends. */
 	over() {
-		void this.goTo(this.#after(this.recording.depth[this.step]));
+		this.#after(this.recording.depth[this.step]);
 	}
 	/** Until this method has ended. */
 	out() {
-		void this.goTo(this.#after(this.recording.depth[this.step] - 1));
+		this.#after(this.recording.depth[this.step] - 1);
 	}
-	#after(depth: number): number {
+	#after(depth: number) {
 		const next = this.recording.depth.findIndex((d, i) => i > this.step && d <= depth);
-		return next < 0 ? this.last : next;
+		if (next >= 0) void this.goTo(next);
+		else if (this.live === 'paused') this.#go(depth);
+		else void this.goTo(this.last);
 	}
 
 	/** The file in the project. Java knows it by its package. */

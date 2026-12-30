@@ -709,3 +709,143 @@ print(x.shape)
 	await enter(page, 'help("while")');
 	await expect(log(page)).toContainText('The "while" statement', { timeout: 40_000 });
 });
+
+const dot = (page: Page, line: number) => page.locator('.cm-breakpoints .cm-gutterElement').nth(line - 1);
+const debugFile = async (page: Page, name: string) => {
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitem', { name: `${name} debuggen` }).click();
+};
+const goLive = async (page: Page) => {
+	await page.locator('header').getByRole('button', { name: 'Debugger', exact: true }).click();
+	await page.getByRole('menuitemradio', { name: 'Live anhalten' }).click();
+	await page.keyboard.press('Escape');
+};
+
+const SUM = `import hilfe
+
+summe = 0
+
+
+def dazu(zahl):
+    """Zählt."""
+    global summe
+    vorher = summe
+    summe = vorher + zahl
+
+
+for zahl in [5, 2, 8]:
+    # dazu
+    dazu(zahl)
+print("Summe", summe)
+alter = int(input("Alter? "))
+print("Alter", alter + hilfe.eins())
+`;
+
+test('red points: the recording begins there, or the program waits live', async ({ page }) => {
+	await open(page, { 'main.py': SUM, 'hilfe.py': 'def eins():\n    return 1\n' });
+	const panel = debugPanel(page);
+	const current = page.locator('.cm-step-now');
+	const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+	const settled = () => expect(panel).toHaveAttribute('aria-busy', 'false');
+	const answer = async (text: string) => {
+		const input = page.getByRole('textbox', { name: /Eingabe|Konsole/ });
+		await input.fill(text);
+		await input.press('Enter');
+	};
+	await file(page, 'main.py').click();
+
+	// The head of a function means its first line.
+	await dot(page, 6).click();
+	await debugFile(page, 'main.py');
+	await expect(log(page)).toContainText('Alter?');
+	await answer('17');
+	await expect(panel).toContainText('Schritt 1 von');
+	await expect(current).toHaveText('    vorher = summe');
+	await expect(dot(page, 9)).toHaveClass(/cm-breakpoint/);
+	await expect(page.locator('.cm-step-waiting')).toHaveText('    dazu(zahl)');
+	await expect(panel.getByRole('listitem').filter({ hasText: 'zahl' }).first()).toContainText('5');
+	await press('Debugger schließen');
+
+	// Live, with the console in between.
+	await goLive(page);
+	await debugFile(page, 'main.py');
+	await expect(panel).toContainText('Das Programm wartet vor dieser Zeile.');
+	await expect(current).toHaveText('    vorher = summe');
+	await expect(panel).toContainText('Schritt 1 von 1');
+	await settled();
+	await press('Schritt vor');
+	await expect(current).toHaveText('    summe = vorher + zahl');
+	await settled();
+	await press('Schritt zurück');
+	await expect(panel).toContainText('Schon gelaufen');
+	await expect(current).toHaveText('    vorher = summe');
+	await settled();
+	await press('Weiter');
+	await expect(panel).toContainText('Das Programm wartet vor dieser Zeile.');
+	await expect(current).toHaveText('    vorher = summe');
+	await expect(panel.getByRole('listitem').filter({ hasText: 'zahl' }).first()).toContainText('2');
+	await settled();
+	await press('Bis diese Funktion fertig ist');
+	await expect(current).toContainText('for zahl');
+	await settled();
+	// Points can be changed meanwhile, also in another file.
+	await dot(page, 9).click();
+	await file(page, 'hilfe.py').click();
+	await dot(page, 2).click();
+	await press('Weiter');
+	await expect(panel).toContainText('Das Programm läuft');
+	await expect(log(page)).toContainText('Summe 15');
+	await answer('17');
+	await expect(current).toHaveText('    return 1');
+	await expect(panel).toContainText('Das Programm wartet vor dieser Zeile.');
+	await settled();
+	await press('Weiter');
+	await expect(log(page)).toContainText('Alter 18');
+	await expect(panel).not.toContainText('Das Programm wartet');
+	await settled();
+	await press('Schritt zurück');
+	await settled();
+
+	// Stopping one that waits keeps Python.
+	await debugFile(page, 'hilfe.py');
+	await expect(log(page)).toContainText('an keinem roten Punkt vorbeigekommen');
+	await dot(page, 2).click();
+	await debugFile(page, 'hilfe.py');
+	await expect(current).toHaveText('def eins():');
+	await press('Stopp');
+	await expect(log(page)).toContainText('Programm angehalten');
+	await expect(log(page)).not.toContainText('neu gestartet');
+});
+
+test('live with a window, longer than the recording, and closing the debugger', async ({ page }) => {
+	await open(page, {
+		'main.py': `import pygame
+
+schirm = pygame.display.set_mode((300, 200))
+for i in range(12000):
+    x = i
+schirm.fill((200, 40, 40))
+pygame.display.flip()
+fertig = True
+schirm.fill((10, 20, 30))
+pygame.display.flip()
+print("Ende", x)
+`
+	});
+	const panel = debugPanel(page);
+	const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+	await goLive(page);
+	await dot(page, 3).click();
+	await dot(page, 8).click();
+	await debugFile(page, 'main.py');
+	await expect(page.locator('.cm-step-now')).toContainText('set_mode', { timeout: 40_000 });
+	await expect(panel).toHaveAttribute('aria-busy', 'false');
+	await press('Weiter');
+	await expect(page.locator('.cm-step-now')).toHaveText('fertig = True', { timeout: 60_000 });
+	await expect(panel).toContainText('ältere Schritte sind nicht mehr dabei');
+	await expect.poll(() => color(page)).toBe('200,40,40,255');
+	await press('Debugger schließen');
+	await expect(log(page)).toContainText('Ende 11999');
+	await expect.poll(() => color(page)).toBe('10,20,30,255');
+	await expect(panel).toHaveCount(0);
+});

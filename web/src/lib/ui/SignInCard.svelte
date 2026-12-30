@@ -6,7 +6,7 @@
 	interface Props {
 		title: string;
 		/** What went wrong at the last login, and when. */
-		last: { problem: string; problemTime: number };
+		last?: { problem: string; problemTime: number };
 		problem: string;
 		/** What to say when it is saved. */
 		saved: string;
@@ -14,7 +14,7 @@
 		save: () => void;
 		children: Snippet;
 	}
-	/** The settings of one way to log in with an account from elsewhere. */
+	/** One part of the settings for logging in, such as a way to do it with an account from elsewhere. */
 	let { title, last, problem, saved, busy, save, children }: Props = $props();
 </script>
 
@@ -28,7 +28,7 @@
 >
 	<h2>{title}</h2>
 	{@render children()}
-	{#if last.problem}<p class="last">{m.iserv_last_problem({ time: momentOf(last.problemTime) })}<br /><code>{last.problem}</code></p>{/if}
+	{#if last?.problem}<p class="last">{m.iserv_last_problem({ time: momentOf(last.problemTime) })}<br /><code>{last.problem}</code></p>{/if}
 	{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 	<div class="end">
 		<button class="button primary" disabled={busy}>{m.action_save()}</button>

@@ -208,6 +208,15 @@ func TestAccounts(t *testing.T) {
 	student.do("POST", "/api/login", fields{"login": "joerg.weiss", "password": "vorgegeben"})
 	student.refused("change-password", "GET", "/api/projects", nil)
 
+	// Only administrators rename the school.
+	const settings = "/api/settings/school"
+	teacher.refused("denied", "PUT", settings, fields{"name": "X"})
+	admin.refused("name-invalid", "PUT", settings, fields{"name": " "})
+	admin.do("PUT", settings, fields{"name": " Schule  am Bach "})
+	if me := guest.do("GET", "/api/me", nil).(map[string]any); me["school"] != "Schule am Bach" {
+		t.Fatal(me)
+	}
+
 	// Teachers manage students only.
 	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "admin"}})
 	teacher.refused("denied", "POST", "/api/users", []any{fields{"name": "X", "role": "teacher", "admin": true}})

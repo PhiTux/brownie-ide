@@ -17,10 +17,14 @@
 	const notes = $derived([
 		...(outdated ? [m.debug_outdated()] : []),
 		...(recording.end && recording.end !== 'finished' ? [ends[recording.end]({ count: recording.steps })] : []),
+		...(recording.dropped ? [m.debug_dropped()] : []),
 		...(debug.hasWindows ? [m.debug_windows()] : [])
 	]);
-	const atStart = $derived(debug.step === 0);
-	const atEnd = $derived(debug.step === debug.last);
+	const running = $derived(debug.live === 'running');
+	const atStart = $derived(running || debug.step === 0);
+	const atLast = $derived(running || debug.step === debug.last);
+	/** While the program waits, there is always a next line. */
+	const atEnd = $derived(atLast && debug.live !== 'paused');
 </script>
 
 {#snippet control(label: string, path: string, disabled: boolean, onclick: () => void)}
@@ -29,19 +33,20 @@
 	</button>
 {/snippet}
 
-<section class="card" aria-label={m.debug_title()} aria-busy={debug.busy}>
+<section class="card" aria-label={m.debug_title()} aria-busy={debug.busy || running}>
 	<div class="controls">
 		<div class="buttons">
 			{@render control(m.debug_first(), 'M5 5v12M17 5l-8 6 8 6z', atStart, () => void debug.goTo(0))}
 			{@render control(m.debug_back(), 'M13.500 5l-6 6 6 6', atStart, () => void debug.goTo(debug.step - 1))}
-			{@render control(m.debug_next(), 'M8.500 5l6 6-6 6', atEnd, () => void debug.goTo(debug.step + 1))}
-			{@render control(m.debug_last(), 'M17 5v12M5 5l8 6-8 6z', atEnd, () => void debug.goTo(debug.last))}
+			{@render control(m.debug_next(), 'M8.500 5l6 6-6 6', atEnd, () => debug.next())}
+			{@render control(m.debug_last(), 'M17 5v12M5 5l8 6-8 6z', atLast, () => void debug.goTo(debug.last))}
 			<span></span>
 			{@render control(traces.over(), 'M3 12a7.500 7.500 0 0 1 14.500-1M18.500 6v5h-5M11 17h.01', atEnd, () => debug.over())}
 			{@render control(traces.out(), 'M11 13V3.500M6.500 8 11 3.500 15.500 8M11 18h.01', atEnd, () => debug.out())}
+			{#if debug.live}<button type="button" class="button go" title={m.debug_resume_title()} disabled={running} onclick={() => debug.resume()}>{m.debug_resume()}</button>{/if}
 		</div>
-		<input type="range" min="0" max={debug.last} value={debug.step} aria-label={m.debug_step()} aria-valuetext={position} oninput={(e) => void debug.goTo(e.currentTarget.valueAsNumber)} />
-		<p class="where">{position}</p>
+		<input type="range" min="0" max={debug.last} disabled={running} value={debug.step} aria-label={m.debug_step()} aria-valuetext={position} oninput={(e) => void debug.goTo(e.currentTarget.valueAsNumber)} />
+		<p class="where">{position}{#if debug.live}<span role="status">{running ? m.debug_running() : atLast ? m.debug_paused() : m.debug_past()}</span>{/if}</p>
 		{#each notes as note (note)}<p class="note">{note}</p>{/each}
 	</div>
 	{#if shown}
@@ -91,7 +96,7 @@
 	.buttons span {
 		width: 8px;
 	}
-	.buttons .button {
+	.buttons .button:not(.go) {
 		width: 46px;
 		padding: 0;
 	}
@@ -105,6 +110,11 @@
 	.where {
 		font-variant-numeric: tabular-nums;
 		font-weight: 600;
+	}
+	.where span {
+		margin-left: 10px;
+		color: var(--muted);
+		font-weight: 400;
 	}
 	.note {
 		margin-top: 6px;
