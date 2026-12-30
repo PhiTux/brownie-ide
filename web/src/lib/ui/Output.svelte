@@ -14,6 +14,11 @@
 		else if (workspace.running) tab = 'output';
 	});
 	let line = $state('');
+	/** Whoever has just started the program can answer at once. Nobody is taken away from the code or a window of the program. */
+	function answer(field: HTMLInputElement) {
+		const { activeElement } = document;
+		if (!activeElement || activeElement === document.body || activeElement instanceof HTMLButtonElement) field.focus({ preventScroll: true });
+	}
 </script>
 
 <section class="card" aria-labelledby="output-title">
@@ -44,7 +49,7 @@
 			</div>
 		{/each}
 	</Log>
-	<form
+	{#if workspace.waiting}<form
 		onsubmit={(e) => {
 			e.preventDefault();
 			void workspace.input(line);
@@ -52,9 +57,9 @@
 		}}
 	>
 		<label for="program-input">{m.output_input()}</label>
-		<input id="program-input" class="input" {...noFill} autocapitalize="off" spellcheck="false" bind:value={line} disabled={!workspace.running} />
-		<button class="button" disabled={!workspace.running}>{m.output_send()}</button>
-	</form>
+		<input id="program-input" class="input" {...noFill} autocapitalize="off" spellcheck="false" bind:value={line} {@attach answer} />
+		<button class="button">{m.output_send()}</button>
+	</form>{/if}
 	{/if}
 </section>
 
@@ -68,15 +73,22 @@
 	}
 	header {
 		display: flex;
-		min-height: 46px;
+		min-height: 30px;
+		flex: none;
 		align-items: center;
 		justify-content: space-between;
 		padding: 0 8px 0 24px;
 		border-bottom: 1px solid var(--line);
 	}
 	h2 {
-		font-size: 16px;
+		font-size: 14px;
 		font-weight: 600;
+	}
+	header .button {
+		min-height: 24px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-size: 13px;
 	}
 	.hidden {
 		display: none;
@@ -86,11 +98,12 @@
 		margin-left: -16px;
 	}
 	nav button {
-		min-height: 46px;
+		min-height: 30px;
 		padding: 0 16px;
 		border: 0;
 		border-bottom: 3px solid transparent;
 		background: transparent;
+		font-size: 14px;
 		cursor: pointer;
 	}
 	nav button:hover {
@@ -153,7 +166,7 @@
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		padding: 6px 12px 12px 24px;
+		padding: 4px 8px 6px 24px;
 	}
 	form .input {
 		flex: 1;
@@ -161,7 +174,8 @@
 		color: var(--ink);
 		font: 15px var(--mono);
 	}
-	form .input:disabled {
-		border-color: var(--line);
+	form :is(.input, .button) {
+		min-height: 34px;
+		border-radius: 10px;
 	}
 </style>

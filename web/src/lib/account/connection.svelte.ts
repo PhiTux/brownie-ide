@@ -19,6 +19,10 @@ export interface ProjectInfo {
 	solution: string | null;
 	/** The name of the owner. */
 	owner: string;
+	/** Whether the owner is one. */
+	student: boolean;
+	/** The one whose task it is, or belongs to. */
+	course: string | null;
 	mine: boolean;
 	mayWrite: boolean;
 }

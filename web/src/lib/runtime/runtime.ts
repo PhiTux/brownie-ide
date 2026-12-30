@@ -188,8 +188,15 @@ export interface WindowInfo {
 	visible: boolean;
 }
 
-interface Runtime {
-	launch: unknown;
+interface Launch {
+	jvmOptions: string[];
+	libraries: [name: string, data: Uint8Array][];
+	onMessage: (message: { type: string; text?: string }) => void;
+}
+
+export interface Runtime {
+	/** Starts a JVM of a session. */
+	launch: (options: Launch) => object;
 }
 
 declare global {

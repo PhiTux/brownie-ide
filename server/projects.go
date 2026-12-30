@@ -375,6 +375,10 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		Mine     bool    `json:"mine"`
 		MayWrite bool    `json:"mayWrite"`
 		Task     *string `json:"task"`
+		// Whether the owner is one.
+		Student bool `json:"student"`
+		// Whose task it is, or belongs to.
+		Course *string `json:"course"`
 		// Of a solution: the project it belongs to.
 		Project *string `json:"project"`
 		// Of a project, if the user may open it.
@@ -384,10 +388,11 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 	var ownerID string
 	// A solution has the name of its project.
 	err = s.db.QueryRow(`SELECT p.kind, coalesce(main.name, p.name), u.name, u.id, main.id,
-			CASE WHEN p.kind = 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) ELSE (SELECT task_id FROM task_teachers WHERE task_id = t.id AND user_id = ?2 AND ?3) END, t.solution_id
+			CASE WHEN p.kind = 'copy' THEN (SELECT task_id FROM copies WHERE project_id = p.id) ELSE (SELECT task_id FROM task_teachers WHERE task_id = t.id AND user_id = ?2 AND ?3) END, t.solution_id, u.role = 'student',
+			(SELECT k.name FROM task_courses tc JOIN courses k ON k.id = tc.course_id WHERE tc.task_id = coalesce(t.id, (SELECT task_id FROM copies WHERE project_id = p.id)))
 		FROM projects p JOIN users u ON u.id = p.owner_id
 		LEFT JOIN tasks t ON p.kind IN ('private', 'template') AND t.template_id = p.id OR p.kind = 'solution' AND t.solution_id = p.id
-		LEFT JOIN projects main ON p.kind = 'solution' AND main.id = t.template_id WHERE p.id = ?1`, id, user.ID, user.Role == "teacher").Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Project, &info.Task, &info.Solution)
+		LEFT JOIN projects main ON p.kind = 'solution' AND main.id = t.template_id WHERE p.id = ?1`, id, user.ID, user.Role == "teacher").Scan(&info.Kind, &info.Name, &info.Owner, &ownerID, &info.Project, &info.Task, &info.Solution, &info.Student, &info.Course)
 	if info.Task == nil || info.Kind != "private" && info.Kind != "template" {
 		info.Solution = nil
 	}

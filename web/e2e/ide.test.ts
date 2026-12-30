@@ -135,11 +135,17 @@ public class Lauf {
     }
 }`
 	});
+	// The field is only there while the program waits, and one can type right away.
+	const input = page.getByLabel('Eingabe');
+	await expect(input).toHaveCount(0);
 	await page.getByRole('button', { name: 'Ausführen' }).click();
-	await page.getByLabel('Eingabe').fill('Ümit');
+	await expect(input).toBeFocused();
+	await expect(page.getByRole('status').first()).toHaveText('Programm wartet auf eine Eingabe');
+	await page.keyboard.type('Ümit');
 	await page.keyboard.press('Enter');
 	await expect(log(page)).toContainText('Hallo Ümit');
 	await expect(log(page)).toContainText('Programm beendet');
+	await expect(input).toHaveCount(0);
 
 	await classBox(page, 'Lauf').click({ button: 'right' });
 	await menu(page, 'new Lauf()');
@@ -153,9 +159,52 @@ public class Lauf {
 	await objectButton(page, 'lauf1').click();
 	await menu(page, /endlos/);
 	await expect(page.getByRole('status').first()).toHaveText('Programm läuft');
+	await expect(input).toHaveCount(0);
 	await page.getByRole('button', { name: 'Stopp' }).click();
 	await expect(log(page)).toContainText('Programm angehalten');
 	await ready(page);
+});
+
+test('several inputs, with a pause between them, and stopping while it waits', async ({ page }) => {
+	await open(page, {
+		'Summe.java': `import java.util.Scanner;
+public class Summe {
+    public static void main(String[] args) throws Exception {
+        Scanner in = new Scanner(System.in);
+        System.out.print("a: ");
+        int a = in.nextInt();
+        System.out.print("b: ");
+        int b = in.nextInt();
+        System.out.println("Summe " + (a + b));
+        Thread.sleep(2000);
+        System.out.print("noch was? ");
+        in.next();
+    }
+}`
+	});
+	const input = page.getByLabel('Eingabe');
+	for (let run = 0; run < 2; run++) {
+		await page.getByRole('button', { name: 'Ausführen' }).click();
+		await expect(log(page)).toContainText('a:');
+		await expect(input).toBeFocused();
+		await page.keyboard.type('20');
+		await page.keyboard.press('Enter');
+		await expect(log(page)).toContainText('b:');
+		await expect(input).toBeFocused();
+		await page.keyboard.press('Enter'); // an empty line is no number, so it still waits
+		await page.waitForTimeout(400);
+		await expect(input).toBeFocused();
+		await page.keyboard.type('22');
+		await page.keyboard.press('Enter');
+		await expect(log(page)).toContainText('Summe 42');
+		await expect(input).toHaveCount(0, { timeout: 1200 }); // it sleeps
+		await expect(input).toBeVisible();
+		await page.getByRole('button', { name: 'Stopp' }).click();
+		await expect(log(page)).toContainText('Programm angehalten');
+		await expect(input).toHaveCount(0);
+		await ready(page);
+		await page.getByRole('button', { name: 'Leeren' }).click();
+	}
 });
 
 test('new project, new class, rename; all there after a reload', async ({ page }) => {

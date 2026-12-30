@@ -51,6 +51,9 @@ class Account {
 	user = $state.raw<User | null>(null);
 	/** Whose tasks the user has looked at last. */
 	course: string | null = null;
+	/** The folder that was looked at last, there and among the user's projects, as FolderTree has it. */
+	taskFolder: string | null = null;
+	folder: string | null = null;
 	/** How projects and tasks are listed. */
 	view = $state<View>('rows');
 	/** Of projects. */
@@ -62,8 +65,8 @@ class Account {
 	async refresh(): Promise<void> {
 		if (__ACCOUNTS__) {
 			try {
-				const { user, setup, school, external, course, settings } = await api<{ user: User | null; setup: boolean; school: string; external: External[]; course: string | null; settings: Settings | null }>('GET', 'me');
-				Object.assign(this, { server: true, user, setup, school, external, course, view: settings?.view ?? 'rows', sort: settings?.sort ?? 'changed', taskSort: settings?.taskSort ?? 'created' });
+				const { user, setup, school, external, course, taskFolder, folder, settings } = await api<{ user: User | null; setup: boolean; school: string; external: External[]; course: string | null; taskFolder: string | null; folder: string | null; settings: Settings | null }>('GET', 'me');
+				Object.assign(this, { server: true, user, setup, school, external, course, taskFolder, folder, view: settings?.view ?? 'rows', sort: settings?.sort ?? 'changed', taskSort: settings?.taskSort ?? 'created' });
 				if (settings?.theme) theme.set(settings.theme);
 				if (settings && settings.scopes !== null) scopes.set(settings.scopes);
 				if (settings?.language) setLanguage(settings.language);
@@ -75,11 +78,17 @@ class Account {
 		this.ready = true;
 	}
 
-	chooseCourse(course: string): void {
-		if (course === this.course) return;
-		this.course = course;
+	chooseCourse(course: string, taskFolder = course === this.course ? this.taskFolder : null): void {
+		if (course === this.course && taskFolder === this.taskFolder) return;
+		Object.assign(this, { course, taskFolder });
 		// Not worth a message: it is only where to begin the next time.
-		api('PUT', 'me/course', { course }).catch(() => {});
+		api('PUT', 'me/course', { course, folder: taskFolder }).catch(() => {});
+	}
+
+	chooseFolder(folder: string | null): void {
+		if (folder === this.folder) return;
+		this.folder = folder;
+		api('PUT', 'me/folder', { folder }).catch(() => {});
 	}
 
 	arrange(change: { view?: View; sort?: Sort; taskSort?: Sort }): void {

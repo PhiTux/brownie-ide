@@ -49,6 +49,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
   gewählte Kurs steht im Konto (`chooseCourse`), nie in der Adresse. Die Lösung wird für jeden Kurs von Hand freigeschaltet.
+- Der zuletzt angesehene Ordner steht im Konto, einer für die Projekte (`users.folder`) und einer für den zuletzt gewählten Kurs
+  (`users.task_folder`). Gibt es ihn nicht mehr, sieht man wieder alles.
 - Sprache, Darstellung (hell, dunkel, Gerät) und Blockfarben im Quelltext (`ui/scopes.ts`) stehen im Menü hinter dem Namen
   (`ui/SettingsButton.svelte`) und im Konto. NULL heißt: nie gewählt, dann gilt der Browser.
 - Projekte und Aufgaben zeigt man als Zeilen (Vorgabe) oder Karten, sortiert nach letzter Änderung (Vorgabe bei Projekten),
@@ -61,6 +63,10 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Dateien, die keine Klassen sind, stehen unter dem Diagramm und sind dort löschbar (`ui/ProjectFiles.svelte`).
 - In Java öffnet man Reiter selbst (Diagramm, „Weitere Dateien“) und schließt sie mit dem Kreuz. Anfangs ist nichts offen, außer es gibt genau
   eine Klasse (`tabs` in `workspace.svelte.ts`).
+- Die Eingabe in Java ist nur zu sehen, während das Programm darauf wartet (`waiting` in `workspace.svelte.ts`).
+- Oben in der IDE steht neben dem Namen, was offen ist (`origin` in `opened.svelte.ts`): privates Projekt, Vorlage, Lösung, eigene Bearbeitung,
+  Schülerlösung oder gemeinsame Bearbeitung, bei Aufgaben mit dem Kurs.
+- Im Quelltext fasst die Schrift keine Zeichen zusammen (`<=`, `==`), dafür sorgt eine Regel in `app.css`.
 - Parameter beim Aufruf müssen gültiges Java sein (`parseArgument`), nur byte und short ohne Cast.
 - Kurscodes gelten 90 Minuten (`codeMinutes`), danach sieht sie niemand mehr. Sie haben 4 Zeichen, falsche werden deshalb gezählt (`guesses` in `courses.go`).
 - Zu jedem Konto gibt es eine gemeinsame Notiz (`notes`), die alle Lehrkräfte und Admins sehen und ändern. Hat sie inzwischen jemand
@@ -143,6 +149,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - `jdk.bundle.gz` darf nicht mit `Content-Encoding: gzip` ausgeliefert werden.
 - Die Laufzeit kommt von der Pages-Seite von browser-jvm und ist über Prüfsummen festgelegt.
   Nach jeder neuen Fassung dort: `node scripts/runtime.mjs --update`, sonst scheitert der Bau.
+- Dass ein Java-Programm auf eine Eingabe wartet, sagt die Laufzeit nicht. `web/jvm` ersetzt deshalb ihre Klasse `UserInput`
+  (`runtime/input.ts`, gebaut nach `static/jvm`). Ändert sich die Klasse in browser-jvm, muss diese hier mit.
 - Der Debugger (`debugger.svelte.ts`, `ui/DebugPanel.svelte`) sieht sich einen aufgezeichneten Lauf an. Im Menü des
   Käfer-Knopfs wählt man: `main` einmal debuggen, oder ab jetzt alle eigenen Aufrufe (`debugCalls`). Übersetzen beendet beides immer. Ein- und
   Ausschalten der Aufzeichnung (`#record` in `workspace.svelte.ts`) lädt die Klassen neu und verwirft alle Objekte. Abgeschaltet wird

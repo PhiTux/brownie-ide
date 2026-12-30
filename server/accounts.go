@@ -406,6 +406,9 @@ func keepAdmin(tx *sql.Tx) error {
 	return nil
 }
 
+// maxID is more than any id has.
+const maxID = 64
+
 // userSettings is how the app looks and speaks. nil: never chosen.
 type userSettings struct {
 	Theme    *string `json:"theme"`
@@ -457,11 +460,11 @@ func (s *Server) accountRoutes() {
 		if err := s.db.QueryRow(`SELECT name FROM schools WHERE id = 1`).Scan(&school); err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return nil, err
 		}
-		var course *string
+		var course, taskFolder, folder *string
 		var settings *userSettings
 		if c.user != nil {
 			settings = new(userSettings)
-			if err := s.db.QueryRow(`SELECT course_id, theme, language, scopes, list_view, list_sort, task_sort FROM users WHERE id = ?`, c.user.ID).Scan(&course, &settings.Theme, &settings.Language, &settings.Scopes, &settings.View, &settings.Sort, &settings.TaskSort); err != nil {
+			if err := s.db.QueryRow(`SELECT course_id, task_folder, folder, theme, language, scopes, list_view, list_sort, task_sort FROM users WHERE id = ?`, c.user.ID).Scan(&course, &taskFolder, &folder, &settings.Theme, &settings.Language, &settings.Scopes, &settings.View, &settings.Sort, &settings.TaskSort); err != nil {
 				return nil, err
 			}
 		}
@@ -469,7 +472,7 @@ func (s *Server) accountRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		return fields{"user": c.user, "setup": s.setup != "", "school": school, "external": external, "course": course, "settings": settings}, nil
+		return fields{"user": c.user, "setup": s.setup != "", "school": school, "external": external, "course": course, "taskFolder": taskFolder, "folder": folder, "settings": settings}, nil
 	})
 
 	// Changes what is told in the request.
@@ -497,13 +500,32 @@ func (s *Server) accountRoutes() {
 		return ok, err
 	})
 
-	// The course whose tasks the user looks at, to begin there the next time.
+	// The course and the folder whose tasks the user looks at, to begin there the next time.
 	s.handle("PUT /api/me/course", loggedIn, func(c *call) (any, error) {
-		var in struct{ Course string }
+		var in struct {
+			Course string
+			Folder *string
+		}
 		if err := c.read(&in); err != nil {
 			return nil, err
 		}
-		_, err := s.db.Exec(`UPDATE users SET course_id = ?1 WHERE id = ?2 AND EXISTS (SELECT 1 FROM course_members WHERE course_id = ?1 AND user_id = ?2 UNION ALL SELECT 1 FROM course_teachers WHERE course_id = ?1 AND user_id = ?2)`, in.Course, c.user.ID)
+		if in.Folder != nil && len(*in.Folder) > maxID {
+			return nil, errInvalid
+		}
+		_, err := s.db.Exec(`UPDATE users SET course_id = ?1, task_folder = ?3 WHERE id = ?2 AND EXISTS (SELECT 1 FROM course_members WHERE course_id = ?1 AND user_id = ?2 UNION ALL SELECT 1 FROM course_teachers WHERE course_id = ?1 AND user_id = ?2)`, in.Course, c.user.ID, in.Folder)
+		return ok, err
+	})
+
+	// The same among the user's own projects.
+	s.handle("PUT /api/me/folder", loggedIn, func(c *call) (any, error) {
+		var in struct{ Folder *string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		if in.Folder != nil && len(*in.Folder) > maxID {
+			return nil, errInvalid
+		}
+		_, err := s.db.Exec(`UPDATE users SET folder = ? WHERE id = ?`, in.Folder, c.user.ID)
 		return ok, err
 	})
 

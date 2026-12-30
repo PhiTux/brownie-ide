@@ -10,6 +10,7 @@ import { OutputLog, type OutputEntry, type Place } from './output.svelte';
 import { sortOf, type Imported } from './project/bluej';
 import { fileName, type Project } from './project/project';
 import { hashSources, loadJUnit, resultsFor, runTests, testsOf, type Test, type TestResult } from './tests';
+import { tellingInput } from './runtime/input';
 import { getRuntime, type CallHint, type ClassFiles, type ClassInfo, type Completions, type Diagnostic, type Executable, type Method, type Session, type SessionError, type WindowInfo } from './runtime/runtime';
 
 export interface BenchObject {
@@ -71,6 +72,8 @@ export class Workspace {
 	diagnostics = $state.raw<Diagnostic[]>([]);
 	compiling = $state(false);
 	running = $state(false);
+	/** Whether the program waits until something is typed. */
+	waiting = $state(false);
 	/** How many have ended; objects may have changed since. */
 	calls = $state(0);
 	windows = $state.raw<WindowInfo[]>([]);
@@ -113,6 +116,7 @@ export class Workspace {
 	#watched = 0;
 	/** How often Java was started again. That loses a recording. */
 	#restarts = 0;
+	#answered: ReturnType<typeof setTimeout> | undefined;
 	#classes = new Map<string, Promise<ClassInfo>>();
 	#counters = new Map<string, number>();
 	#asked = { complete: 0, parameters: 0 };
@@ -291,7 +295,10 @@ export class Workspace {
 			this.#hasJUnit = !!this.options.mayTest && this.hasTests;
 			if (this.#hasJUnit) Object.assign(libraries, await loadJUnit());
 			const session = await JavaSession.start({
-				runtime,
+				runtime: await tellingInput(runtime, () => {
+					clearTimeout(this.#answered);
+					this.waiting = this.running;
+				}),
 				libraries,
 				files,
 				jvmOptions: [`-Duser.language=${getLocale()}`],
@@ -301,6 +308,7 @@ export class Workspace {
 					this.bench = [];
 					this.windows = [];
 					this.debug = null;
+					this.#noInput();
 					this.#restarts++;
 					if (reason === 'exited') this.#print('info', m.output_exited({ code: exitCode ?? 0 }));
 					else if (reason === 'crashed') this.#print('error', m.output_crashed());
@@ -626,6 +634,7 @@ export class Workspace {
 			this.#report(error as SessionError);
 		} finally {
 			this.running = false;
+			this.#noInput();
 			this.calls++;
 			resolve();
 			this.log.flush();
@@ -703,7 +712,15 @@ export class Workspace {
 	async input(line: string) {
 		if (!this.#session) return;
 		this.#print('input', line + '\n');
+		// Often the program asks for more right away, and the field would flicker.
+		clearTimeout(this.#answered);
+		this.#answered = setTimeout(() => this.#noInput(), 250);
 		await this.#session.input(line + '\n');
+	}
+
+	#noInput() {
+		clearTimeout(this.#answered);
+		this.waiting = false;
 	}
 
 	async endInput() {

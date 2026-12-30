@@ -85,6 +85,8 @@
 
 * {
 	box-sizing: border-box;
+	/* In code, each character is one of its own: the font would draw <= or == as one. Any `font:` would undo it. */
+	font-variant-ligatures: no-contextual !important;
 }
 
 body {

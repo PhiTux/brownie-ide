@@ -40,7 +40,7 @@
 		children: Snippet;
 	}
 	let { opened, name, doing, loading, failed, busy, mayTest = false, note, add, onleave, actions, children }: Props = $props();
-	const { project, connection, task, solution, mayChange, canRename, mine, team, teaches, isSolution, back } = $derived(opened);
+	const { project, connection, task, solution, mayChange, canRename, mine, team, teaches, isSolution, origin, back } = $derived(opened);
 
 	let dialog = $state.raw<{ kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null>(null);
 	const close = () => (dialog = null);
@@ -76,6 +76,8 @@
 			note('error', explainImportError(error, files));
 		}
 	}
+
+	const origins = { private: m.origin_private, template: m.task_template, solution: m.task_solution, own: m.origin_own, student: m.origin_student, shared: m.origin_shared };
 
 	let picker: HTMLInputElement;
 
@@ -155,13 +157,17 @@
 			<div>
 				<h1>
 					{#if canRename}<button type="button" title={m.project_rename()} onclick={() => (dialog = { kind: 'rename-project' })}>{name}</button>
-					{:else if solution}{name} ({m.task_solution()})
-					{:else if isSolution}{connection!.info.name} ({m.task_solution()})
+					{:else if isSolution}{connection!.info.name}
 					{:else if mine}{name}
 					{:else}{connection!.info.owner}: {name}{/if}
 				</h1>
 				<span role="status" class={{ failed: failed }}>{status}</span>
 			</div>
+			{#if origin}
+				<p class={['origin', origin.kind]} title={origin.course ? m.origin_of({ what: origins[origin.kind](), course: origin.course }) : undefined}>
+					<strong>{origins[origin.kind]()}</strong>{' '}{#if origin.course || origin.kind === 'solution'}<span>{origin.course ?? m.origin_private()}</span>{/if}
+				</p>
+			{/if}
 			{#if loading !== null}<progress max="1" value={loading} aria-label={status}></progress>{/if}
 			{#if failed}<button type="button" class="button" onclick={() => location.reload()}>{m.action_retry()}</button>{/if}
 		</div>
@@ -272,6 +278,33 @@
 		display: block;
 		color: var(--muted);
 		font-size: 14px;
+	}	/* Each kind has its colour, so that one sees at once where one is. */
+	.origin {
+		--color: var(--muted);
+		max-width: 220px;
+		flex: 0 1 auto;
+		margin-left: 10px;
+		padding: 3px 12px;
+		overflow: hidden;
+		border-left: 4px solid var(--color);
+		border-radius: 8px;
+		background: color-mix(in srgb, var(--color) 13%, transparent);
+		line-height: 1.3;
+	}	.origin :is(strong, span) {
+		display: block;
+		overflow: hidden;
+		color: var(--ink);
+		font-size: 14px;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}	.origin.template {
+		--color: light-dark(#a86a00, #ffc861);
+	}	.origin.solution {
+		--color: light-dark(#8a2f8f, #e5a6e8);
+	}	.origin.own {
+		--color: light-dark(#1f47d6, #9db5ff);
+	}	.origin:is(.student, .shared) {
+		--color: light-dark(#b3261e, #ffb1a6);
 	}	.project .failed {
 		color: var(--error);
 	}	progress {

@@ -10,7 +10,7 @@
 	import ProjectView from '#lib/ui/OpenProject.svelte';
 
 	/** The released solution of a task. It is only here, so nothing can be saved. */
-	let opened = $state.raw<{ project: Project; copy: string | null } | null>(null);
+	let opened = $state.raw<{ project: Project; course: string; copy: string | null } | null>(null);
 	let problem = $state('');
 	/** What the user has written, to compare. */
 	let mine = $state.raw<Map<string, Uint8Array> | null>(null);
@@ -21,12 +21,12 @@
 		opened = null;
 		mine = null;
 		problem = '';
-		api<{ state: string; copy: string | null }>('GET', `tasks/${page.params.id}/solution`).then(
-			({ state, copy }) => {
+		api<{ state: string; course: string; copy: string | null }>('GET', `tasks/${page.params.id}/solution`).then(
+			({ state, course, copy }) => {
 				if (!current) return;
 				applyUpdate(project.doc, fromBase64(state));
 				project.placeAll();
-				opened = { project, copy };
+				opened = { project, course, copy };
 			},
 			(error) => {
 				if (current) problem = error instanceof ApiError && error.code === 'not-found' ? m.solution_closed() : explain(error);
@@ -40,8 +40,8 @@
 </script>
 
 {#if opened}
-	{const { project, copy } = $derived(opened)}
-	{#key project}<ProjectView {project} solution={{ copy, compare: async () => void (mine = await copyFiles(copy!)) }} />{/key}
+	{const { project, course, copy } = $derived(opened)}
+	{#key project}<ProjectView {project} solution={{ course, copy, compare: async () => void (mine = await copyFiles(copy!)) }} />{/key}
 	{#if mine}
 		{const files = $derived(mine)}
 		<SolutionView texts={Object.fromEntries(project.sources())} mine={(path) => new TextDecoder().decode(files.get(path))} onclose={() => (mine = null)} />

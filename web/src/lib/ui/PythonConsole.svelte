@@ -203,15 +203,22 @@
 	}
 	header {
 		display: flex;
-		min-height: 46px;
+		min-height: 30px;
+		flex: none;
 		align-items: center;
 		justify-content: space-between;
 		padding: 0 8px 0 24px;
 		border-bottom: 1px solid var(--line);
 	}
 	h2 {
-		font-size: 16px;
+		font-size: 14px;
 		font-weight: 600;
+	}
+	header .button {
+		min-height: 24px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-size: 13px;
 	}
 	.entry {
 		white-space: pre-wrap;

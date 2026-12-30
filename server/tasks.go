@@ -376,7 +376,11 @@ func (s *Server) taskRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"title": solution.name, "state": newState(solution), "copy": nil}
+		var course string
+		if err := s.db.QueryRow(`SELECT k.name FROM task_courses tc JOIN courses k ON k.id = tc.course_id WHERE tc.task_id = ?`, id).Scan(&course); err != nil {
+			return nil, err
+		}
+		result := fields{"title": solution.name, "course": course, "state": newState(solution), "copy": nil}
 		if len(copies) > 0 {
 			result["copy"] = copies[0]
 		}

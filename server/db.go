@@ -397,6 +397,12 @@ UPDATE tasks SET origin_id = a.new_template FROM apart a WHERE a.old = tasks.id;
 UPDATE projects SET kind = 'template' WHERE id IN (SELECT old_template FROM apart);
 DROP TABLE apart_projects;
 DROP TABLE apart;
+`, `
+-- The folder somebody has looked at last among their projects, and that in the
+-- course they have looked at last. Empty: what is in no folder, NULL: all. It
+-- may be gone by now.
+ALTER TABLE users ADD COLUMN folder TEXT;
+ALTER TABLE users ADD COLUMN task_folder TEXT;
 `}
 
 // missingTasks makes the rows in tasks for projects of teachers without one.

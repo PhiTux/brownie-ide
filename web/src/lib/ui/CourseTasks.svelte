@@ -59,14 +59,16 @@
 		}
 	}
 	void loadCourses();
+	$effect(() => {
+		if (id) account.chooseCourse(id, chosen);
+	});
 
 	function show(course: string) {
 		id = course;
-		chosen = null;
+		chosen = course === account.course ? account.taskFolder : null;
 		tasks = null;
 		folders = [];
 		if (!course) return;
-		account.chooseCourse(course);
 		void refresh();
 	}
 

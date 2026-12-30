@@ -82,6 +82,10 @@ test('folders', async ({ browser, school }) => {
 	await name('Formen');
 	await expect(page.getByRole('heading', { name: 'Formen' })).toBeVisible();
 	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	// In the folder of before, also after loading the page again.
+	await expect(page.getByRole('heading', { name: 'Vererbung' })).toBeVisible();
+	await page.reload();
+	await expect(page.getByRole('heading', { name: 'Vererbung' })).toBeVisible();
 
 	await expect(folders.getByRole('button', { name: /^Informatik/ })).toHaveText(/1$/);
 	await folders.getByRole('button', { name: /^Informatik/ }).click();

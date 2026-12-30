@@ -31,6 +31,15 @@ func TestCourses(t *testing.T) {
 	mira.do("PUT", "/api/me/settings", fields{"view": "rows"})
 	mira.do("PUT", "/api/me/settings", fields{"sort": "created"})
 	mira.do("PUT", "/api/me/settings", fields{"taskSort": "name"})
+	mira.do("PUT", "/api/me/folder", fields{"folder": "abc"})
+	if me := obj(mira.do("GET", "/api/me", nil)); me["folder"] != "abc" || me["taskFolder"] != nil {
+		t.Fatal(me)
+	}
+	mira.do("PUT", "/api/me/folder", fields{"folder": nil})
+	if me := obj(mira.do("GET", "/api/me", nil)); me["folder"] != nil {
+		t.Fatal(me)
+	}
+	mira.refused("invalid", "PUT", "/api/me/folder", fields{"folder": strings.Repeat("x", 100)})
 	mira.refused("invalid", "PUT", "/api/me/settings", fields{"sort": "size"})
 	mira.refused("invalid", "PUT", "/api/me/settings", fields{"taskSort": "size"})
 	if has := obj(obj(mira.do("GET", "/api/me", nil))["settings"]); has["theme"] != "dark" || has["language"] != "en" || has["scopes"] != false || has["view"] != "rows" || has["sort"] != "created" || has["taskSort"] != "name" {
@@ -511,7 +520,7 @@ func TestProjectsAndTasks(t *testing.T) {
 	if len(list) != 1 || obj(list[0])["id"] != l.private || obj(list[0])["task"] != l.privateTask || obj(list[0])["solution"] == l.solution || asJSON(obj(list[0])["courses"]) != `["10b"]` {
 		t.Fatal(list)
 	}
-	if info := obj(l.teacher.do("GET", "/api/projects/"+l.solution, nil)); info["kind"] != "solution" || info["name"] != "Konto" || info["project"] != l.template || info["task"] != l.task {
+	if info := obj(l.teacher.do("GET", "/api/projects/"+l.solution, nil)); info["kind"] != "solution" || info["course"] != "10b" || info["name"] != "Konto" || info["project"] != l.template || info["task"] != l.task {
 		t.Fatal(info)
 	}
 	// Once as a solution, it can't be given to a course or used again.
@@ -730,7 +739,7 @@ func TestTeacherWorksAlong(t *testing.T) {
 	}
 	project := "/api/projects/" + id
 	info := obj(l.teacher.do("GET", project, nil))
-	if info["kind"] != "copy" || info["mine"] != true || info["mayWrite"] != true {
+	if info["kind"] != "copy" || info["course"] != "10b" || info["student"] != false || info["mine"] != true || info["mayWrite"] != true {
 		t.Fatal(info)
 	}
 	// The solution is not offered in front of the class before it is released.

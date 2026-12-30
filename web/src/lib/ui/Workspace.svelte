@@ -156,6 +156,7 @@
 		if (runtime.state === 'starting') return m.runtime_starting();
 		if (runtime.state === 'failed') return crossOriginIsolated ? m.runtime_failed() : m.runtime_unsupported();
 		if (workspace.compiling) return m.runtime_compiling();
+		if (workspace.waiting) return m.python_waiting();
 		return workspace.running ? m.runtime_running() : null;
 	});
 	const titleOf = (path: string) => (path.endsWith('.java') ? className(path) : path);

@@ -13,7 +13,7 @@ export interface Openable {
 	/** If it is a copy of one. */
 	task?: CopyTask;
 	/** That of a task, which can be tried out, but not changed. */
-	solution?: { copy: string | null; compare: () => Promise<void> };
+	solution?: { course: string; copy: string | null; compare: () => Promise<void> };
 }
 
 export class Opened {
@@ -40,6 +40,15 @@ export class Opened {
 		if (account.isTeacher && kind === 'copy' && mine) return '#/tasks';
 		if (account.isTeacher) return task && (kind === 'copy' || kind === 'template' || !mine) ? `#/tasks/${task}` : '#/';
 		return kind === 'copy' ? '#/' : '#/projects';
+	});
+
+	/** What this is, and of which course; null: only in this browser. */
+	readonly origin = $derived.by((): { kind: 'private' | 'template' | 'solution' | 'own' | 'student' | 'shared'; course: string | null } | null => {
+		if (this.solution) return { kind: 'solution', course: this.solution.course };
+		if (!this.connection) return null;
+		const { kind, course, mine, student } = this.connection.info;
+		if (kind !== 'copy') return { kind, course };
+		return { kind: mine ? 'own' : account.isTeacher && student ? 'student' : 'shared', course };
 	});
 
 	/** True for a moment after a version was saved. */

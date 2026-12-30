@@ -28,7 +28,8 @@
 	let projects = $state.raw<ServerEntry[] | null>(null);
 	let problem = $state('');
 	/** The folder that is shown, NO_FOLDER, or null for all projects. */
-	let chosen = $state<string | null>(null);
+	let chosen = $state(account.folder);
+	$effect(() => account.chooseFolder(chosen));
 	let search = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
