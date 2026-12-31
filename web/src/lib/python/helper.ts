@@ -14,6 +14,8 @@ export interface PythonMistake {
 	/** 0: to the end of the line. */
 	end: number;
 	message: string;
+	/** Raised by the program itself. */
+	own?: boolean;
 }
 
 export interface PythonHint {

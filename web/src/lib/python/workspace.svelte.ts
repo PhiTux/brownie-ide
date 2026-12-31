@@ -10,6 +10,7 @@ import type { Project } from '../project/project';
 import type { RecordedStep, Recording } from '../runtime/runtime';
 import type { RuntimeState } from '../workspace.svelte';
 import { Helper, type PythonMistake } from './helper';
+import { explainMistake } from './mistakes';
 import { Python, Restarted, type Ended } from './runtime';
 import type { Picture, WindowEvent } from './shared';
 import { pythonTraces } from './traces';
@@ -388,7 +389,7 @@ export class PythonWorkspace {
 		}
 		this.#last = path;
 		this.#old = true;
-		await this.#guard('program', debug, this.log.print('call', path), (python) => python.run(path, { record: debug, everywhere: this.debugEverywhere, points: this.#points(), live: debugLive.on }));
+		await this.#guard('program', debug, this.log.print('call', path, { started: Date.now() }), (python) => python.run(path, { record: debug, everywhere: this.debugEverywhere, points: this.#points(), live: debugLive.on }));
 		// There was nothing new to show.
 		if (this.#old && !this.running) this.closeGraphics();
 	}
@@ -541,14 +542,14 @@ export class PythonWorkspace {
 }
 
 /** Lines and columns begin with 1; an end of 0 is that of the line. */
-function diagnosticOf(file: string, text: string, { line, column, end, message }: PythonMistake, quiet = false): PythonDiagnostic {
+function diagnosticOf(file: string, text: string, { line, column, end, message, own }: PythonMistake, quiet = false): PythonDiagnostic {
 	const lines = text.split('\n');
 	const number = Math.min(Math.max(1, line), lines.length);
 	const start = lines.slice(0, number - 1).reduce((sum, line) => sum + line.length + 1, 0);
 	const content = lines[number - 1];
 	const indent = content.length - content.trimStart().length;
 	const from = Math.min(Math.max(column - 1, indent), Math.max(0, content.length - 1));
-	return { kind: 'error', file, line: number, start: start + from, end: start + (end > column ? Math.min(end - 1, content.length) : content.length), message, quiet };
+	return { kind: 'error', file, line: number, start: start + from, end: start + (end > column ? Math.min(end - 1, content.length) : content.length), message: own ? message : explainMistake(message, { text: content, column, end }), quiet };
 }
 
 export type { OutputEntry };

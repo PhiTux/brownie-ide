@@ -37,6 +37,7 @@
 	</div>
 </header>
 <div class="sharing"><SharingBar /></div>
+{#if __VERSION__}<small>Brownie {__VERSION__}</small>{/if}
 
 <style>
 	header {
@@ -59,6 +60,15 @@
 		max-width: 1400px;
 		margin: 0 auto;
 		padding: 10px 32px;
+	}
+	/* At the end of the page, in the space that every page leaves there. */
+	small {
+		position: absolute;
+		right: 12px;
+		bottom: 3px;
+		color: var(--muted);
+		font-size: 13px;
+		line-height: 18px;
 	}
 	.home {
 		display: inline-flex;

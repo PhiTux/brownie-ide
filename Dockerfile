@@ -10,7 +10,10 @@ COPY web/package.json web/package-lock.json web/.npmrc ./
 RUN npm ci --ignore-scripts
 COPY web/ ./
 # Downloads Java and Python, unless web/static already has them.
-RUN npm run runtime && npm run python && npm run build
+RUN npm run runtime && npm run python
+# Shown in the app, such as v1.2.0.
+ARG BROWNIE_VERSION=
+RUN BROWNIE_VERSION=$BROWNIE_VERSION npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS server
 ARG TARGETOS TARGETARCH

@@ -91,6 +91,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   muss deshalb alle Daten älterer lesen können. Vor jeder Änderung der Datenbank legt der Server eine
   Kopie in `backups` an (`backUp` in `db.go`).
 - Das Docker-Image entsteht nur aus einem Git-Tag wie `v1.2.0` (`ci.yml`), nicht bei jedem Push.
+- Die Version steht unten rechts auf allen Seiten mit Kopfzeile (`ui/Header.svelte`), nicht in der IDE. Sie kommt beim Bauen aus dem Git-Tag
+  (`__VERSION__` in `vite.config.ts`), für Docker aus `BROWNIE_VERSION`. `v0.10+3` heißt: drei Commits nach v0.10.
 - Ob Änderungen einer Aufgabe zu veröffentlichen sind, sagt der Vergleich des Inhalts (`changesSince`).
 - Die Ausgabe zeigt von Hand Aufgerufenes als gültiges Java (`writeArgument` in `java/values.ts`).
 - Lehrkräfte können eine veröffentlichte Aufgabe wie Schüler bearbeiten („Selbst beginnen“): eine eigene Kopie in `copies`, die
@@ -193,6 +195,10 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Nach einem Python-Programm geht es in der Konsole weiter wie in Thonny: Funktionen von `atexit` laufen nur, wenn das Programm Python selbst
   beendet (`exit()`), sonst bliebe etwa Jellys Welt in `mainloop()` hängen. Fenster von `tkinter` und `turtle` leben weiter, während die Konsole
   wartet (`between` in `worker.ts`), dann ohne „Programm beendet“. Nach „Stopp“, `exit()` oder beim Debuggen stehen sie still.
+- Fehler im Quelltext von Python stehen in der Sprache der Oberfläche und mit Tipps unter der Zeile (`python/mistakes.ts`), der Typ dahinter, etwa
+  `(NameError)`. Die Konsole behält Pythons Worte. Was das Programm selbst mit `raise` meldet, bleibt unverändert, Unbekanntes auch.
+- In der Python-Konsole beginnt jeder Start mit einer Linie samt Dateiname und Uhrzeit (`started` in `output.svelte.ts`), alles darüber wird blass,
+  auch alte Fehler. Gelöscht wird nichts, damit man Läufe vergleichen kann (vom Projektinhaber so entschieden).
 - Python-Projekte aus dem Unterricht, die laufen müssen, liegen in `test-worlds` (nicht im Repo). Jellys Welt (Klasse 8) ist durchprobiert.
 - Beim Schließen eines Menüs oder Dialogs sind seine Eigenschaften weg: erst handeln,
   dann `onclose()`.

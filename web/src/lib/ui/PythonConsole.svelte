@@ -3,6 +3,7 @@
 	import { m } from '../paraglide/messages';
 	import { clearedAt, terminalText, withPlaces, type Piece } from '../python/terminal';
 	import type { OutputEntry, PythonWorkspace } from '../python/workspace.svelte';
+	import { timeOf } from './dates';
 	import Close from './icons/Close.svelte';
 	import Log from './Log.svelte';
 	import { noFill } from './noFill';
@@ -30,6 +31,8 @@
 		const index = output.findLastIndex((entry) => entry.fd === 1 && clearedAt(entry.text) > 0);
 		return index < 0 ? output : output.slice(index);
 	});
+	/** Where the last program begins. What is above it is from before. */
+	const begin = $derived(shown.findLastIndex((entry) => entry.started));
 	const isFile = (path: string) => workspace.paths.includes(path);
 	function pieces(entry: OutputEntry, from: number, to?: number): Piece[] {
 		if (!entry.fd) return [{ text: entry.text.slice(from, to) }];
@@ -150,12 +153,13 @@
 		<button type="button" class="button plain small" onclick={() => workspace.clearOutput()}>{m.output_clear()}</button>
 	</header>
 	<Log changed={[workspace.output, workspace.waiting, workspace.ready, workspace.running, text, names]} labelledby="console-title" onclick={click}>
-		{#each shown as entry (entry.key)}
-			<span class={['entry', `is-${entry.kind}`, { block: !entry.fd && entry.kind !== 'input' }]}
+		{#each shown as entry, index (entry.key)}
+			{#if entry.started}<div class={['entry', 'is-call', 'start', { old: index < begin }]}><span>{entry.text} · {timeOf(entry.started)}</span></div>
+			{:else}<span class={['entry', `is-${entry.kind}`, { block: !entry.fd && entry.kind !== 'input', old: index < begin }]}
 				>{#each halves(entry) as half, i (i)}<span class={{ later: half.later }}
 						>{#each half.pieces as piece, j (j)}{#if piece.place}<button type="button" class="place" onclick={() => workspace.goTo(piece.place!)}>{piece.text}</button>{:else if piece.color !== undefined || piece.bold}<span class={['colored', { bold: piece.bold }]} style:--color={piece.color === undefined ? undefined : `var(--terminal-${piece.color % 8})`}>{piece.text}</span>{:else}{piece.text}{/if}{/each}</span
 					>{/each}</span
-			>
+			>{/if}
 		{/each}
 		{#if workspace.ready}
 			<div class={['prompt', { idle: !workspace.running }]}>
@@ -243,6 +247,33 @@
 	}
 	.colored {
 		color: var(--color, inherit);
+	}
+	/* A line over the whole width, before each program. */
+	.start {
+		display: flex;
+		align-items: center;
+	}
+	.start::after {
+		content: '';
+		min-width: 24px;
+		flex: 1;
+		margin-left: 14px;
+		border-top: 2px solid;
+	}
+	.start:not(:first-child) {
+		margin-top: 12px;
+	}
+	/* Mistakes of before are not to be taken for new ones. */
+	.old,
+	.old .colored {
+		color: var(--muted);
+	}
+	.old {
+		opacity: 0.7;
+	}
+	/* Also of the programs before, so that one finds where each began. */
+	.start {
+		color: var(--accent);
 	}
 	.bold {
 		font-weight: 700;

@@ -219,6 +219,7 @@
 		transform: rotate(90deg);
 	}
 	nav .new {
+		margin-top: 10px;
 		align-self: flex-start;
 		color: var(--accent);
 	}

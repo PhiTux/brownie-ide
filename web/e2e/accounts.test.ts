@@ -55,6 +55,30 @@ test('an administrator renames the school', async ({ browser, page, school }) =>
 	await admin.context().close();
 });
 
+test('the version is in the corner at the bottom right', async ({ browser, page, school }) => {
+	const teacher = await school.open(browser, 'lea');
+	await page.goto(school.url);
+	for (const [where, path] of [[page, '/'], [teacher, '/'], [teacher, '/#/users'], [teacher, '/#/users/signin']] as const) {
+		await where.goto(school.url + path);
+		const version = where.getByText(/^Brownie \S*\d\S*$/);
+		await expect(version).toBeVisible();
+		await where.waitForLoadState('networkidle');
+		// Of the page, which may be longer than the window. Nothing is below it.
+		const { right, bottom, over } = await version.evaluate((e) => {
+			e.scrollIntoView();
+			const box = e.getBoundingClientRect();
+			const main = document.querySelector('main')!;
+			const end = main.getBoundingClientRect().bottom - parseFloat(getComputedStyle(main).paddingBottom);
+			return { right: document.documentElement.clientWidth - box.right, bottom: document.documentElement.scrollHeight - scrollY - box.bottom, over: end - box.top };
+		});
+		expect(right).toBeLessThan(20);
+		expect(bottom).toBeLessThan(10);
+		expect(over).toBeLessThanOrEqual(0);
+		await where.screenshot({ path: test.info().outputPath(`version-${path.replace(/\W/g, '')}-${where === page ? 'guest' : 'teacher'}.png`) });
+	}
+	await teacher.context().close();
+});
+
 test('a project started without an account moves into it', async ({ browser, school }) => {
 	const { login } = await school.person('Mira');
 	const context = await browser.newContext({ baseURL: school.url, locale: 'de-DE' });

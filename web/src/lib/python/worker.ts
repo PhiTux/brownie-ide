@@ -27,7 +27,10 @@ export interface Mistake {
 	column: number;
 	/** 0: to the end of the line. */
 	end: number;
+	/** In Python's words, which mistakes.ts explains. */
 	message: string;
+	/** Raised by the program itself. */
+	own?: boolean;
 }
 
 export interface Ended {

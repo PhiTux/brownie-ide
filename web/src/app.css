@@ -92,6 +92,9 @@
 }
 
 body {
+	/* The version in ui/Header.svelte is at its end. */
+	position: relative;
+	min-height: 100dvh;
 	margin: 0;
 	background: var(--bg);
 	color: var(--ink);

@@ -5,6 +5,7 @@ import ast
 import json
 import os
 import re
+import traceback
 import warnings
 
 os.environ["PYGAME_HIDE_SUPPORT_PROMPT"] = "1"
@@ -101,6 +102,11 @@ def _first(signature):
     return text.split("\n\n")[0].replace("\n", " ")[:300]
 
 
+def _words(error):
+    """With the word of Python that was probably meant."""
+    return list(traceback.TracebackException.from_exception(error).format_exception_only())[-1].strip()
+
+
 def check(path, source):
     """Where Python does not understand the code, or null."""
     with warnings.catch_warnings():
@@ -111,7 +117,7 @@ def check(path, source):
             line = error.lineno or 1
             column = error.offset or 1
             same = error.end_lineno == error.lineno
-            return json.dumps({"line": line, "column": column, "end": (error.end_offset or 0) if same else 0, "message": f"{type(error).__name__}: {error.msg}"})
+            return json.dumps({"line": line, "column": column, "end": (error.end_offset or 0) if same else 0, "message": _words(error)})
         except Exception:
             return "null"
     return "null"

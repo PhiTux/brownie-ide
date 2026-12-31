@@ -2,6 +2,7 @@ import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { execFileSync } from 'node:child_process';
 import { createReadStream, statSync } from 'node:fs';
 import { defineConfig, type Connect } from 'vite';
 
@@ -18,9 +19,20 @@ const serve: Connect.NextHandleFunction = (request, response, next) => {
 	createReadStream(file).pipe(response);
 };
 
+// The tag, which the build for Docker is told because it has no repository.
+function version(): string {
+	if (process.env.BROWNIE_VERSION) return process.env.BROWNIE_VERSION;
+	try {
+		const text = execFileSync('git', ['describe', '--tags', '--always', '--match', 'v*'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+		return text.trim().replace(/-(\d+)-g[0-9a-f]+$/, '+$1');
+	} catch {
+		return '';
+	}
+}
+
 export default defineConfig({
 	// GitHub Pages, which has the app in a directory, has only files.
-	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH) },
+	define: { __ACCOUNTS__: JSON.stringify(!process.env.BASE_PATH), __VERSION__: JSON.stringify(version()) },
 	// While developing, run the server with `go run . -data ../data` in server/.
 	// Open to the network, for trying it on other devices (iPads).
 	server: { host: true, proxy: { '/api': { target: 'http://localhost:8080', ws: true, xfwd: true } } },

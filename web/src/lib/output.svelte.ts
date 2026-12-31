@@ -11,6 +11,8 @@ export interface OutputEntry {
 	object?: { type: string; id: number };
 	/** A place in the code the text is about. */
 	place?: Place;
+	/** When a program was started, which this entry tells. */
+	started?: number;
 }
 
 export interface Place {
@@ -54,7 +56,7 @@ export class OutputLog {
 	}
 
 	/** Returns the key of the new entry. */
-	print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place'> = {}): number {
+	print(kind: OutputEntry['kind'], text: string, more: Pick<OutputEntry, 'object' | 'place' | 'started'> = {}): number {
 		this.flush();
 		this.entries = [...this.entries, { key: this.#key, kind, text, ...more }].slice(-MAX_ENTRIES);
 		return this.#key++;

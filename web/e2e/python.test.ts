@@ -97,6 +97,73 @@ test('the console', async ({ page }) => {
 	await expect(log(page)).toContainText('[0, 1, 4, 9, 16]');
 });
 
+test('each program begins below a line, and what was before is pale', async ({ page }) => {
+	await open(page, { 'main.py': 'import sys\nprint("Lauf", len(sys.argv))\n1 / 0\n' });
+	const starts = log(page).locator('.start');
+	const old = log(page).locator('.old');
+	const mistakes = log(page).getByText('ZeroDivisionError');
+	const color = (nth: number) => mistakes.nth(nth).evaluate((e) => getComputedStyle(e).color);
+	await enter(page, '3 * 14');
+	await run(page);
+	await expect(mistakes).toHaveCount(1);
+	await expect(starts).toHaveText([/^main\.py · \d\d:\d\d$/]);
+	await expect(old).toHaveText(['>>> 3 * 14', /42/]);
+	const red = await color(0);
+
+	await run(page);
+	await expect(mistakes).toHaveCount(2);
+	await expect(starts).toHaveCount(2);
+	await expect(starts.first()).toContainClass('old');
+	await expect(starts.last()).not.toContainClass('old');
+	expect(await color(0)).not.toBe(red);
+	expect(await color(1)).toBe(red);
+	// What is tried after it belongs to it.
+	const count = await old.count();
+	await enter(page, '5 * 5');
+	await expect(log(page)).toContainText('25');
+	await expect(old).toHaveCount(count);
+	await expect(starts).toHaveCount(2);
+	const [line, whole] = await Promise.all([starts.last().boundingBox(), log(page).boundingBox()]);
+	expect(line!.width).toBeGreaterThan(whole!.width - 80);
+	await page.screenshot({ path: test.info().outputPath('console.png') });
+});
+
+test('mistakes below the line are explained, with what was probably meant', async ({ page }) => {
+	await open(page, { 'main.py': '', 'random.py': 'zahl = 3\n' });
+	const message = page.locator('.cm-message');
+	const place = page.locator('.cm-error-place');
+	const write = async (code: string) => {
+		// First without the message in between.
+		await editor(page).press('ControlOrMeta+a');
+		await page.keyboard.press('Delete');
+		await expect(message).toHaveCount(0);
+		await editor(page).fill(code);
+	};
+	const mistake = async (code: string, text: string, part: string) => {
+		await write(code);
+		await page.keyboard.press('F5');
+		await expect(message).toHaveText(text);
+		await expect(place).toHaveText(part);
+	};
+	await file(page, 'main.py').click();
+	await mistake('def flaeche(a):\n    return a\n\nprint("Ä😀", flaech(3))', '„flaech“ gibt es hier nicht. Meintest du „flaeche“? (NameError)', 'flaech');
+	await page.screenshot({ path: test.info().outputPath('mistake.png') });
+	// The console keeps what Python says.
+	await expect(log(page)).toContainText("NameError: name 'flaech' is not defined. Did you mean: 'flaeche'?");
+	await mistake('name = "Ada"\nprint(name.uper())', 'str (Text) hat kein „uper“. Meintest du „upper“? (AttributeError)', 'name.uper');
+	await mistake('import maht', 'Das Modul „maht“ gibt es nicht. Meintest du „math“? (ModuleNotFoundError)', 'import maht');
+	await mistake('import random\nrandom.randint(1, 6)', 'Deine Datei „random.py“ heißt wie das Modul „random“ und wird stattdessen geladen. Benenne sie um. (AttributeError)', 'random.randint');
+	await mistake('whiel True:\n    pass', 'Hier ist wohl ein Wort falsch geschrieben. Meintest du „while“? (SyntaxError)', 'True');
+	await mistake('def tief(n):\n    return tief(n + 1)\n\ntief(0)', 'Die Funktion ruft sich endlos selbst auf. Es fehlt eine Bedingung, bei der sie aufhört. (RecursionError)', 'tief(n + 1)');
+	// Words of the program itself stay as they are, also those that Python uses.
+	await mistake('def ab(n):\n    raise KeyError("Konto")\n\nab(1)', "KeyError: 'Konto'", 'raise KeyError("Konto")');
+	await mistake('konten = {}\nkonten["Ada"]', "Den Schlüssel 'Ada' gibt es nicht. (KeyError)", 'konten["Ada"]');
+
+	// Also while one types, when the mouse is over it.
+	await write('if 3 = 3:\n    pass');
+	await expect(place).toHaveAttribute('title', /^Zum Vergleichen braucht man „==“/, { timeout: 40_000 });
+});
+
 test('a program asks, makes a mistake, does not end', async ({ page }) => {
 	await open(page, {
 		'main.py': `import time
@@ -125,7 +192,7 @@ teile(int(input("Zahl: ")))
 	await expect(log(page)).toContainText('ZeroDivisionError');
 	// The file with the mistake is opened, and the message leads to the other one.
 	await expect(file(page, 'hilfe.py')).toHaveAttribute('aria-current', 'true');
-	await expect(page.locator('.cm-error-place')).toHaveText('return 1 / zahl');
+	await expect(page.locator('.cm-error-place')).toHaveText('1 / zahl');
 	await log(page).getByRole('button', { name: 'File "main.py", line 10' }).click();
 	await expect(file(page, 'main.py')).toHaveAttribute('aria-current', 'true');
 
@@ -581,7 +648,7 @@ print(open('daten/werte.csv').read().strip(), stand)
 	await editor(page).click();
 	await page.keyboard.type('from neu.plus import plus\nprint(plus(20, 22))');
 	await page.keyboard.press('F5');
-	await expect(log(page)).toContainText('probe.py\n42', { useInnerText: true });
+	await expect(log(page)).toContainText(/probe\.py · \d\d:\d\d\n42/, { useInnerText: true });
 	await page.getByRole('button', { name: 'Datei probe.py' }).click();
 	await page.getByRole('menuitem', { name: 'Löschen' }).click();
 	await page.getByRole('button', { name: 'Löschen' }).click();

@@ -6,10 +6,13 @@ import atexit
 import builtins
 import codeop
 import ctypes
+import difflib
+import dis
 import importlib
 import importlib.machinery
 import importlib.util
 import inspect
+import itertools
 import json
 import linecache
 import logging
@@ -569,24 +572,81 @@ def report(error):
 
 def _place(error):
     """The innermost line of the project that has to do with it."""
-    text = "".join(traceback.format_exception_only(error)[-1:]).strip()
     if isinstance(error, SyntaxError):
         if not (error.filename or "").startswith(PROJECT + "/"):
             return None
-        return {"file": os.path.relpath(error.filename, PROJECT), "line": error.lineno or 1, "column": error.offset or 1, "end": error.end_offset if error.end_lineno == error.lineno else 0, "message": f"{type(error).__name__}: {error.msg}"}
+        return {"file": os.path.relpath(error.filename, PROJECT), "line": error.lineno or 1, "column": error.offset or 1, "end": error.end_offset if error.end_lineno == error.lineno else 0, "message": _words(error)}
     _clean(error)
     trace, found, first = error.__traceback__, None, None
     while trace is not None:
         file = trace.tb_frame.f_code.co_filename
         if file.startswith(PROJECT + "/") and trace.tb_lineno:
-            place = (file, trace.tb_lineno)
+            place = (file, trace.tb_lineno, trace)
             first = first or place
             # Rather in the program than in what it uses from a directory below.
             if found is None or file.rpartition("/")[0] == sys.path[0]:
                 found = place
         trace = trace.tb_next
     if place := found or first:
-        return {"file": os.path.relpath(place[0], PROJECT), "line": place[1], "column": 1, "end": 0, "message": text}
+        column, end = _columns(place[2])
+        return {"file": os.path.relpath(place[0], PROJECT), "line": place[1], "column": column, "end": end, "message": _words(error), "own": _is_raised(error)}
+
+
+def _words(error):
+    """What Python says about it, with the names that it suggests. The page explains it (mistakes.ts)."""
+    if isinstance(error, ModuleNotFoundError) and error.name:
+        top = error.name.partition(".")[0]
+        text = f"{type(error).__name__}: No module named {error.name!r}"
+        if top not in sys.modules and (similar := difflib.get_close_matches(top, _modules(), 1, 0.7)):
+            text += f". Did you mean: {similar[0]!r}?"
+        return text
+    lines = list(traceback.TracebackException(type(error), error, error.__traceback__, limit=1, lookup_lines=False).format_exception_only())
+    # Notes come after it, the code before it.
+    text = lines[-1 if isinstance(error, SyntaxError) else 0].strip()
+    # Python only looks at the directory it was started in for a file with the name of a library.
+    module = error.obj if isinstance(error, AttributeError) else sys.modules.get(error.name) if isinstance(error, ImportError) else None
+    if isinstance(module, types.ModuleType) and "consider renaming" not in text and _is_of_project(module) and module.__name__ in {*sys.stdlib_module_names, *_LIBRARIES}:
+        what = f"cannot import name {error.name_from!r} from {module.__name__!r}" if isinstance(error, ImportError) else f"module {module.__name__!r} has no attribute {error.name!r}"
+        return f"{type(error).__name__}: {what} (consider renaming {(module.__file__ or module.__name__)!r})"
+    return text
+
+
+#: Those that are used most in lessons.
+_LIBRARIES = ("matplotlib", "numpy", "pandas", "pygame", "requests")
+
+
+def _is_raised(error):
+    """Whether the program itself has raised it, with words of its own. They need no explanation."""
+    trace = error.__traceback__
+    while trace is not None and trace.tb_next is not None:
+        trace = trace.tb_next
+    if trace is None or not trace.tb_frame.f_code.co_filename.startswith(PROJECT + "/"):
+        return False
+    raised = dis.opname[trace.tb_frame.f_code.co_code[trace.tb_lasti]] == "RAISE_VARARGS"
+    # An assert without a text, or something raised that is no error.
+    return raised and not (type(error) is AssertionError and not error.args or "must derive from BaseException" in str(error))
+
+
+def _modules():
+    """Names that somebody may want to import."""
+    names = {name for name in sys.stdlib_module_names if not name.startswith("_")}
+    for directory in _directories():
+        names.update(name.removesuffix(".py") for name in os.listdir(directory) if name.endswith(".py"))
+    return sorted(names.union(_LIBRARIES))
+
+
+def _columns(trace):
+    """Where in the line it happened, beginning with 1, or up to the end of the line (0)."""
+    code = trace.tb_frame.f_code
+    line, last, start, end = next(itertools.islice(code.co_positions(), trace.tb_lasti // 2, None), (None,) * 4)
+    if line != trace.tb_lineno or start is None:
+        return 1, 0
+    text = linecache.getline(code.co_filename, line).encode()
+
+    def column(at):  # Python counts bytes, the page as JavaScript does.
+        return len(text[:at].decode(errors="ignore").encode("utf-16-le")) // 2 + 1
+
+    return column(start), column(end) if last == line and end else 0
 
 
 # ---- the console ----
