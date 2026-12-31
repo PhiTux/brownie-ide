@@ -1,6 +1,6 @@
 {
 	"$schema": "https://inlang.com/schema/inlang-message-format",
-	"app_subtitle": "Browser-Native IDE for Education",
+	"app_subtitle": "[Brow]ser-[N]ative [I]DE for [E]ducation",
 	"app_overview": "Back to the overview",
 	"home_title": "Java and Python, right in the browser",
 	"home_text": "Write programs, try them out and look at them step by step. Nothing to install, no account needed.",

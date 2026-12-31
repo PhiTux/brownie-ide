@@ -7,6 +7,9 @@
 	import SettingsButton from './SettingsButton.svelte';
 	import SharingBar from './SharingBar.svelte';
 
+	/** Every second part is in brackets: the letters that make the name. */
+	const subtitle = m.app_subtitle().split(/[[\]]/);
+
 	const links = $derived.by(() => {
 		const { user } = account;
 		if (!user) return [];
@@ -28,7 +31,7 @@
 			</nav>
 		{:else}
 			<strong>Brownie</strong>
-			<span class="subtitle">{m.app_subtitle()}</span>
+			<span class="subtitle">{#each subtitle as part, i (i)}{#if i % 2}<b>{part}</b>{:else}{part}{/if}{/each}</span>
 		{/if}
 		<span class="space"></span>
 		{#if !account.user && account.server}<a class="button" href={account.setup ? '#/setup' : '#/login'}>{account.setup ? m.setup_title() : m.action_login()}</a>{/if}
@@ -79,6 +82,10 @@
 	.subtitle {
 		color: var(--muted);
 		font-size: 15px;
+	}
+	.subtitle b {
+		color: light-dark(#8a4b22, #e8b088);
+		font-weight: 800;
 	}
 	.space {
 		flex: 1;

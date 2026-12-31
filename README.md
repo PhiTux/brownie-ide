@@ -2,7 +2,7 @@
 
 [![Version](https://img.shields.io/github/v/tag/PhiTux/brownie-ide?sort=semver&label=Version)](https://github.com/PhiTux/brownie-ide/tags)
 
-Browser-Native IDE for Education: an IDE for Java and Python for schools that runs
+**Brow**ser-**N**ative **I**DE for **E**ducation: an IDE for Java and Python for schools that runs
 entirely in the browser. For Java it works like [BlueJ](https://www.bluej.org): a class diagram,
 objects you create and call with a click, and an editor. For Python there are files and a console.
 Both languages run in the page, compiled to WebAssembly: Java on OpenJDK
