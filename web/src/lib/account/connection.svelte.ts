@@ -1,3 +1,4 @@
+import { tick } from 'svelte';
 import { writeSyncStep1 } from 'y-protocols/sync';
 import type { Awareness } from 'y-protocols/awareness';
 import { createEncoder, toUint8Array, writeVarUint } from 'lib0/encoding';
@@ -25,6 +26,15 @@ export interface ProjectInfo {
 	course: string | null;
 	mine: boolean;
 	mayWrite: boolean;
+	/** Of a private project: the courses that have a copy as a task. project: that copy, if the user may open it. */
+	tasks: { id: string; name: string; year: string; project: string | null }[];
+}
+
+/** What the lists show about projects that were just left is on its way. */
+const summaries = new Set<Promise<unknown>>();
+export async function summariesSaved(): Promise<void> {
+	await tick(); // The project may be closed only after the list has begun to load.
+	await Promise.all(summaries);
 }
 
 /** How others see the cursor of the user. White text is readable on all of these. */
@@ -161,7 +171,10 @@ export class Connection {
 		this.#timers.summary = undefined;
 		const { project } = this;
 		if (!this.info.mayWrite || this.state === 'closed') return;
-		api('PUT', `projects/${this.id}/summary`, { name: project.name, summary: summarize(project) }).catch(console.warn);
+		const sent = api('PUT', `projects/${this.id}/summary`, { name: project.name, summary: summarize(project) })
+			.catch(console.warn)
+			.finally(() => summaries.delete(sent));
+		summaries.add(sent);
 	}
 
 	/** Waits until the server has everything written so far. False if there is no connection. */

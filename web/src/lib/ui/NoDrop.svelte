@@ -5,9 +5,11 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import DropArea from './DropArea.svelte';
 
-	/** Where there are only tasks: files can't be dropped here, and it says where. */
+	/** Where files can't be dropped: it says where they belong. noCourse: a teacher has none for a task yet. */
+	let { noCourse = false }: { noCourse?: boolean } = $props();
 	let asked = $state(false);
-	const text = $derived(account.isTeacher ? m.tasks_drop_teacher({ projects: m.nav_my_projects(), add: m.task_add() }) : m.tasks_drop({ projects: m.nav_my_projects() }));
+	const text = $derived(noCourse ? m.tasks_no_course_teacher() : account.isTeacher ? m.tasks_drop_teacher({ tasks: m.nav_tasks() }) : m.tasks_drop({ projects: m.nav_my_projects() }));
+	const [place, name] = $derived(noCourse ? ['#/courses', m.nav_courses()] : account.isTeacher ? ['#/tasks', m.nav_tasks()] : ['#/projects', m.nav_my_projects()]);
 </script>
 
 <DropArea
@@ -18,4 +20,4 @@
 		asked = true;
 	}}
 />
-{#if asked}<ConfirmDialog title={m.tasks_drop_title()} {text} action={m.tasks_drop_go({ projects: m.nav_my_projects() })} onconfirm={() => void goto('#/projects')} onclose={() => (asked = false)} />{/if}
+{#if asked}<ConfirmDialog title={m.tasks_drop_title()} {text} action={m.tasks_drop_go({ place: name })} onconfirm={() => void goto(place)} onclose={() => (asked = false)} />{/if}

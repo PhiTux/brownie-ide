@@ -29,7 +29,7 @@ public class GeheimTest {
 const editor = (page: Page) => page.locator('.cm-content');
 const file = openFile;
 /** What the open project is, and of which course. */
-const origin = (page: Page) => page.locator('header .origin');
+const origin = (page: Page) => page.locator('header p.origin');
 const files = (page: Page) => page.getByRole('navigation', { name: 'Dateien' });
 const saved = (page: Page) => expect(page.locator('header').getByRole('status')).toHaveText('Im Konto gespeichert', { timeout: 40_000 });
 
@@ -105,7 +105,8 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await teacher.getByLabel('Name des Ordners').fill('Erste Klassen');
 	await teacher.getByRole('button', { name: 'Anlegen' }).click();
 	await teacher.getByRole('button', { name: 'Erste Klassen 0' }).click();
-	await teacher.getByRole('button', { name: 'Projekt als Aufgabe hinzufügen' }).click();
+	await teacher.getByRole('button', { name: 'Neue Aufgabe' }).click();
+	await teacher.getByRole('menuitem', { name: 'Aus meinen Projekten' }).click();
 	await expect(teacher.getByText('Wähle eines deiner privaten Projekte.')).toBeVisible();
 	// By its place, as well as by its name.
 	const tree = teacher.getByRole('group', { name: 'Oder in deinen Ordnern auswählen' });
@@ -115,7 +116,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(teacher.getByRole('combobox', { name: 'Projekt' })).toHaveValue('Konto');
 	await choose(teacher, 'Projekt', 'Konto');
 	await expect(tree.getByRole('button', { name: 'Konto', exact: true })).toHaveAttribute('aria-pressed', 'true');
-	await teacher.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+	await teacher.getByRole('dialog').getByRole('button', { name: 'Als Aufgabe stellen' }).click();
 	await expect(teacher.getByRole('button', { name: 'Erste Klassen 1' })).toBeVisible();
 	await expect(teacher.getByRole('dialog')).toHaveCount(0);
 	await expect(teacher.getByText('Entwurf: für den Kurs noch nicht sichtbar.')).toBeVisible();
@@ -141,7 +142,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(student.getByRole('button', { name: 'Neuer Ordner' })).toHaveCount(0);
 	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
 	await expect(student.getByText('Schreibe die Klasse Konto.')).toBeVisible();
-	await expect(student.getByText('Du musst nichts abschicken')).toBeVisible();
+	await expect(student.getByText('Du musst nichts abgeben')).toBeVisible();
 	await saved(student);
 	await expect(student.getByRole('button', { name: /Test$/ })).toHaveCount(0);
 	await student.getByRole('button', { name: 'Testen' }).click();
@@ -168,7 +169,7 @@ test('a task from its creation to the check', async ({ browser, school }) => {
 	await expect(student.getByRole('button', { name: 'Tests (2 von 2)' })).toBeVisible({ timeout: 30_000 });
 
 	// The end of the working time.
-	await teacher.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
+	await teacher.getByRole('button', { name: 'Bearbeitungszeit ändern' }).click();
 	const past = new Date(Date.now() - 60_000);
 	await teacher.getByLabel('Bearbeitungszeit bis').fill(new Date(past.getTime() - past.getTimezoneOffset() * 60_000).toISOString().slice(0, 16));
 	await teacher.getByRole('button', { name: 'Speichern' }).click();
@@ -314,7 +315,7 @@ test('an account with a course code; imported tests are left out', async ({ brow
 	await expect(page.getByRole('alert')).toBeVisible();
 	await page.getByLabel('Kurscode').fill(code);
 	await page.getByRole('button', { name: 'Konto anlegen' }).click();
-	await expect(page.getByRole('heading', { name: 'Aufgaben Kurs mit Code' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Kurs mit Code' })).toBeVisible();
 	const { members } = await school.api<{ members: { login: string }[] }>('GET', `courses/${course}`);
 	expect(members.map((member) => member.login)).toEqual([login]);
 
@@ -406,12 +407,18 @@ test('a project becomes the solution of another one, and the last course is reme
 		expect(answer.ok()).toBe(true);
 	}
 	await more('Vorlage A').click();
-	await page.getByRole('menuitem', { name: 'Zur Aufgabe für einen Kurs machen' }).click();
+	await page.getByRole('menuitem', { name: 'Als Aufgabe stellen' }).click();
 	await choose(page, 'Kurs', 'Kurs B');
 	await expect(page.getByLabel('Bearbeitungszeit bis')).toHaveCount(0);
 	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
-	await expect(page.getByText('Als Aufgabe in Kurs B')).toBeVisible();
+	// It goes on where the task is now, which says that it is a draft.
+	await expect(page).toHaveURL(/#\/tasks$/);
+	await expect(page.getByRole('listitem').filter({ hasText: 'Vorlage A' })).toContainText('Entwurf');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assigned.png` });
+	await expect(page.getByRole('combobox', { name: 'Kurs' }).locator('option:checked')).toHaveText('Kurs B');
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByText('Als Aufgabe in Kurs B')).toBeVisible();
 	// The course has a copy: another name for the private project is not one for it.
 	await more('Vorlage A').click();
 	await page.getByRole('menuitem', { name: 'Umbenennen' }).click();
@@ -427,7 +434,10 @@ test('a project becomes the solution of another one, and the last course is reme
 	await expect(page.getByText('werden aber nicht gefragt')).toBeVisible();
 	await page.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
 	await expect(page.getByText('Ohne Ende der Bearbeitungszeit')).toBeVisible();
-	await expect(page.getByText('0 von 0 haben begonnen.')).toBeVisible();
+	// Nobody is in it yet: it leads to where they are added.
+	await page.getByRole('link', { name: 'Noch keine Mitglieder' }).click();
+	await expect(page.getByRole('heading', { name: 'Kurs B' })).toBeVisible();
+	await page.getByRole('link', { name: 'Aufgaben' }).first().click();
 	// Into a folder by dragging, and out again.
 	await page.getByRole('button', { name: 'Neuer Ordner' }).click();
 	await page.getByLabel('Name des Ordners').fill('Thema');
@@ -441,8 +451,13 @@ test('a project becomes the solution of another one, and the last course is reme
 	await expect(course.locator('option:checked')).toHaveText('Kurs B');
 	// Away from the course again. It is gone, and the private project is still there.
 	await page.getByRole('link', { name: 'Vorlage A' }).click();
-	await page.getByRole('button', { name: 'Zuweisung aufheben' }).click();
-	await page.getByRole('dialog').getByRole('button', { name: 'Zuweisung aufheben' }).click();
+	await expect(page.getByRole('link', { name: 'Noch keine Mitglieder' })).toBeVisible();
+	await expect(page.getByRole('table')).toHaveCount(0);
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/no-members.png` });
+	await page.getByRole('button', { name: 'Aufgabe löschen' }).click();
+	await expect(page.getByRole('dialog')).toContainText('Auch das private Projekt, aus dem die Aufgabe entstanden ist, bleibt erhalten.');
+	await expect(page.getByRole('dialog')).not.toContainText('In meine Projekte kopieren');
+	await page.getByRole('dialog').getByRole('button', { name: 'Löschen', exact: true }).click();
 	await expect(page.getByText('In diesem Kurs gibt es noch keine Aufgabe.')).toBeVisible();
 	await page.getByRole('link', { name: 'Meine Projekte' }).click();
 	await expect(page.getByRole('link', { name: 'Mein Original' })).toBeVisible();
@@ -555,6 +570,8 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await expect(page.getByText('mit dem aktuellen Stand der Vorlage')).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Kurs' })).toHaveValue(`B ${lena.login}`);
 	await page.getByRole('button', { name: 'Als Aufgabe stellen' }).click();
+	await expect(page).toHaveURL(/#\/tasks$/);
+	await page.getByRole('listitem').getByRole('link', { name: 'Bank' }).click();
 	await expect(page.getByRole('link', { name: `Aufgaben B ${lena.login}` })).toBeVisible();
 	await expect(page.getByText(`A ${lena.login}`)).toHaveCount(0);
 	expect(page.url()).not.toContain(task);
@@ -575,7 +592,7 @@ test('a task belongs to one course, and its text is Markdown', async ({ browser,
 	await expect(page.getByRole('button', { name: 'Zurück zum Entwurf' })).toBeVisible();
 
 	// Only the time can be changed there.
-	await page.getByRole('button', { name: 'Bearbeitungszeit', exact: true }).click();
+	await page.getByRole('button', { name: 'Bearbeitungszeit ändern' }).click();
 	await expect(page.getByLabel('Bearbeitungszeit bis')).toBeVisible();
 	await expect(page.getByRole('dialog').getByRole('combobox')).toHaveCount(1);
 	await page.getByRole('button', { name: 'Abbrechen' }).click();
@@ -752,9 +769,10 @@ test('a task in Python', async ({ browser, school }) => {
 	await teacher.getByRole('link', { name: 'Zur Übersicht' }).click();
 	await expect(teacher.getByRole('listitem').filter({ hasText: 'Schleifen' })).toContainText('Python');
 	await teacher.getByRole('link', { name: 'Aufgaben' }).click();
-	await teacher.getByRole('button', { name: 'Projekt als Aufgabe hinzufügen' }).click();
+	await teacher.getByRole('button', { name: 'Neue Aufgabe' }).click();
+	await teacher.getByRole('menuitem', { name: 'Aus meinen Projekten' }).click();
 	await choose(teacher, 'Projekt', 'Schleifen');
-	await teacher.getByRole('button', { name: 'Hinzufügen', exact: true }).click();
+	await teacher.getByRole('dialog').getByRole('button', { name: 'Als Aufgabe stellen' }).click();
 	await teacher.getByRole('button', { name: 'Veröffentlichen' }).click();
 	await teacher.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
 	await expect(teacher.getByText('0 von 1 haben begonnen.')).toBeVisible();
@@ -777,29 +795,135 @@ test('a task in Python', async ({ browser, school }) => {
 	await expect(teacher.getByText(/^Veröffentlicht/)).toBeVisible();
 });
 
-test('files dropped on the tasks: it says where they belong', async ({ browser, school }) => {
-	const [lena, mira] = [await school.person('Lena', 'teacher'), await school.person('Mira')];
+test('files dropped where there is no place for them: it says where they belong', async ({ browser, school }) => {
+	const [lena, mira, timo] = [await school.person('Lena', 'teacher'), await school.person('Mira'), await school.person('Timo', 'teacher')];
 	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${lena.login}`, year: '' });
 	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
 	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
-	for (const [person, text] of [[lena, 'Danach machst du daraus hier im Kurs mit „Projekt als Aufgabe hinzufügen“ eine Aufgabe.'], [mira, 'Aufgaben stellt deine Lehrkraft.']] as const) {
+	for (const [person, there, text, go] of [
+		[timo, 'Du hast noch keinen Kurs.', 'Jede Aufgabe gehört zu einem Kurs.', 'Zu „Kurse“'],
+		[mira, 'In diesem Kurs gibt es noch keine Aufgabe.', 'Aufgaben stellt deine Lehrkraft.', 'Zu „Meine Projekte“']
+	] as const) {
 		const page = await school.open(browser, person.login);
-		await page.getByRole('link', { name: person === lena ? 'Aufgaben' : 'Kurse', exact: true }).click();
-		await expect(page.getByText('In diesem Kurs gibt es noch keine Aufgabe.')).toBeVisible();
-		const data = await page.evaluateHandle(() => {
-			const data = new DataTransfer();
-			data.items.add(new File(['class A {}'], 'A.java'));
-			return data;
-		});
-		await page.locator('body').dispatchEvent('dragover', { dataTransfer: data });
-		await expect(page.getByText('Aufgaben lassen sich nicht direkt hochladen')).toBeVisible();
-		await expect(page.getByText(text)).toBeVisible();
-		await page.locator('body').dispatchEvent('drop', { dataTransfer: data });
+		await page.getByRole('link', { name: person === timo ? 'Aufgaben' : 'Kurse', exact: true }).click();
+		await expect(page.getByText(there)).toBeVisible();
+		await drop(page, { 'A.java': 'class A {}' });
+		await expect(page.getByRole('dialog')).toContainText('Hier lassen sich keine Dateien ablegen');
 		await expect(page.getByRole('dialog')).toContainText(text);
-		await page.getByRole('button', { name: 'Zu „Meine Projekte“' }).click();
-		await expect(page.getByRole('heading', { name: 'Meine Projekte' }).or(page.getByRole('button', { name: 'Neues Projekt' })).first()).toBeVisible();
+		await page.getByRole('button', { name: go }).click();
+		await expect(page).toHaveURL(person === timo ? /#\/courses$/ : /#\/projects$/);
 		await page.context().close();
 	}
+});
+
+test('a teacher makes tasks in the course: empty, dropped and uploaded', async ({ browser, school }) => {
+	const [lena, mira] = [await school.person('Lena', 'teacher'), await school.person('Mira')];
+	const name = `Kurs ${lena.login}`;
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name, year: '' });
+	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	await school.api('POST', `courses/${course}/folders`, { name: 'Woche 1', parent: null });
+	const page = await school.open(browser, lena.login);
+	const tasks = page.getByRole('link', { name: 'Aufgaben', exact: true });
+	const entry = (name: string) => page.getByRole('listitem').filter({ has: page.getByRole('link', { name, exact: true }) });
+	const toCourse = async () => {
+		await page.getByRole('link', { name: /^Zu/ }).first().click();
+		await tasks.click();
+	};
+	await tasks.click();
+	await expect(page.getByText('Lege mit „Neue Aufgabe“ eine an oder ziehe Dateien hierher.')).toBeVisible();
+
+	// Empty, in the folder that is shown.
+	await page.getByRole('button', { name: 'Woche 1 0' }).click();
+	await page.getByRole('button', { name: 'Neue Aufgabe' }).click();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/new-task-menu.png` });
+	await page.getByRole('menuitem', { name: 'Leer beginnen' }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Die Aufgabe ist zuerst ein Entwurf.');
+	await expect(dialog.getByRole('combobox', { name: 'Ordner' })).toHaveValue('Woche 1');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/new-task.png` });
+	await dialog.getByLabel('Name', { exact: false }).first().fill('Leere Aufgabe');
+	await dialog.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(origin(page)).toContainText(name);
+	await toCourse();
+	await expect(page.getByRole('button', { name: 'Woche 1 1' })).toBeVisible();
+	await expect(entry('Leere Aufgabe')).toContainText('Entwurf');
+
+	// Dropped, with what belongs to its text.
+	await page.getByRole('button', { name: /^Alle Aufgaben/ }).click();
+	await drop(page, { 'Konto.java': KONTO, 'README.md': 'Schreibe ein **Konto**.', 'Blatt.pdf': '%PDF-1' });
+	await expect(origin(page)).toContainText(name);
+	await expect(classBox(page, 'Konto')).toBeVisible();
+	await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(page.getByLabel('Aufgabenstellung')).toHaveValue('Schreibe ein **Konto**.');
+	await expect(page.getByRole('list', { name: 'PDFs zur Aufgabe' }).getByRole('listitem')).toHaveText(['Blatt.pdf']);
+	await toCourse();
+	await expect(entry('Konto')).toContainText('Entwurf');
+
+	// With the menu.
+	const choosing = page.waitForEvent('filechooser');
+	await page.getByRole('button', { name: 'Neue Aufgabe' }).click();
+	await page.getByRole('menuitem', { name: 'Vom Computer hochladen' }).click();
+	await (await choosing).setFiles({ name: 'schleife.py', mimeType: 'text/x-python', buffer: Buffer.from('print(1)\n') });
+	await expect(origin(page)).toContainText(name);
+	await toCourse();
+	await expect(entry('schleife')).toContainText('Python');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/new-tasks.png` });
+
+	// None of them is a private project, and a student gets what is published.
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByText('Hier ist noch kein privates Projekt.')).toBeVisible();
+	await tasks.click();
+	await entry('schleife').getByRole('button', { name: 'Veröffentlichen' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Veröffentlichen' }).click();
+	await expect(page.getByText('0 von 1 haben begonnen.')).toBeVisible();
+	const student = await school.open(browser, mira.login);
+	await expect(student.getByRole('button', { name: 'Aufgabe beginnen' })).toHaveCount(1);
+	await student.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	await expect(origin(student)).toContainText(name);
+	await student.context().close();
+
+	// On the page of a task, it says where they belong.
+	await entry('Konto').getByRole('link', { name: 'Konto', exact: true }).click();
+	await expect(page).toHaveURL(/#\/tasks\/\w+$/); // the overview has a heading of that name too
+	await expect(page.getByRole('heading', { name: 'Konto', level: 1 })).toBeVisible();
+	await drop(page, { 'A.java': 'class A {}' });
+	await expect(page.getByRole('dialog')).toContainText('öffne ihr Projekt und ziehe sie dort hinein.');
+	await page.getByRole('dialog').getByRole('button', { name: 'Abbrechen' }).click();
+
+	// Only a task without a private project has to be kept before it is deleted.
+	const removing = async (text: string) => {
+		await page.getByRole('button', { name: 'Aufgabe löschen' }).click();
+		await expect(dialog).toContainText(text);
+		await dialog.getByRole('button', { name: 'Abbrechen' }).click();
+	};
+	await removing('wähle vorher „In meine Projekte kopieren“');
+	const place = page.url();
+
+	// Kept in a folder of the teacher's own, from its page and from the menu.
+	await page.request.post(`${school.url}/api/folders`, { data: { name: 'Material', parent: null }, headers: { origin: school.url } });
+	await page.getByRole('button', { name: 'In meine Projekte kopieren' }).click();
+	await choose(page, 'Ordner', 'Material');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/keep.png` });
+	await dialog.getByRole('button', { name: 'Kopieren', exact: true }).click();
+	await expect(page).toHaveURL(/#\/projects$/);
+	await expect(page.getByRole('button', { name: 'Material 1' })).toBeVisible();
+	await expect(entry('Konto')).toBeVisible();
+	await expect(dialog).toHaveCount(0);
+	await page.goto(place);
+	await removing('Auch das private Projekt');
+	await tasks.click();
+	await page.getByRole('button', { name: 'Mehr zur Aufgabe „schleife“' }).click();
+	await page.getByRole('menuitem', { name: 'In meine Projekte kopieren' }).click();
+	await dialog.getByRole('button', { name: 'Kopieren', exact: true }).click();
+	await expect(entry('schleife')).toBeVisible();
+	await entry('Konto').getByRole('link', { name: 'Konto', exact: true }).click();
+	await expect(origin(page)).toHaveText('Privates Projekt');
+	await expect(classBox(page, 'Konto')).toBeVisible();
+	await page.getByRole('button', { name: 'Aufgabe', exact: true }).click();
+	await expect(page.getByLabel('Aufgabenstellung')).toHaveValue('Schreibe ein **Konto**.');
+	await expect(page.getByRole('list', { name: 'PDFs zur Aufgabe' }).getByRole('listitem')).toHaveText(['Blatt.pdf']);
+	await page.context().close();
 });
 
 test('back in the folder of before, and what an open project is', async ({ browser, school }) => {
@@ -987,7 +1111,7 @@ test('students begin projects of their own among the tasks', async ({ browser, s
 	await entry.dragTo(tree.getByRole('button', { name: 'Woche 2 0' }));
 	await expect(tree.getByRole('button', { name: 'Woche 2 1' })).toBeVisible();
 	await tree.getByRole('button', { name: new RegExp('^Alle Aufgaben') }).click();
-	await expect(page.getByText('Eigenes Projekt', { exact: true })).toBeVisible();
+	await expect(page.getByRole('listitem').getByText('Eigenes Projekt')).toBeVisible();
 	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/own.png` });
 	const more = page.getByRole('button', { name: /^Mehr .*Mein Spiel/ });
 	await more.click();
@@ -1015,4 +1139,150 @@ test('students begin projects of their own among the tasks', async ({ browser, s
 	await expect(page.getByRole('link', { name: 'Unser Spiel' })).toBeVisible();
 	await page.context().close();
 	await teacher.context().close();
+});
+
+test('hints on the way: for a teacher', async ({ browser, school }) => {
+	const lena = await school.person('Lena', 'teacher');
+	const page = await school.open(browser, lena.login);
+	const ask = async (method: string, path: string, data?: object) => (await page.request.fetch(`/api/${path}`, { method, data, headers: { origin: school.url } })).json();
+
+	// What a project is made of is in the list, also right after it was left.
+	await page.route('**/summary', async (route) => {
+		await new Promise((resolve) => setTimeout(resolve, 700));
+		await route.continue();
+	});
+	await page.getByRole('button', { name: 'Neues Projekt' }).click();
+	await page.getByRole('dialog').getByRole('textbox').fill('Zoo');
+	await page.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(origin(page)).toHaveText('Privates Projekt');
+	const project = page.url().split('/').at(-1);
+	await page.getByRole('button', { name: 'Neue Klasse' }).click();
+	await page.getByRole('dialog').getByRole('textbox').first().fill('Hund');
+	await page.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+	await expect(classBox(page, 'Hund')).toBeVisible();
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(page.getByRole('listitem').filter({ hasText: 'Zoo' })).toContainText('1 Klasse');
+
+	// Without a course, one can be made at once.
+	await page.getByRole('link', { name: 'Aufgaben', exact: true }).click();
+	await expect(page.getByText('Du hast noch keinen Kurs.')).toBeVisible();
+	await page.getByRole('button', { name: 'Kurs anlegen' }).click();
+	await page.getByRole('dialog').getByLabel('Kurs', { exact: true }).fill('Kurs A');
+	await page.getByRole('dialog').getByRole('button', { name: 'Anlegen' }).click();
+	await expect(page.getByRole('heading', { name: /^Kurs A/ })).toBeVisible();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/course.png` });
+
+	// A private project says which course has a copy, for a moment.
+	const { task } = await ask('GET', `projects/${project}`);
+	const { task: made } = await ask('POST', `tasks/${task}/courses`, { course: page.url().split('/').at(-1) });
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await page.getByRole('link', { name: 'Zoo' }).click();
+	const notice = page.locator('aside');
+	await expect(notice).toContainText('Du bearbeitest dein privates Projekt');
+	await expect(classBox(page, 'Hund')).toBeVisible();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/notice.png` });
+	await notice.getByRole('link', { name: /^Zur Aufgabe in Kurs A/ }).click();
+	await expect(origin(page)).toContainText('Vorlage');
+	await expect(page.locator('aside')).toHaveCount(0);
+
+	// The text applies at once, the code does not.
+	const { project: template } = await ask('GET', `tasks/${made}`);
+	expect(page.url()).toContain(template);
+	await ask('POST', `tasks/${made}/publish`, { list: [], hidden: [], classes: {} });
+	const { course } = await ask('GET', `tasks/${made}`);
+	await ask('PUT', `tasks/${made}/courses/${course.id}`, { published: true });
+	await page.goto(`/#/tasks/${made}`);
+	await expect(page.getByText('Aufgabenstellung und PDFs sieht der Kurs sofort.')).toBeVisible();
+	await page.context().close();
+});
+
+test('hints on the way: for a student', async ({ browser, school }) => {
+	const mira = await school.person('Mira');
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
+	const lena = await school.person('Lena', 'teacher');
+	await school.api('PUT', `courses/${course}/teachers/${lena.id}`, { substitute: false });
+	const page = await school.open(browser, mira.login);
+
+	// Without a course, joining one is what there is to do.
+	await expect(page.getByText('Du bist noch in keinem Kurs.')).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Kurse' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Kurs beitreten' })).toHaveCount(1);
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-no-course.png` });
+	await page.getByRole('link', { name: 'Meine Projekte' }).click();
+	await expect(page.getByText('Hier ist noch kein privates Projekt.')).toBeVisible();
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-projects.png` });
+	await page.getByRole('link', { name: 'Deine Aufgaben findest du unter „Kurse“.' }).click();
+	await expect(page.getByText('Du bist noch in keinem Kurs.')).toBeVisible();
+
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	const teacher = await school.open(browser, lena.login);
+	const ask = async (method: string, path: string, data?: object) => (await teacher.request.fetch(`/api/${path}`, { method, data, headers: { origin: school.url } })).json();
+	await teacher.getByRole('link', { name: 'Aufgaben', exact: true }).click();
+	await expect(teacher.getByText('Lege mit „Neue Aufgabe“ eine an')).toBeVisible();
+	await drop(teacher, { 'Konto.java': KONTO });
+	await expect(classBox(teacher, 'Konto')).toBeVisible();
+	const { task } = await ask('GET', `projects/${teacher.url().split('/').at(-1)}`);
+	await ask('PATCH', `tasks/${task}`, { text: 'Schreibe ein **Konto**.' });
+	await ask('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	await ask('PUT', `tasks/${task}/courses/${course}`, { published: true, due: Date.now() + 86_400_000 });
+
+	// The whole row leads to the text, before anything is begun.
+	await page.reload();
+	await expect(page.getByRole('heading', { name: `Kurs ${mira.login}`, exact: true })).toBeVisible();
+	const row = page.getByRole('listitem').filter({ hasText: 'Konto' });
+	await row.getByText(/^Bearbeitungszeit bis/).click({ force: true }); // what is clicked is above the text
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Schreibe ein Konto.');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-begin.png` });
+	expect((await ask('GET', `tasks/${task}/courses/${course}`))[0].project).toBeNull();
+	await dialog.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+
+	// In the IDE: until when, also without the text, and that nothing is handed in.
+	await expect(origin(page)).toContainText('Meine Bearbeitung');
+	await saved(page);
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-ide.png` });
+	await page.getByRole('button', { name: /^Bearbeitungszeit bis/ }).click();
+	await expect(dialog).toContainText('Du musst nichts abgeben: Alles wird automatisch gespeichert.');
+	await dialog.getByRole('button', { name: 'Schließen' }).click();
+	await expect(page.getByRole('button', { name: 'Lehrkraft einladen' })).toHaveText('Lehrkraft einladen');
+
+	// What the stripes mean.
+	await page.getByRole('button', { name: 'Klassendiagramm', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Übersetzen' })).toBeEnabled({ timeout: 40_000 });
+	const hint = page.locator('.uncompiled');
+	await replace(page, KONTO.replace('stand;', 'stand = 0;'));
+	await expect(page.getByRole('button', { name: 'Konto nicht übersetzt' })).toBeVisible();
+	await expect(hint).toHaveCount(0); // not while typing
+	await classBox(page, 'Konto').click();
+	await expect(hint).toContainText('„Konto“ ist noch nicht übersetzt.');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-stale.png` });
+	await hint.getByRole('button', { name: 'Übersetzen' }).click();
+	await expect(page.getByRole('button', { name: 'Konto übersetzt', exact: true })).toBeVisible({ timeout: 40_000 });
+	await expect(hint).toHaveCount(0);
+
+	// Once begun, the row opens it. What they begin on their own is only theirs.
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await row.getByRole('button', { name: 'Konto', exact: true }).click();
+	await expect(page.getByRole('button', { name: /^Bearbeitungszeit bis/ })).toBeVisible();
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await page.getByRole('button', { name: 'Eigenes Projekt beginnen' }).click();
+	await dialog.getByRole('textbox').fill('Mein Spiel');
+	await dialog.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(origin(page)).toContainText('Privates Projekt');
+	await page.getByRole('link', { name: 'Zur Übersicht' }).click();
+	await expect(page.getByRole('listitem').filter({ hasText: 'Mein Spiel' })).toContainText('Nur für dich sichtbar');
+	if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/s-rows.png` });
+	await teacher.context().close();
+	await page.context().close();
+});
+
+test('on a tablet, the hints are about touching', async ({ browser, browserName, school }) => {
+	test.skip(browserName === 'firefox', 'Playwright has no touch screen for it');
+	const context = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 1180, height: 820 }, locale: 'de-DE', baseURL: school.url });
+	const page = await context.newPage();
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Neues Projekt' }).click();
+	await page.getByRole('button', { name: 'Anlegen' }).click();
+	await expect(page.getByText('Drücke im Klassendiagramm lange auf eine Klasse und wähle new.')).toBeVisible();
+	await context.close();
 });

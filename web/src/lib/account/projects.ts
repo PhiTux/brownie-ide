@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { Project } from '../project/project';
 import { deleteProject, openProject, summarize, type Summary } from '../project/store';
 import { api, toBase64 } from './api';
+import { summariesSaved } from './connection.svelte';
 
 export interface ServerEntry {
 	id: string;
@@ -26,7 +27,10 @@ export interface Folder {
 	name: string;
 }
 
-export const listProjects = () => api<{ folders: Folder[]; projects: ServerEntry[] }>('GET', 'projects');
+export async function listProjects(): Promise<{ folders: Folder[]; projects: ServerEntry[] }> {
+	await summariesSaved();
+	return api('GET', 'projects');
+}
 
 async function upload(project: Project, folder: string | null, course?: string): Promise<string> {
 	const { id } = await api<{ id: string }>('POST', 'projects', {
@@ -39,7 +43,7 @@ async function upload(project: Project, folder: string | null, course?: string):
 	return id;
 }
 
-/** course: where a student begins it among the tasks. The folder is one of the course then. */
+/** course: where a student begins it among the tasks, or a teacher makes it as a new task. The folder is one of the course then. */
 export function createProject(fill: (project: Project) => void, folder: string | null = null, course?: string): Promise<string> {
 	const project = new Project();
 	fill(project);

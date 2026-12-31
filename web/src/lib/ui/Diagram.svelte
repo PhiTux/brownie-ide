@@ -7,6 +7,7 @@
 	import { shortType } from '../java/values';
 	import { m } from '../paraglide/messages';
 	import type { Position } from '../project/bluej';
+	import { touch } from '../touch';
 	import { placeWithin } from '../project/place';
 	import { isMain, type Call, type Workspace } from '../workspace.svelte';
 	import ArrowEdge from './ArrowEdge.svelte';
@@ -49,7 +50,10 @@
 	}
 
 	function pick(path: string) {
-		if (!linking) return void (workspace.active = path);
+		if (!linking) {
+			told = workspace.stale.has(path) ? path : null;
+			return void (workspace.active = path);
+		}
 		const { from } = linking;
 		if (from === null) return void (linking = { ...linking, from: path });
 		const result = inherit(workspace.project.sources(), from, path);
@@ -74,6 +78,12 @@
 	const nodeTypes = { class: ClassNodeView };
 	const edgeTypes = { arrow: ArrowEdge };
 	const failed = $derived(new Set(workspace.diagnostics.filter((d) => d.kind === 'error').map((d) => d.file)));
+	/** A class that had stripes when it was chosen: it says what they mean, until they are gone. */
+	let told = $state<string | null>(null);
+	$effect(() => {
+		if (told !== null && !workspace.stale.has(told)) told = null;
+	});
+	const uncompiled = $derived(told !== null && !linking && workspace.ready && !workspace.running && !workspace.compiling && workspace.stale.has(told) && !failed.has(told) ? className(told) : null);
 
 	// Svelte Flow changes the nodes while one is dragged; the project gets
 	// the place at the end.
@@ -162,8 +172,14 @@
 			/>
 			<DiagramTools bind:this={tools} />
 		</SvelteFlowProvider>
+		{#if uncompiled}
+			<div class="uncompiled" role="status">
+				<span>{m.class_stale_hint({ name: uncompiled })}</span>
+				<button type="button" class="button small primary" onclick={() => void workspace.compile()}>{m.action_compile()}</button>
+			</div>
+		{/if}
 		<p class={['hint', { step: linking, problem: linking?.problem }]} aria-live="polite">
-			{linking ? `${step} ${m.inherit_cancel()}` : fixed ? m.diagram_hint_fixed() : m.diagram_hint()}
+			{linking ? `${step} ${m.inherit_cancel()}` : fixed ? (touch ? m.diagram_hint_fixed_touch() : m.diagram_hint_fixed()) : touch ? m.diagram_hint_touch() : m.diagram_hint()}
 		</p>
 		{#if linking?.mouse}<LinkArrow {area} from={linking.from} mouse={linking.mouse} text={step} problem={!!linking.problem} />{/if}
 	{/if}
@@ -190,6 +206,25 @@
 		font-size: 14px;
 		line-height: 1.4;
 		pointer-events: none;
+	}
+	.uncompiled {
+		position: absolute;
+		z-index: 5;
+		top: 10px;
+		left: 14px;
+		display: flex;
+		max-width: calc(100% - 28px);
+		align-items: center;
+		gap: 12px;
+		padding: 8px 8px 8px 14px;
+		border-radius: 12px;
+		background: var(--surface);
+		box-shadow: var(--shadow);
+		font-size: 15px;
+		line-height: 1.35;
+	}
+	.uncompiled .button {
+		flex: none;
 	}
 	.step {
 		color: var(--accent);

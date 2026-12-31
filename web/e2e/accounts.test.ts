@@ -137,7 +137,7 @@ test('folders', async ({ browser, school }) => {
 	const none = folders.getByRole('button', { name: /^Kein Ordner/ });
 	await expect(none).toHaveCount(0);
 	await page.getByRole('button', { name: 'Verschieben' }).click();
-	await expect(page.getByText('Hier ist noch kein Projekt')).toBeVisible();
+	await expect(page.getByText('Hier ist noch kein privates Projekt')).toBeVisible();
 	// What is in no folder has a place of its own, as long as there is something.
 	await expect(none).toHaveText(/1$/);
 	await none.click();

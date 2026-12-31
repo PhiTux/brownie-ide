@@ -59,6 +59,7 @@
 		<PublishState {task} publish={() => start('publish')} />
 		<div class="text"><MarkdownField label={m.task_text()} placeholder={m.task_text_placeholder()} bind:value={draft.text} oninput={() => draft.changed()} /></div>
 		<TaskFiles task={id} files={draft.files} onchanged={(files) => draft.changeFiles(files)} />
+		{#if task.course?.published}<p class="muted">{m.task_text_at_once()}</p>{/if}
 		<p class="muted" role="status">{stored === 'saved' ? m.project_saved_account() : stored === 'saving' ? m.project_saving() : ''}</p>
 		<label class="check"><input type="checkbox" bind:checked={draft.team} onchange={() => draft.save()} />{m.task_team()}</label>
 		<div class="course">
@@ -71,7 +72,7 @@
 	{/if}
 	{#if problem || draft.problem}<p class="error-text" role="alert">{problem || draft.problem}</p>{/if}
 </section>
-{#if flow}<TaskFlow {...flow} task={id} ondone={(task) => (task === id ? void refresh() : void goto(`#/tasks/${task}`))} onclose={() => (flow = null)} />{/if}
+{#if flow}<TaskFlow {...flow} task={id} ondone={(task) => (task === id ? void refresh() : void goto('#/tasks'))} onclose={() => (flow = null)} />{/if}
 
 <style>
 	section {

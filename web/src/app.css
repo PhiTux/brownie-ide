@@ -328,6 +328,10 @@ input[type='radio'] {
 	cursor: pointer;
 }
 
+.link-button.danger {
+	color: var(--error);
+}
+
 @media (max-width: 600px) {
 	.page-main {
 		padding: 24px 18px 40px;

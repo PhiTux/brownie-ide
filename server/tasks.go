@@ -220,8 +220,8 @@ func (s *Server) taskRoutes() {
 		}
 		var title, text, project string
 		var solution *string
-		var team bool
-		if err := s.db.QueryRow(`SELECT a.name, t.text, t.team, t.template_id, t.solution_id FROM tasks t JOIN projects a ON a.id = t.template_id WHERE t.id = ?`, id).Scan(&title, &text, &team, &project, &solution); err != nil {
+		var team, origin bool
+		if err := s.db.QueryRow(`SELECT a.name, t.text, t.team, t.template_id, t.solution_id, t.origin_id IS NOT NULL FROM tasks t JOIN projects a ON a.id = t.template_id WHERE t.id = ?`, id).Scan(&title, &text, &team, &project, &solution, &origin); err != nil {
 			return nil, err
 		}
 		course, err := s.courseOf(id)
@@ -236,7 +236,7 @@ func (s *Server) taskRoutes() {
 		if err != nil {
 			return nil, err
 		}
-		result := fields{"id": id, "title": title, "text": text, "team": team, "files": files, "project": project, "solution": solution, "changes": []string{}, "course": course, "published": nil, "begun": len(own) > 0}
+		result := fields{"id": id, "title": title, "text": text, "team": team, "files": files, "project": project, "solution": solution, "origin": origin, "changes": []string{}, "course": course, "published": nil, "begun": len(own) > 0}
 		version, err := s.latestVersion(id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return result, nil
@@ -443,13 +443,34 @@ func (s *Server) taskRoutes() {
 		if err := s.folderIn(in.Folder, in.Course); err != nil {
 			return nil, err
 		}
-		if id, err = s.copyTask(id, c.user.ID); err != nil {
-			return nil, err
-		}
-		if _, err := s.db.Exec(`INSERT INTO task_courses (task_id, course_id, due, folder_id) VALUES (?, ?, ?, ?)`, id, in.Course, in.Due, in.Folder); err != nil {
+		id, _, err = s.copyTask(id, c.user.ID, "template", func(tx *sql.Tx, task, _ string) error {
+			_, err := tx.Exec(`INSERT INTO task_courses (task_id, course_id, due, folder_id) VALUES (?, ?, ?, ?)`, task, in.Course, in.Due, in.Folder)
+			return err
+		})
+		if err != nil {
 			return nil, err
 		}
 		return fields{"task": id}, errors.Join(s.dueChanged(), s.courseChanged(in.Course))
+	})
+
+	// The other way round: a private project like the task, to keep it.
+	s.handle("POST /api/tasks/{id}/private", teachers, func(c *call) (any, error) {
+		id, err := s.ownTask(c)
+		if err != nil {
+			return nil, err
+		}
+		var in struct{ Folder *string }
+		if err := c.read(&in); err != nil {
+			return nil, err
+		}
+		_, project, err := s.copyTask(id, c.user.ID, "private", func(tx *sql.Tx, _, project string) error {
+			// One made in the course has a private project from now on.
+			if _, err := tx.Exec(`UPDATE tasks SET origin_id = ? WHERE id = ? AND origin_id IS NULL AND template_id IN (SELECT id FROM projects WHERE kind = 'template')`, project, id); err != nil {
+				return err
+			}
+			return place(tx, c.user.ID, project, in.Folder)
+		})
+		return fields{"id": project}, err
 	})
 
 	// Changes what is told in the request. The course sees the task once
@@ -549,8 +570,10 @@ func (s *Server) folderIn(folder *string, course string) error {
 	return err
 }
 
-// copyTask makes a task for a course like another one, which begins unpublished.
-func (s *Server) copyTask(task, user string) (string, error) {
+// copyTask makes a task like another one, and returns its id and that of its
+// project. As a "template" it is for a course, where it begins unpublished, as
+// "private" for the user alone. then puts it where it belongs.
+func (s *Server) copyTask(task, user, kind string, then func(tx *sql.Tx, task, project string) error) (string, string, error) {
 	var text string
 	var team bool
 	var template string
@@ -558,7 +581,10 @@ func (s *Server) copyTask(task, user string) (string, error) {
 	// Copied from another course, it still comes from the same private project.
 	if err := s.db.QueryRow(`SELECT t.text, t.team, t.template_id, t.solution_id, (SELECT id FROM projects WHERE owner_id = ?2 AND kind = 'private' AND id IN (t.template_id, t.origin_id))
 		FROM tasks t WHERE t.id = ?1`, task, user).Scan(&text, &team, &template, &solution, &origin); err != nil {
-		return "", err
+		return "", "", err
+	}
+	if kind == "private" {
+		origin = nil
 	}
 	type part struct {
 		id, kind, name, summary string
@@ -576,21 +602,21 @@ func (s *Server) copyTask(task, user string) (string, error) {
 		p.state = newState(files)
 		return &p, nil
 	}
-	first, err := load(template, "template")
+	first, err := load(template, kind)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	parts := []*part{first}
 	var end *string
 	if solution != nil {
 		second, err := load(*solution, "solution")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		parts, end = append(parts, second), &second.id
 	}
 	id := newID()
-	return id, s.inTx(func(tx *sql.Tx) error {
+	return id, first.id, s.inTx(func(tx *sql.Tx) error {
 		for _, p := range parts {
 			if err := s.insertProject(tx, p.id, user, p.kind, p.name, p.state, json.RawMessage(p.summary)); err != nil {
 				return err
@@ -601,7 +627,10 @@ func (s *Server) copyTask(task, user string) (string, error) {
 			return err
 		}
 		_, err = tx.Exec(`INSERT INTO task_files (id, task_id, name, hash, size) SELECT lower(hex(randomblob(13))), ?, name, hash, size FROM task_files WHERE task_id = ?`, id, task)
-		return err
+		if err != nil {
+			return err
+		}
+		return then(tx, id, first.id)
 	})
 }
 
@@ -724,6 +753,8 @@ type courseTask struct {
 	Started   int     `json:"started"`
 	// Whether the teacher has a copy, too, to show how it is done.
 	Begun bool `json:"begun"`
+	// Whether there is a private project of it. For teachers.
+	Origin bool `json:"origin"`
 }
 
 // ownProject is one that a student has begun among the tasks. Only they see it.
@@ -735,13 +766,16 @@ type ownProject struct {
 	Opened   int64   `json:"opened"`
 	Changed  int64   `json:"changed"`
 	Created  int64   `json:"created"`
+	// Whether somebody is invited, who sees it as well.
+	Shared bool `json:"shared"`
 }
 
 func (s *Server) ownProjects(course, user string) ([]ownProject, error) {
 	return list(s.db, func(row *sql.Rows, p *ownProject) error {
-		return row.Scan(&p.Project, &p.Title, &p.Folder, &p.Language, &p.Opened, &p.Changed, &p.Created)
-	}, `SELECT p.id, p.name, cp.folder_id, coalesce(json_extract(p.summary, '$.language'), 'java'), cp.opened, p.changed, p.created
-		FROM course_projects cp JOIN projects p ON p.id = cp.project_id WHERE cp.course_id = ? AND p.owner_id = ?`, course, user)
+		return row.Scan(&p.Project, &p.Title, &p.Folder, &p.Language, &p.Opened, &p.Changed, &p.Created, &p.Shared)
+	}, `SELECT p.id, p.name, cp.folder_id, coalesce(json_extract(p.summary, '$.language'), 'java'), cp.opened, p.changed, p.created,
+			EXISTS (SELECT 1 FROM shares WHERE project_id = p.id AND active AND (until IS NULL OR until > ?3))
+		FROM course_projects cp JOIN projects p ON p.id = cp.project_id WHERE cp.course_id = ?1 AND p.owner_id = ?2`, course, user, now())
 }
 
 // learnsIn is whether a student (?2) is in a course (?1) that goes on.
@@ -838,10 +872,10 @@ func (s *Server) assignmentRoutes() {
 		if teaches {
 			tasks, err = list(s.db, func(row *sql.Rows, t *courseTask) error {
 				t.Shared = []sharedCopy{}
-				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun, &t.Changed, &t.Created, &t.Language)
+				return row.Scan(&t.Task, &t.Title, &t.Text, &t.Team, &t.Folder, &t.Due, &t.ShowSolution, &t.Project, &t.Solution, &t.Published, &t.Started, &t.Opened, &t.Begun, &t.Changed, &t.Created, &t.Language, &t.Origin)
 			}, `SELECT t.id, p.name, t.text, t.team, tc.folder_id, tc.due, tc.show_solution, t.template_id, t.solution_id, tc.published AND EXISTS (SELECT 1 FROM task_versions WHERE task_id = t.id),
 					(SELECT count(*) FROM copies c JOIN course_members cm ON cm.user_id = c.user_id AND cm.course_id = tc.course_id WHERE c.task_id = t.id),
-					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created, coalesce(json_extract(p.summary, '$.language'), 'java')
+					coalesce((SELECT time FROM opened WHERE user_id = ?2 AND task_id = t.id), 0), EXISTS (SELECT 1 FROM copies WHERE user_id = ?2 AND task_id = t.id), p.changed, t.created, coalesce(json_extract(p.summary, '$.language'), 'java'), t.origin_id IS NOT NULL
 				FROM task_courses tc JOIN tasks t ON t.id = tc.task_id JOIN projects p ON p.id = t.template_id WHERE tc.course_id = ?1`, id, c.user.ID)
 		} else {
 			if in, err := has(s.db, learnsIn, id, c.user.ID); err != nil || !in {

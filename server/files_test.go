@@ -134,12 +134,12 @@ func TestOwnProjectsInCourse(t *testing.T) {
 	}
 	eva, _ := l.person(l.teacher, "Eva", "student")
 	eva.refused("denied", "POST", "/api/projects", begin(l.course, nil))
-	l.teacher.refused("denied", "POST", "/api/projects", begin(l.course, nil))
+	l.other.refused("denied", "POST", "/api/projects", begin(l.course, nil))
 	l.mira.refused("not-found", "POST", "/api/projects", begin(l.course, "nothing"))
 	id := l.mira.id("POST", "/api/projects", begin(l.course, inner))
 	project := "/api/projects/" + id
 
-	if list := own(l.mira); len(list) != 1 || obj(list[0])["folder"] != inner || obj(list[0])["title"] != "Spiel" || private(l.mira) != 0 {
+	if list := own(l.mira); len(list) != 1 || obj(list[0])["folder"] != inner || obj(list[0])["title"] != "Spiel" || obj(list[0])["shared"] != false || private(l.mira) != 0 {
 		t.Fatal(list)
 	}
 	if len(own(l.ben)) != 0 || len(own(l.teacher)) != 0 {
@@ -179,6 +179,9 @@ func TestOwnProjectsInCourse(t *testing.T) {
 	if len(own(l.teacher)) != 0 {
 		t.Fatal("listed for the teacher")
 	}
+	if obj(own(l.mira)[0])["shared"] != true {
+		t.Fatal("does not say that somebody else sees it")
+	}
 
 	// Without the course it is among the other projects.
 	l.teacher.do("PATCH", course, fields{"archived": true})
@@ -199,4 +202,91 @@ func TestOwnProjectsInCourse(t *testing.T) {
 		t.Fatal("lost with the course")
 	}
 	l.mira.do("DELETE", project, nil)
+}
+
+// A teacher makes a task in the course, without a private project.
+func TestNewTaskInCourse(t *testing.T) {
+	l := newLesson(t)
+	course := "/api/courses/" + l.course
+	folder := l.teacher.id("POST", course+"/folders", fields{"name": "Woche 1", "parent": nil})
+	begin := func(folder any) fields {
+		return fields{"name": "Spiel", "state": state("Spiel", map[string]string{"Spiel.java": "class Spiel {}"}), "course": l.course, "folder": folder}
+	}
+	private := func() int { return len(obj(l.teacher.do("GET", "/api/projects", nil))["projects"].([]any)) }
+	find := func(b *browser) fields {
+		t.Helper()
+		for _, entry := range obj(b.do("GET", course+"/tasks", nil))["tasks"].([]any) {
+			if obj(entry)["title"] == "Spiel" {
+				return obj(entry)
+			}
+		}
+		return nil
+	}
+	before := private()
+	l.other.refused("denied", "POST", "/api/projects", begin(nil))
+	l.teacher.refused("not-found", "POST", "/api/projects", begin("nothing"))
+	id := l.teacher.id("POST", "/api/projects", begin(folder))
+	if private() != before {
+		t.Fatal("listed as a private project")
+	}
+	made := find(l.teacher)
+	if made == nil || made["folder"] != folder || made["published"] != false || made["project"] != id || made["origin"] != false || find(l.mira) != nil {
+		t.Fatal(made)
+	}
+	task := made["task"].(string)
+	if info := obj(l.teacher.do("GET", "/api/projects/"+id, nil)); info["kind"] != "template" || info["course"] != "10b" || info["task"] != task {
+		t.Fatal(info)
+	}
+
+	// From here on it is like any other: a text, a solution, a copy for another course, students.
+	l.teacher.do("PATCH", "/api/tasks/"+task, fields{"text": "Schreibe ein Spiel."})
+	l.teacher.do("POST", "/api/tasks/"+task+"/solution", fields{"name": "Spiel", "state": state("Spiel", map[string]string{"Spiel.java": "class Spiel { int punkte; }"})})
+	parallel := l.teacher.id("POST", "/api/courses", fields{"name": "10c", "year": ""})
+	copied := obj(l.teacher.do("POST", "/api/tasks/"+task+"/courses", fields{"course": parallel}))["task"].(string)
+	l.teacher.do("POST", "/api/tasks/"+task+"/publish", fields{"list": []any{}, "hidden": []any{}, "classes": fields{}})
+	l.teacher.do("PUT", "/api/tasks/"+task+"/courses/"+l.course, fields{"published": true})
+	if find(l.mira) == nil {
+		t.Fatal("not published")
+	}
+
+	// Kept as a private project, which stays when the task is deleted.
+	mine := l.teacher.id("POST", "/api/folders", fields{"name": "Material", "parent": nil})
+	keep := "/api/tasks/" + task + "/private"
+	l.other.refused("not-found", "POST", keep, fields{"folder": nil})
+	l.mira.refused("denied", "POST", keep, fields{"folder": nil})
+	l.teacher.refused("not-found", "POST", keep, fields{"folder": folder}) // one of the course
+	if private() != before {
+		t.Fatal("a refused copy is there")
+	}
+	kept := l.teacher.id("POST", keep, fields{"folder": mine})
+	if find(l.teacher)["origin"] != true || obj(l.teacher.do("GET", "/api/tasks/"+task, nil))["origin"] != true {
+		t.Fatal("does not know its private project")
+	}
+	list := obj(l.teacher.do("GET", "/api/projects/"+kept, nil))["tasks"].([]any)
+	if len(list) != 1 || obj(list[0])["name"] != "10b" || obj(list[0])["project"] != id {
+		t.Fatal(list)
+	}
+	l.teacher.do("DELETE", "/api/tasks/"+task+"/courses/"+l.course, nil)
+	if list := obj(l.teacher.do("GET", "/api/projects/"+kept, nil))["tasks"].([]any); len(list) != 0 {
+		t.Fatal(list)
+	}
+	if find(l.teacher) != nil || private() != before+1 {
+		t.Fatal("not deleted, or not kept")
+	}
+	info := obj(l.teacher.do("GET", "/api/projects/"+kept, nil))
+	if info["kind"] != "private" || info["course"] != nil || info["solution"] == nil {
+		t.Fatal(info)
+	}
+	if again := obj(l.teacher.do("GET", "/api/tasks/"+info["task"].(string), nil)); again["text"] != "Schreibe ein Spiel." || again["title"] != "Spiel" || again["course"] != nil {
+		t.Fatal(again)
+	}
+	for _, entry := range obj(l.teacher.do("GET", "/api/projects", nil))["projects"].([]any) {
+		if entry := obj(entry); entry["id"] == kept && entry["folder"] != mine {
+			t.Fatal(entry)
+		}
+	}
+	l.teacher.refused("not-found", "GET", "/api/projects/"+id, nil)
+	if text := obj(l.teacher.do("GET", "/api/tasks/"+copied, nil))["text"]; text != "Schreibe ein Spiel." {
+		t.Fatal(text)
+	}
 }

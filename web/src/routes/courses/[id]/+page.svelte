@@ -67,7 +67,7 @@
 				{#if course.mine}<a class="button primary" href="#/tasks" onclick={() => account.chooseCourse(id)}>{m.nav_tasks()}</a>{/if}
 				<button type="button" class="button" onclick={() => (dialog = { kind: 'edit' })}>{m.action_edit()}</button>
 				<button type="button" class="button" onclick={() => run(() => patch({ archived: !course!.archived }))}>{course.archived ? m.course_unarchive() : m.course_archive()}</button>
-				<button type="button" class="button" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
+				<button type="button" class="button danger" onclick={() => (dialog = { kind: 'delete' })}>{m.action_delete()}</button>
 			</div>
 		</div>
 

@@ -49,6 +49,14 @@ func (s *Server) candidates(project string, owner *User) ([]person, error) {
 	if err != nil {
 		return nil, err
 	}
+	// After the working time, the teachers of the course get in without it.
+	over, err := has(s.db, `SELECT 1 FROM copy_due WHERE project_id = ? AND due > 0 AND due <= ?`, project, now())
+	if err != nil {
+		return nil, err
+	}
+	if over {
+		people = []person{}
+	}
 	for i := range people {
 		people[i].Teacher = true
 	}

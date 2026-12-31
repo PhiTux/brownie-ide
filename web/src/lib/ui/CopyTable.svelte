@@ -76,7 +76,8 @@
 </script>
 
 {#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
-{#if rows}
+{#if rows && !rows.length}<p><a href="#/courses/{course.id}">{m.copies_no_members()}</a></p>
+{:else if rows}
 	<div class="page-head">
 		<p>{m.copies_started({ count: begun, all: rows.length })}</p>
 		<div class="actions">

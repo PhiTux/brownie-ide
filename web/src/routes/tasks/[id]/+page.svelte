@@ -7,8 +7,10 @@
 	import { account } from '#lib/account/user.svelte.js';
 	import ConfirmDialog from '#lib/ui/ConfirmDialog.svelte';
 	import CopyTable from '#lib/ui/CopyTable.svelte';
+	import DeleteTaskDialog from '#lib/ui/DeleteTaskDialog.svelte';
 	import { momentOf } from '#lib/ui/dates.js';
 	import Header from '#lib/ui/Header.svelte';
+	import KeepDialog from '#lib/ui/KeepDialog.svelte';
 	import NoDrop from '#lib/ui/NoDrop.svelte';
 	import PublishState from '#lib/ui/PublishState.svelte';
 	import TaskFlow from '#lib/ui/TaskFlow.svelte';
@@ -19,7 +21,7 @@
 	/** Not the one from before, while the next is loading. */
 	const task = $derived(loaded?.id === id ? loaded : null);
 	let problem = $state('');
-	let dialog = $state<'publish' | 'publish-here' | 'assign' | 'time' | 'release' | 'withdraw' | 'remove' | null>(null);
+	let dialog = $state<'publish' | 'publish-here' | 'assign' | 'time' | 'release' | 'withdraw' | 'remove' | 'keep' | null>(null);
 	const close = () => (dialog = null);
 	const course = $derived(task?.course);
 
@@ -80,9 +82,10 @@
 				<a class="button" href="#/s/{task.project}">{m.task_open_project()}</a>
 				{#if task.solution}<a class="button" href="#/s/{task.solution}">{m.solution_open()}</a>{/if}
 				<button type="button" class={['button', !course && 'primary']} onclick={() => (dialog = 'assign')}>{course ? m.task_make_more() : m.task_make()}</button>
+				{#if course}<button type="button" class="button" onclick={() => (dialog = 'keep')}>{m.task_keep()}</button>{/if}
 			</div>
 		</div>
-		{#key id}<div class="panel"><TaskText task={id} title={task.title} text={task.text} files={task.files} limit="320px" onsaved={refresh} /></div>{/key}
+		{#key id}<div class="panel"><TaskText task={id} title={task.title} text={task.text} files={task.files} limit="320px" onsaved={refresh} />{#if course?.published}<p class="muted at-once">{m.task_text_at_once()}</p>{/if}</div>{/key}
 
 		<PublishState {task} publish={() => (dialog = 'publish')} />
 
@@ -96,10 +99,10 @@
 						{#if course.showSolution}<button type="button" class="link-button" onclick={() => run(() => api('PUT', `tasks/${id}/courses/${course.id}`, { showSolution: false }))}>{m.solution_hide()}</button>
 						{:else if task.solution}<button type="button" class="link-button" onclick={() => (dialog = 'release')}>{m.solution_release()}</button>{/if}
 						{#if course.published}
-							<button type="button" class="link-button" onclick={() => (dialog = 'time')}>{m.task_edit_time()}</button>
+							<button type="button" class="link-button" onclick={() => (dialog = 'time')}>{m.task_change_time()}</button>
 							<button type="button" class="link-button" onclick={() => (dialog = 'withdraw')}>{m.publish_withdraw()}</button>
 						{/if}
-						<button type="button" class="link-button" onclick={() => (dialog = 'remove')}>{m.task_unassign()}</button>
+						<button type="button" class="link-button danger" onclick={() => (dialog = 'remove')}>{m.task_unassign()}</button>
 					</div>
 				</div>
 				{#if !course.published}
@@ -117,13 +120,15 @@
 {#if task && dialog === 'publish'}
 	<TaskFlow mode="publish" task={id} ondone={refresh} onclose={close} />
 {:else if task && dialog === 'assign'}
-	<TaskFlow mode="assign" task={id} ondone={(made) => (made === id ? void refresh() : void goto(`#/tasks/${made}`))} onclose={close} />
+	<TaskFlow mode="assign" task={id} ondone={(made) => (made === id ? void refresh() : void goto('#/tasks'))} onclose={close} />
 {:else if task && course && (dialog === 'time' || dialog === 'release' || dialog === 'publish-here')}
 	<TaskFlow mode={dialog === 'publish-here' ? 'publish' : dialog} task={id} course={course.id} ondone={refresh} onclose={close} />
+{:else if task && dialog === 'keep'}
+	<KeepDialog task={id} name={task.title} onclose={close} />
 {:else if task && course && dialog === 'withdraw'}
 	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: task.title })} action={m.publish_withdraw()} onconfirm={() => run(() => api('PUT', `tasks/${id}/courses/${course!.id}`, { published: false }))} onclose={close} />
 {:else if task && course && dialog === 'remove'}
-	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: task.title, withdraw: m.publish_withdraw() })} action={m.task_unassign()} onconfirm={remove} onclose={close} />
+	<DeleteTaskDialog name={task.title} origin={task.origin} published={course.published} onconfirm={remove} onclose={close} />
 {/if}
 
 <style>
@@ -136,6 +141,10 @@
 		padding: 18px 20px;
 		border-radius: 20px;
 		background: var(--surface);
+	}
+	.at-once {
+		margin-top: 12px;
+		font-size: 15px;
 	}
 	.actions.panel {
 		align-items: center;

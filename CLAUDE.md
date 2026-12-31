@@ -32,17 +32,29 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
 - Aufgaben haben „Bearbeitungszeit bis“, keine Abgabe. Danach dürfen Lehrkräfte des Kurses
   jedes Projekt öffnen und bearbeiten, vorher nur auf Einladung oder Anfrage.
   Ohne Ende (`due` NULL, 0 in `copy_due`) dürfen sie das von Anfang an.
-- Aufgaben lassen sich nicht direkt hochladen. Zieht man Dateien in den Aufgabenbereich, erklärt ein Hinweis den Weg über „Meine Projekte“
-  (`ui/NoDrop.svelte`).
+- Neue Aufgaben entstehen auf zwei Wegen: aus einem privaten Projekt (als Kopie, das muss immer möglich bleiben) oder direkt im Kurs mit
+  „Neue Aufgabe“: leer, vom Computer (auch durch Hineinziehen) oder aus den eigenen Projekten. Direkt im Kurs gibt es kein privates Projekt
+  dazu (`POST /api/projects` mit `course`, `origin_id` NULL), aufheben lässt sie sich mit
+  „In meine Projekte kopieren“ (`ui/KeepDialog.svelte`), danach ist diese Kopie ihr `origin_id`. Beim Löschen rät nur dann etwas dazu, wenn es
+  kein privates Projekt gibt (`ui/DeleteTaskDialog.svelte`). Nach dem Stellen landet man immer in der
+  Übersicht des Kurses, wo der Entwurf zu sehen ist, nicht auf der Seite der Aufgabe (vom Projektinhaber so entschieden).
+  Wo man keine Dateien ablegen kann, sagt `ui/NoDrop.svelte`, wohin damit.
+- Öffnet eine Lehrkraft ein privates Projekt, von dem es Aufgaben gibt, sagt das kurz ein Hinweis unten mit Links dorthin (`ui/TaskNotice.svelte`,
+  `tasks` in `projectInfo`).
+- „Selbst beginnen“ und „Selbst weiterarbeiten“ bleiben in der Aufgabenliste, wo sie sind und wie sie heißen (vom Projektinhaber so entschieden).
+- Schüler sehen in der IDE neben dem Projektnamen, bis wann die Bearbeitungszeit geht. Ein Klick erklärt, dass man nichts abgeben muss.
+- Klicken Schüler auf die Zeile einer Aufgabe, sehen sie vor dem Beginnen zuerst Text und PDFs (`ui/BeginDialog.svelte`), danach öffnet sie das Projekt.
+- Im Klassendiagramm bleibt es bei Rechtsklick und langem Drücken, ohne „…“ an den Klassen (vom Projektinhaber so entschieden). Hinweise
+  dazu richten sich nach dem Gerät (`touch.ts`).
 - Private Projekte sieht die Lehrkraft nur, wenn sie eingeladen wird.
 - Jedes Projekt einer Lehrkraft kann Aufgabe werden: Es hat eine Aufgabenstellung und auf Wunsch
   eine Lösung. Die Lösung ist ein eigenes Projekt, das nirgends einzeln aufgeführt wird und nur
   über das Projekt erreichbar ist. Auch ein vorhandenes Projekt kann zur Lösung werden.
-- Eine Aufgabe gehört genau einem Kurs und ist immer eine Kopie (Vorlage, Lösung, Aufgabenstellung, `copyTask` in `tasks.go`) eines
-  privaten Projekts, auch beim ersten Kurs. Das private Projekt bleibt privat: Andere Lehrkräfte kommen nie hinein, und Änderungen gelten
-  nur für eines von beiden. Die Kopie (`kind` `template`) steht nur im Kurs, `tasks.origin_id` sagt, woher sie kommt.
+- Eine Aufgabe gehört genau einem Kurs. Aus einem privaten Projekt entsteht sie immer als Kopie (Vorlage, Lösung, Aufgabenstellung,
+  `copyTask` in `tasks.go`), auch beim ersten Kurs. Das private Projekt bleibt privat: Andere Lehrkräfte kommen nie hinein, und Änderungen gelten
+  nur für eines von beiden. Die Vorlage (`kind` `template`) steht nur im Kurs, `tasks.origin_id` sagt, woher sie kommt.
 - Wird ein Kurs gelöscht, werden alle seine Aufgaben gelöscht. Was Schüler geschrieben haben, behalten sie.
-- Zuweisung aufheben löscht die Aufgabe immer, auch wenn sie geändert oder begonnen wurde. Was Schüler geschrieben haben, behalten sie.
+- „Aufgabe löschen“ geht immer, auch wenn sie geändert oder begonnen wurde. Eine Zuweisung, die man nur aufhebt, gibt es nicht. Was Schüler geschrieben haben, behalten sie.
 - Wird eine Lehrkraft gelöscht (`leaveCourses` in `accounts.go`), gehen ihre Aufgaben ohne Rückfrage an eine andere Lehrkraft des Kurses.
   Nur für Kurse ohne eine andere wählt man, wer den Kurs bekommt, oder löscht ihn. Bei einer neuen Rolle verhindern solche Kurse die Änderung.
 - Die Aufgabenstellung ist Markdown (`ui/markdown.ts`): kein HTML, keine Bilder, Links nur zu Webseiten und Mail. Dazu kommen PDFs
@@ -52,6 +64,8 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Ausnahme: Hat ein ganzes Projekt mehrere Markdown-Dateien, bleiben sie darin. Bei Schülern und ohne Konto bleibt beides eine Datei.
 - Schüler können in einem Kurs eigene Projekte beginnen (`course_projects`) und wählen selbst den Ordner des Kurses. Es bleiben private
   Projekte: Lehrkräfte sehen sie nicht, nicht einmal in der Liste, außer auf Einladung. Ohne den Kurs stehen sie unter „Meine Projekte“.
+- Nach dem Ende der Bearbeitungszeit können Schüler zu dieser Aufgabe keine Lehrkraft mehr einladen, weil die des Kurses dann ohnehin hineinkommen
+  (`candidates` in `shares.go`). In Softwareprojekten laden sie weiter andere Schüler ein.
 - Zugriffsanfragen gelten immer 90 Minuten (`requested` in `shares.go`, steht auch auf den Knöpfen).
 - Bei Schülern heißt die Übersicht in der Kopfzeile „Kurse“, bei Lehrkräften „Aufgaben“.
 - Aufgaben sieht man pro Kurs, mit Ordnern des Kurses, die nur Lehrkräfte ändern. Der zuletzt
@@ -240,6 +254,10 @@ bei Fortschritt den Abschnitt „Stand“ aktualisieren. Die Java-Laufzeit entst
   Projektinhaber noch nicht geprüft.
 - [ ] PDFs und Markdown-Dateien als Aufgabenstellung, eigene Projekte von Schülern in einem Kurs. Tests bestanden (Go und Browser),
   vom Projektinhaber noch nicht geprüft.
+- [ ] „Neue Aufgabe“ direkt im Kurs, auch durch Hochladen und Hineinziehen, und zurück in die eigenen Projekte. Tests bestanden (Go und Browser), vom Projektinhaber noch
+  nicht geprüft.
+- [ ] Bedienung aus Sicht von Lehrkräften und Schülern durchgesehen (Hinweise, Bearbeitungszeit in der IDE, Knöpfe ohne Kurs). Tests bestanden
+  (Go und Browser), vom Projektinhaber noch nicht geprüft.
 - [ ] Etappe 6: Einladen, Anfragen, gemeinsames Bearbeiten mit fremden Schreibmarken. Tests
   bestanden (Go und Browser), vom Projektinhaber noch nicht geprüft. Einladen lassen sich nur
   Lehrkräfte, außer in Softwareprojekten (Art einer Aufgabe, `tasks.team`): Dort laden sich auch

@@ -10,6 +10,8 @@
 	import type { Imported } from '../project/bluej';
 	import { explainImportError, importNotes, readChosen, type Chosen, type TaskParts } from '../project/import';
 	import { fileName } from '../project/project';
+	import { momentOf, shortDayOf, timeOf } from './dates';
+	import Dialog from './Dialog.svelte';
 	import DropArea from './DropArea.svelte';
 	import FullScreen from './FullScreen.svelte';
 	import History from './History.svelte';
@@ -20,6 +22,7 @@
 	import SharingBar from './SharingBar.svelte';
 	import SolutionDialog from './SolutionDialog.svelte';
 	import SolutionView from './SolutionView.svelte';
+	import TaskNotice from './TaskNotice.svelte';
 	import TaskTextDialog from './TaskTextDialog.svelte';
 
 	interface Props {
@@ -46,7 +49,7 @@
 	let { opened, name, doing, loading, failed, busy, mayTest = false, note, add, showTask, onleave, actions, children }: Props = $props();
 	const { project, connection, task, solution, mayChange, canRename, mine, team, teaches, isSolution, origin, back, draft } = $derived(opened);
 
-	let dialog = $state.raw<{ kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-project' | 'history' | 'invite' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null>(null);
+	let dialog = $state.raw<{ kind: 'replace'; files: string[]; imported: Imported } | { kind: 'rename-project' | 'history' | 'invite' | 'due' } | { kind: 'solution'; candidates: ServerEntry[] } | { kind: 'view-solution'; texts: Record<string, string> } | null>(null);
 	const close = () => (dialog = null);
 	/** Whether a dialog is open, here or in what is inside. */
 	export const blocked = () => busy || !!dialog || newText !== null;
@@ -101,6 +104,17 @@
 	}
 
 	const origins = { private: m.origin_private, template: m.task_template, solution: m.task_solution, own: m.origin_own, student: m.origin_student, shared: m.origin_shared };
+
+	/** Until when students work on it. Nothing is handed in, which they look for here. */
+	const work = $derived(task && !account.isTeacher && task.info.course ? task.info : null);
+	// The end may come while it is open. Then the server says what is different.
+	$effect(() => {
+		if (!work?.due || work.over) return;
+		const { due } = work;
+		const timer = setInterval(() => Date.now() > due && task!.refresh().catch(() => {}), 5000);
+		return () => clearInterval(timer);
+	});
+	const dueText = $derived(!work?.due ? m.task_no_due() : work.over ? m.task_over({ time: momentOf(work.due) }) : m.task_until({ time: momentOf(work.due) }));
 
 	let picker: HTMLInputElement;
 
@@ -194,6 +208,13 @@
 					<strong>{origins[origin.kind]()}</strong>{' '}{#if origin.course || origin.kind === 'solution'}<span>{origin.course ?? m.origin_private()}</span>{/if}
 				</p>
 			{/if}
+			{#if work}
+				<button type="button" class="origin due" aria-haspopup="dialog" aria-label={dueText} title={m.due_title()} onclick={() => (dialog = { kind: 'due' })}>
+					{#if !work.due}<strong>{m.due_none()}</strong>
+					{:else if work.over}<strong>{m.due_over()}</strong>{' '}<span>{shortDayOf(work.due)}</span>
+					{:else}<strong>{m.due_until({ day: shortDayOf(work.due) })}</strong>{' '}<span>{m.due_clock({ time: timeOf(work.due) })}</span>{/if}
+				</button>
+			{/if}
 			{#if loading !== null}<progress max="1" value={loading} aria-label={status}></progress>{/if}
 			{#if failed}<button type="button" class="button" onclick={() => location.reload()}>{m.action_retry()}</button>{/if}
 		</div>
@@ -216,7 +237,7 @@
 			{#if !account.user}
 				<button type="button" class="button plain" onclick={() => void save()}>{m.action_zip()}</button>
 			{/if}
-			{#if connection?.info.mine && !isSolution && connection.info.kind !== 'template'}<button type="button" class="button plain" aria-label={team ? m.share_invite_team() : m.share_invite()} title={team ? m.share_invite_team() : m.share_invite()} onclick={() => (dialog = { kind: 'invite' })}>{m.share_invite_action()}</button>{/if}
+			{#if connection?.info.mine && !isSolution && connection.info.kind !== 'template' && (team || !work?.over)}<button type="button" class="button plain" aria-label={team ? m.share_invite_team() : m.share_invite()} title={team ? m.share_invite_team() : m.share_invite()} onclick={() => (dialog = { kind: 'invite' })}>{team ? m.share_invite_action() : m.share_invite()}</button>{/if}
 			{#if connection}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'history' })}>{m.action_history()}</button>{/if}
 			{#if !account.user && account.server}<a class="button plain" href="#/login">{m.action_login()}</a>{/if}
 			<FullScreen />
@@ -226,6 +247,7 @@
 	{#if connection}<SharingBar project={connection.id} />{/if}
 	{@render children()}
 </div>
+{#if connection?.info.tasks.length}<TaskNotice tasks={connection.info.tasks} />{/if}
 
 {#if newText !== null && !dialog}
 	{const text = $derived(newText)}
@@ -236,6 +258,11 @@
 	<ReplaceDialog {files} ondone={(replace) => void add(imported, replace)} onclose={close} />
 {:else if dialog?.kind === 'history' && connection}
 	<History {connection} onclose={close} />
+{:else if dialog?.kind === 'due' && work}
+	<Dialog title={m.task_edit_time()} onclose={close}>
+		<p>{dueText}</p>
+		<p>{work.over ? m.task_after() : work.due ? m.task_before() : m.task_no_end()}</p>
+	</Dialog>
 {:else if dialog?.kind === 'invite' && connection}
 	<InviteDialog project={connection.id} {team} onclose={close} />
 {:else if dialog?.kind === 'solution' && teaches}
@@ -369,6 +396,14 @@
 		line-height: 18px;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}	.due {
+		--color: var(--accent);
+		flex-shrink: 0;
+		border-width: 0 0 0 4px;
+		text-align: left;
+		cursor: pointer;
+	}	.due:hover {
+		background: color-mix(in srgb, var(--color) 24%, transparent);
 	}	.origin.template {
 		--color: light-dark(#a86a00, #ffc861);
 	}	.origin.solution {
@@ -431,6 +466,20 @@
 			overflow: hidden;
 			text-overflow: ellipsis;
 			white-space: nowrap;
+		}
+	}
+	/* There it is just enough for all of it. */
+	@media (min-width: 1240px) and (max-width: 1400px) {
+		header :global(.button:not(.bug)) {
+			padding: 0 9px;
+		}
+		.project {
+			gap: 4px;
+			padding-right: 8px;
+		}
+		.origin {
+			margin-left: 4px;
+			padding: 2px 8px;
 		}
 	}
 	@media (max-width: 900px) {

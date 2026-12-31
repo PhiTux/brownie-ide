@@ -147,7 +147,7 @@
 						<ProjectCard id={entry.id} href="#/s/{entry.id}" name={entry.name} changed={entry.changed} created={account.sort === 'created' ? entry.created : undefined} row={account.view === 'rows'} summary={entry.summary} folder={entry.folder !== chosen ? nameOf(entry.folder) : undefined} courses={entry.courses} solution={entry.solution} onmenu={(anchor) => projectMenu(entry, anchor)} />
 					{/each}
 				</ul>
-				{#if !shown.length}<p>{search ? m.home_nothing_found() : m.home_empty()}</p>{/if}
+				{#if !shown.length}<p>{search ? m.home_nothing_found() : m.home_empty()} {#if !search && account.user?.role === 'student'}<a href="#/">{m.home_empty_tasks({ courses: m.nav_courses() })}</a>{/if}</p>{/if}
 			{/if}
 		</section>
 		{#if projects && !projects.length}
@@ -176,7 +176,7 @@
 	{const { entry } = $derived(dialog)}
 	<FolderDialog {folders} current={entry.folder} ondone={(folder) => run(() => api('PUT', `projects/${entry.id}/folder`, { folder }))} onclose={close} />
 {:else if dialog?.kind === 'assign'}
-	<TaskFlow mode="assign" task={dialog.entry.task!} ondone={refresh} onclose={close} />
+	<TaskFlow mode="assign" task={dialog.entry.task!} ondone={() => void goto('#/tasks')} onclose={close} />
 {:else if dialog?.kind === 'solution'}
 	<SolutionDialog task={dialog.entry.task!} name={dialog.entry.name} candidates={(projects ?? []).filter((other) => other !== (dialog as { entry: ServerEntry }).entry && mayBecome(other))} ondone={open} onclose={close} />
 {:else if dialog?.kind === 'become-solution'}

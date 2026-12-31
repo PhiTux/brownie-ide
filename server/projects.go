@@ -187,7 +187,8 @@ func (s *Server) projectRoutes() {
 			Folder  *string
 			Summary json.RawMessage
 			State   []byte
-			// Of a student who begins it among the tasks there. Folder is one of the course then.
+			// Of a student who begins it among the tasks there, or of a teacher who
+			// makes a new task. Folder is one of the course then.
 			Course string
 		}
 		// Base64 takes a third more.
@@ -212,8 +213,13 @@ func (s *Server) projectRoutes() {
 		if err != nil || incomplete(doc) {
 			return nil, errInvalid
 		}
+		kind := "private"
 		if in.Course != "" {
-			if learns, err := has(s.db, learnsIn, in.Course, c.user.ID); err != nil || !learns {
+			may := func() (bool, error) { return has(s.db, learnsIn, in.Course, c.user.ID) }
+			if c.user.Role == "teacher" {
+				kind, may = "template", func() (bool, error) { return s.teaches(in.Course, c.user.ID) }
+			}
+			if may, err := may(); err != nil || !may {
 				return nil, firstOf(err, errDenied)
 			}
 			if err := s.folderIn(in.Folder, in.Course); err != nil {
@@ -222,7 +228,16 @@ func (s *Server) projectRoutes() {
 		}
 		id := newID()
 		err = s.inTx(func(tx *sql.Tx) error {
-			if err := s.insertProject(tx, id, c.user.ID, "private", name, doc.EncodeStateAsUpdate(), in.Summary); err != nil {
+			if err := s.insertProject(tx, id, c.user.ID, kind, name, doc.EncodeStateAsUpdate(), in.Summary); err != nil {
+				return err
+			}
+			if kind == "template" {
+				// A task from the start, as a draft, without a private project it comes from.
+				task := newID()
+				if _, err := tx.Exec(`INSERT INTO tasks (id, owner_id, text, template_id, created) VALUES (?, ?, '', ?, ?)`, task, c.user.ID, id, now()); err != nil {
+					return err
+				}
+				_, err := tx.Exec(`INSERT INTO task_courses (task_id, course_id, folder_id) VALUES (?, ?, ?)`, task, in.Course, in.Folder)
 				return err
 			}
 			if _, err := tx.Exec(missingTasks+` AND p.id = ?`, id); err != nil {
@@ -403,6 +418,8 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		Project *string `json:"project"`
 		// Of a project, if the user may open it.
 		Solution *string `json:"solution"`
+		// Of a private project: the courses that have a copy as a task.
+		Tasks []madeTask `json:"tasks"`
 	}
 	info.ID, info.MayWrite = id, level == mayWrite
 	var ownerID string
@@ -418,7 +435,23 @@ func (s *Server) projectInfo(id string, user *User) (any, error) {
 		info.Solution = nil
 	}
 	info.Mine = ownerID == user.ID
+	info.Tasks = []madeTask{}
+	if err == nil && info.Mine && info.Kind == "private" {
+		info.Tasks, err = list(s.db, func(row *sql.Rows, t *madeTask) error { return row.Scan(&t.ID, &t.Name, &t.Year, &t.Project) },
+			`SELECT c.id, c.name, c.year, CASE WHEN EXISTS (SELECT 1 FROM course_teachers WHERE course_id = c.id AND user_id = ?2) THEN made.template_id END
+			FROM tasks made JOIN task_courses tc ON tc.task_id = made.id JOIN courses c ON c.id = tc.course_id
+			WHERE made.origin_id = ?1 AND NOT c.archived ORDER BY c.year DESC, c.name COLLATE NOCASE`, id, user.ID)
+	}
 	return info, err
+}
+
+// madeTask is a course with a task that was made of a private project.
+type madeTask struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Year string `json:"year"`
+	// The one of the course, if the user may open it.
+	Project *string `json:"project"`
 }
 
 func (s *Server) folderRoutes() {

@@ -164,3 +164,23 @@ test('a software project that two students write', async ({ browser, school }) =
 	await expect(teacher.getByText('2 von 2 haben begonnen.')).toBeVisible();
 	for (const page of [teacher, one, two]) await page.context().close();
 });
+
+test('no invitation once the working time is over', async ({ browser, school }) => {
+	const mira = await school.person('Mira');
+	const { id: course } = await school.api<{ id: string }>('POST', 'courses', { name: `Kurs ${mira.login}`, year: '' });
+	await school.api('POST', `courses/${course}/members`, { users: [mira.id] });
+	const { task } = await school.assign((await school.project('Kurz')).task, course, Date.now() + 3_600_000);
+	await school.api('POST', `tasks/${task}/publish`, { list: [], hidden: [], classes: {} });
+	const page = await school.open(browser, mira.login);
+	await page.getByRole('button', { name: 'Aufgabe beginnen' }).click();
+	const invite = page.getByRole('button', { name: 'Lehrkraft einladen' });
+	await expect(invite).toBeVisible();
+
+	// The end comes while the project is open.
+	await school.api('PUT', `tasks/${task}/courses/${course}`, { due: Date.now() + 8000 });
+	await page.reload();
+	await expect(invite).toBeVisible();
+	await expect(page.getByRole('button', { name: /^Bearbeitungszeit endete/ })).toBeVisible();
+	await expect(invite).toHaveCount(0);
+	await page.context().close();
+});

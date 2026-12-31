@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { shortType } from '../java/values';
 	import { m } from '../paraglide/messages';
+	import { touch } from '../touch';
 	import type { BenchObject, Call, Workspace } from '../workspace.svelte';
 	import { onContextMenu } from './contextMenu';
 	import type { MenuContent } from './Menu.svelte';
@@ -67,7 +68,7 @@
 			{/each}
 		</ul>
 	{:else}
-		<p>{m.bench_empty()}</p>
+		<p>{touch ? m.bench_empty_touch() : m.bench_empty()}</p>
 	{/if}
 </section>
 

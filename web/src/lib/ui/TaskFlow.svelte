@@ -2,6 +2,7 @@
 	import { m } from '../paraglide/messages';
 	import { api, explain } from '../account/api';
 	import type { TaskDetails } from '../account/teaching';
+	import { account } from '../account/user.svelte';
 	import AssignDialog from './AssignDialog.svelte';
 	import Dialog from './Dialog.svelte';
 	import { inAWeek } from './DueField.svelte';
@@ -37,7 +38,9 @@
 		done();
 	}
 	async function assign(to: string) {
-		done((await api<{ task: string }>('POST', `tasks/${task}/courses`, { course: to, folder })).task);
+		const made = await api<{ task: string }>('POST', `tasks/${task}/courses`, { course: to, folder });
+		if (!course) account.chooseCourse(to, null); // the overview shows it then
+		done(made.task);
 	}
 	/** What follows once students can get the present state. */
 	function published(due?: number | null) {
@@ -74,5 +77,5 @@
 	<AssignDialog task={details} onassign={assign} {onclose} />
 {:else if details && dialog === 'time'}
 	{const publishing = $derived(mode === 'publish')}
-	<TimeDialog title={publishing ? m.publish_title() : m.task_edit_time()} action={publishing ? m.publish_action() : m.action_save()} {due} onsave={(due) => change(publishing ? { published: true, due } : { due })} {onclose} />
+	<TimeDialog title={publishing ? m.publish_title() : m.task_change_time()} action={publishing ? m.publish_action() : m.action_save()} {due} onsave={(due) => change(publishing ? { published: true, due } : { due })} {onclose} />
 {/if}

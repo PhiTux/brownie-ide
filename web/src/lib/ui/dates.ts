@@ -25,5 +25,8 @@ export function momentOf(time: number): string {
 
 const short = new Intl.DateTimeFormat(getLocale(), { weekday: 'short', day: 'numeric', month: 'numeric' });
 
+/** "Fr., 15.1.", for a day that is near. */
+export const shortDayOf = (time: number) => short.format(time);
+
 /** "Fr., 15.1., 12:00", where there is little space. */
 export const shortMomentOf = (time: number) => (new Date(time).getFullYear() === new Date().getFullYear() ? `${short.format(time)}, ${clock.format(time)}` : `${dateOf(time)}, ${clock.format(time)}`);

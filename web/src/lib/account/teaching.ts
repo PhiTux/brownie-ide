@@ -72,6 +72,8 @@ export interface CourseTask {
 	shared: { project: string; owner: string }[];
 	/** For teachers. */
 	solution: string | null;
+	/** Whether there is a private project of it. */
+	origin: boolean;
 	/** Whether the course sees it. */
 	published: boolean;
 	started: number;
@@ -88,6 +90,8 @@ export interface OwnProject {
 	opened: number;
 	changed: number;
 	created: number;
+	/** Whether somebody is invited, who sees it as well. */
+	shared: boolean;
 }
 
 export interface TaskDetails {
@@ -99,6 +103,8 @@ export interface TaskDetails {
 	/** The projects. */
 	project: string;
 	solution: string | null;
+	/** Whether there is a private project of a task of a course. */
+	origin: boolean;
 	/** What differs from what is published. */
 	changes: ('template' | 'solution' | 'tests')[];
 	/** The one it belongs to. */

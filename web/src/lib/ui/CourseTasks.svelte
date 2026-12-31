@@ -4,15 +4,20 @@
 	import { api, explain } from '../account/api';
 	import { createProject, listProjects, type Folder, type ServerEntry } from '../account/projects';
 	import { sharing } from '../account/sharing.svelte';
-	import { openCopy, titleOf, type Course, type CourseTask, type OwnProject } from '../account/teaching';
+	import { openCopy, schoolYear, titleOf, type Course, type CourseTask, type OwnProject } from '../account/teaching';
 	import { account } from '../account/user.svelte';
 	import type { Project } from '../project/project';
+	import BeginDialog from './BeginDialog.svelte';
 	import ConfirmDialog from './ConfirmDialog.svelte';
+	import CourseDialog from './CourseDialog.svelte';
+	import DeleteTaskDialog from './DeleteTaskDialog.svelte';
 	import { dayOf, momentOf, shortMomentOf } from './dates';
 	import FolderDialog from './FolderDialog.svelte';
 	import FolderPath from './FolderPath.svelte';
 	import FolderTree, { isIn, NO_FOLDER, stillThere } from './FolderTree.svelte';
 	import Header from './Header.svelte';
+	import ImportArea from './ImportArea.svelte';
+	import KeepDialog from './KeepDialog.svelte';
 	import LanguageLabel from './LanguageLabel.svelte';
 	import FolderIcon from './icons/Folder.svelte';
 	import More from './icons/More.svelte';
@@ -45,9 +50,10 @@
 	let problem = $state('');
 	let menu = $state.raw<MenuContent | null>(null);
 	let dialog = $state.raw<
-		{ kind: 'join' | 'new' } | { kind: 'own-rename' | 'own-move' | 'own-delete'; project: OwnProject } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove' | 'restart'; entry: CourseTask } | null
+		{ kind: 'join' | 'new' | 'course' } | { kind: 'own-rename' | 'own-move' | 'own-delete'; project: OwnProject } | { kind: 'pick'; folders: Folder[]; projects: ServerEntry[] } | { kind: 'assign'; task: string } | { kind: 'time' | 'release' | 'publish' | 'move' | 'withdraw' | 'remove' | 'restart' | 'keep' | 'begin'; entry: CourseTask } | null
 	>(null);
 	const close = () => (dialog = null);
+	let files = $state<ImportArea>();
 	let now = $state(Date.now());
 	$effect(() => {
 		const timer = setInterval(() => (now = Date.now()), 20_000);
@@ -134,14 +140,28 @@
 		await refresh();
 	}
 	const move = (project: string, folder: string | null) => run(() => api('PUT', `courses/${id}/projects/${project}`, { folder }));
+	/** A task for teachers, a project of their own for students. */
+	const create = (fill: (project: Project) => void, folder: string | null = chosen || null) => createProject(fill, folder, id);
+	const openProject = (project: string) => goto(`#/s/${project}`);
 	async function begin(fill: (project: Project) => void, folder: string | null) {
 		problem = '';
 		try {
-			await goto(`#/s/${await createProject(fill, folder, id)}`);
+			await openProject(await create(fill, folder));
 		} catch (error) {
 			problem = explain(error);
 		}
 	}
+	const openNewMenu = (anchor: HTMLElement) => {
+		menu = {
+			label: m.task_new(),
+			anchor,
+			main: [
+				{ text: m.task_new_empty(), run: () => (dialog = { kind: 'new' }) },
+				{ text: m.task_new_import(), run: () => files?.pick() },
+				{ text: m.task_new_project(), run: () => void pick() }
+			]
+		};
+	};
 	const openOwnMenu = (project: OwnProject, anchor: HTMLElement) => {
 		menu = {
 			label: m.project_more({ name: project.title }),
@@ -171,6 +191,11 @@
 		} catch (error) {
 			problem = explain(error);
 		}
+	}
+
+	async function newCourse(name: string, year: string) {
+		const { id } = await api<{ id: string }>('POST', 'courses', { name, year });
+		await goto(`#/courses/${id}`);
 	}
 
 	async function pick() {
@@ -207,9 +232,10 @@
 						? [{ text: m.solution_release(), run: () => (dialog = { kind: 'release', entry }) }]
 						: []),
 				// A draft gets one when it is published.
-				...(entry.published ? [{ text: m.task_edit_time(), run: () => (dialog = { kind: 'time', entry }) }] : []),
+				...(entry.published ? [{ text: m.task_change_time(), run: () => (dialog = { kind: 'time', entry }) }] : []),
 				...(folders.length ? [{ text: m.folder_move(), run: () => (dialog = { kind: 'move', entry }) }] : []),
 				...(entry.published ? [{ text: m.publish_withdraw(), run: () => (dialog = { kind: 'withdraw', entry }) }] : []),
+				{ text: m.task_keep(), run: () => (dialog = { kind: 'keep', entry }) },
 				{ text: m.task_unassign(), danger: true, run: () => (dialog = { kind: 'remove', entry }) }
 			]
 		};
@@ -223,7 +249,9 @@
 
 <svelte:head><title>{account.user?.role === 'student' ? m.nav_courses() : m.nav_tasks()} – Brownie</title></svelte:head>
 <Header />
-<NoDrop />
+{#if teaching && course}
+	<ImportArea bind:this={files} text={m.tasks_drop_here({ course: titleOf(course) })} create={(fill) => create(fill)} onopen={openProject} onproblem={(text) => ((problem = text), void refresh())} />
+{:else if courses}<NoDrop noCourse={teaching} />{/if}
 
 {#snippet ownCard(p: OwnProject)}
 	<li class={{ row }} {@attach movable(p.project)}>
@@ -232,7 +260,7 @@
 			<div><LanguageLabel language={p.language} /></div>
 			{#if p.folder !== chosen && p.folder}<p class="folder"><FolderIcon />{nameOf(p.folder)}</p>{/if}
 		</div>
-		<p class="muted">{m.own_project()}</p>
+		<p class="muted">{m.own_project()}<br />{p.shared ? m.own_shared() : m.own_only_you()}</p>
 		<p class="muted">{m.card_changed({ day: dayOf(p.changed) })}</p>
 		<div class="buttons"><a class={['button', { small: row }]} href="#/s/{p.project}">{m.task_continue()}</a></div>
 		<button type="button" class="more" aria-label={m.project_more({ name: p.title })} aria-haspopup="menu" onclick={(e) => openOwnMenu(p, e.currentTarget)}><More /></button>
@@ -242,7 +270,7 @@
 {#snippet card(t: CourseTask)}
 	<li class={{ draft: !t.published, row }} {@attach teaching && movable(t.task)}>
 		<div class="name">
-			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}{t.title}{/if}</h3>
+			<h3>{#if teaching}<a href="#/tasks/{t.task}">{t.title}</a>{:else}<button type="button" onclick={() => (t.project ? void open(t.task) : (dialog = { kind: 'begin', entry: t }))}>{t.title}</button>{/if}</h3>
 			<div><LanguageLabel language={t.language} /></div>
 			{#if t.folder !== chosen && t.folder}<p class="folder"><FolderIcon />{nameOf(t.folder)}</p>{/if}
 		</div>
@@ -250,7 +278,7 @@
 		{#if t.files.length && !row}<div class="text"><TaskFiles task={t.task} files={t.files} /></div>{/if}
 		{#if t.published || t.due || row}<p class="muted">{t.published || t.due ? dueText(t.due) : ''}</p>{/if}
 		{#if teaching}
-			<p>{t.published ? m.copies_started({ count: t.started, all: course?.members ?? 0 }) : m.task_unpublished()}</p>
+			<p>{#if !t.published}{m.task_unpublished()}{:else if course?.members}{m.copies_started({ count: t.started, all: course.members })}{:else}<a class="above" href="#/courses/{id}">{m.copies_no_members()}</a>{/if}</p>
 			<div class="buttons">
 				{#if t.published}<button type="button" class={['button', { small: row }]} title={m.task_own_title()} onclick={() => open(t.task)}>{t.begun ? m.task_own_continue() : m.task_own_begin()}</button>
 				{:else}<button type="button" class={['button primary', { small: row }]} onclick={() => (dialog = { kind: 'publish', entry: t })}>{m.publish_action()}</button>{/if}
@@ -293,7 +321,7 @@
 		{#if courses?.length}
 			<label class="field">{m.course_name()}<select class="input" value={id} onchange={(e) => show(e.currentTarget.value)}>{#each courses as c (c.id)}<option value={c.id}>{titleOf(c)}{c.archived ? ` (${m.course_archived()})` : ''}</option>{/each}</select></label>
 		{/if}
-		{#if !teaching}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'join' })}>{joinText}</button>{/if}
+		{#if !teaching && courses?.length}<button type="button" class="button plain" onclick={() => (dialog = { kind: 'join' })}>{joinText}</button>{/if}
 		{#if course && (teaching || folders.length)}
 			<FolderTree
 				{folders}
@@ -310,12 +338,12 @@
 		{#if !teaching}<TakeOver ondone={() => void goto('#/projects')} />{/if}
 		<section>
 			<div class="page-head">
-				<FolderPath {folders} bind:chosen all={course ? m.tasks_of({ course: course.name }) : m.nav_tasks()} />
+				<FolderPath {folders} bind:chosen all={course ? (teaching ? m.tasks_of({ course: course.name }) : course.name) : teaching ? m.nav_tasks() : m.nav_courses()} />
 				{#if course}
 					<div class="actions">
 						<input class="input" type="search" {...noFill} placeholder={m.home_search()} aria-label={m.home_search()} bind:value={search} />
 						<ListOptions order="taskSort" />
-						{#if teaching}<button type="button" class="button primary" onclick={pick}>{m.task_add()}</button>
+						{#if teaching}<button type="button" class="button primary" aria-haspopup="menu" onclick={(e) => openNewMenu(e.currentTarget)}>{m.task_new()}</button>
 						{:else}<button type="button" class="button" onclick={() => (dialog = { kind: 'new' })}>{m.own_new()}</button>{/if}
 					</div>
 				{/if}
@@ -323,6 +351,7 @@
 			{#if problem}<p class="error-text" role="alert">{problem}</p>{/if}
 			{#if courses && !courses.length}
 				<p>{teaching ? m.tasks_no_course_teacher() : m.tasks_no_course()}</p>
+				<button type="button" class="button primary first" onclick={() => (dialog = { kind: teaching ? 'course' : 'join' })}>{teaching ? m.course_new_first() : joinText}</button>
 			{:else if tasks}
 				{#each groups as group (group.id)}
 					{#if groups.length > 1 || group.id !== 'others'}<h2>{group.title}</h2>{/if}
@@ -337,8 +366,13 @@
 {#if menu}{#key menu}<Menu {...menu} onclose={() => (menu = null)} />{/key}{/if}
 {#if dialog?.kind === 'join'}
 	<NameDialog title={joinText} label={m.course_code()} current="" action={m.course_join_action()} ondone={join} onclose={close} />
+{:else if dialog?.kind === 'course'}
+	<CourseDialog title={m.course_new()} name="" year={schoolYear()} action={m.project_create()} ondone={newCourse} onclose={close} />
+{:else if dialog?.kind === 'begin'}
+	{const { entry } = $derived(dialog)}
+	<BeginDialog task={entry} onbegin={(shared) => (void open(entry.task, shared), close())} onclose={close} />
 {:else if dialog?.kind === 'new'}
-	<NewProjectDialog title={m.own_new()} text={m.own_new_text()} {folders} folder={chosen} create={(fill, folder) => void begin(fill, folder)} onclose={close} />
+	<NewProjectDialog title={teaching ? m.task_new() : m.own_new()} text={teaching ? m.task_new_text() : m.own_new_text()} {folders} folder={chosen} create={(fill, folder) => void begin(fill, folder)} onclose={close} />
 {:else if dialog?.kind === 'own-rename'}
 	{const { project } = $derived(dialog)}
 	<NameDialog title={m.project_rename()} current={project.title} action={m.action_rename()} ondone={(name) => run(() => api('PUT', `projects/${project.project}/name`, { name }))} onclose={close} />
@@ -357,6 +391,8 @@
 {:else if dialog?.kind === 'move'}
 	{const { entry } = $derived(dialog)}
 	<FolderDialog {folders} current={entry.folder} ondone={(folder) => void set(entry, { folder })} onclose={close} />
+{:else if dialog?.kind === 'keep'}
+	<KeepDialog task={dialog.entry.task} name={dialog.entry.title} onclose={close} />
 {:else if dialog?.kind === 'withdraw'}
 	{const { entry } = $derived(dialog)}
 	<ConfirmDialog title={m.publish_withdraw()} text={m.publish_withdraw_text({ name: entry.title })} action={m.publish_withdraw()} onconfirm={() => set(entry, { published: false })} onclose={close} />
@@ -367,7 +403,7 @@
 	</ConfirmDialog>
 {:else if dialog?.kind === 'remove'}
 	{const { entry } = $derived(dialog)}
-	<ConfirmDialog title={m.task_unassign()} text={m.task_unassign_text({ name: entry.title, withdraw: m.publish_withdraw() })} action={m.task_unassign()} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
+	<DeleteTaskDialog name={entry.title} origin={entry.origin} published={entry.published} onconfirm={() => run(() => api('DELETE', `tasks/${entry.task}/courses/${id}`))} onclose={close} />
 {/if}
 
 <style>
@@ -406,6 +442,12 @@
 		flex-direction: column;
 		gap: 16px;
 	}
+	.first {
+		min-height: 54px;
+		padding: 0 26px;
+		align-self: flex-start;
+		font-size: 18px;
+	}
 	.actions {
 		display: flex;
 		flex-wrap: wrap;
@@ -432,7 +474,7 @@
 		background: var(--surface);
 		list-style: none;
 	}
-	li:has(a):hover {
+	li:hover {
 		box-shadow: var(--shadow);
 	}
 	h2 {
@@ -446,21 +488,29 @@
 		font-size: 20px;
 		overflow-wrap: anywhere;
 	}
-	h3 a {
+	h3 button {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		font-weight: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	h3 :is(a, button) {
 		color: inherit;
 		text-decoration: none;
 	}
 	/* The whole card opens the task. */
-	h3 a::after {
+	h3 :is(a, button)::after {
 		position: absolute;
 		inset: 0;
 		border-radius: 20px;
 		content: '';
 	}
-	h3 a:focus-visible {
+	h3 :is(a, button):focus-visible {
 		outline: none;
 	}
-	h3 a:focus-visible::after {
+	h3 :is(a, button):focus-visible::after {
 		outline: 3px solid var(--accent);
 		outline-offset: -3px;
 	}
@@ -471,6 +521,8 @@
 		display: contents;
 	}
 	.doing > .button {
+		position: relative;
+		z-index: 1;
 		align-self: flex-start;
 		margin-top: 8px;
 	}
@@ -484,6 +536,10 @@
 		gap: 8px 12px;
 		margin-top: 8px;
 		align-self: flex-start;
+	}
+	.above {
+		position: relative;
+		z-index: 1;
 	}
 	.draft {
 		outline: 2px dashed var(--strong);
@@ -559,7 +615,7 @@
 		padding: 8px 60px 8px 20px;
 	}
 	.row,
-	.row h3 a::after {
+	.row h3 :is(a, button)::after {
 		border-radius: 14px;
 	}
 	.row h3 {

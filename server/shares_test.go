@@ -108,6 +108,13 @@ func TestRequests(t *testing.T) {
 	if owned := l.shares(l.mira, "owned"); len(owned) != 1 || obj(owned[0])["state"] != "open" {
 		t.Fatal(owned)
 	}
+	// So there is nobody to invite, until there is time again.
+	if people := l.mira.do("GET", project+"/people", nil).([]any); len(people) != 0 {
+		t.Fatal(people)
+	}
+	l.mira.refused("not-found", "PUT", project+"/shares/"+lea, fields{"minutes": 45})
+	l.due(time.Now().Add(time.Hour))
+	l.mira.do("PUT", project+"/shares/"+lea, fields{"minutes": 45})
 }
 
 func TestInvitations(t *testing.T) {
@@ -179,6 +186,12 @@ func TestSoftwareProject(t *testing.T) {
 		if row := obj(r); row["user"] == ben && (len(row["with"].([]any)) != 1 || row["project"] != nil) {
 			t.Fatal(row)
 		}
+	}
+
+	// After the working time only the teachers need no invitation.
+	l.due(time.Now().Add(-time.Minute))
+	if people := l.mira.do("GET", project+"/people", nil).([]any); len(people) != 1 || obj(people[0])["id"] != ben {
+		t.Fatal(people)
 	}
 
 	// No software project any more: Ben is out.

@@ -8,6 +8,7 @@ import { javaTraces } from './java/traces';
 import { laterOutput } from './java/recorded';
 import { analyse, arrows, binaryName, className, codeOnly, isClassName, type SourceInfo } from './java/source';
 import { formatValue, isObject, shortType, type JavaValue, writeArgument } from './java/values';
+import { touch } from './touch';
 import { m } from './paraglide/messages';
 import { getLocale } from './paraglide/runtime';
 import { OutputLog, type OutputEntry, type Place } from './output.svelte';
@@ -651,7 +652,7 @@ export class Workspace {
 			if (info && main) candidates.push({ path: p, info, main });
 		}
 		const chosen = candidates.find((c) => c.path === this.active) ?? candidates[0];
-		if (!chosen) return void this.#print('info', m.output_no_main());
+		if (!chosen) return void this.#print('info', touch ? m.output_no_main_touch() : m.output_no_main());
 		const { info, main } = chosen;
 		const texts = this.#compiled;
 		await this.#guard(async (session) => {

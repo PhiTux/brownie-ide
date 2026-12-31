@@ -8,12 +8,14 @@
 	import DropArea from './DropArea.svelte';
 
 	interface Props {
+		/** Shown while files are dragged over the page. */
+		text?: string;
 		create: (fill: (project: Project) => void) => Promise<string>;
 		onopen: (id: string) => void;
 		/** With an empty text before each import. */
 		onproblem: (text: string) => void;
 	}
-	let { create, onopen, onproblem }: Props = $props();
+	let { text = m.home_drop(), create, onopen, onproblem }: Props = $props();
 	let picker: HTMLInputElement;
 
 	export function pick() {
@@ -46,7 +48,7 @@
 	}
 </script>
 
-<DropArea text={m.home_drop()} ondropped={(files) => void importFiles(files)} />
+<DropArea {text} ondropped={(files) => void importFiles(files)} />
 <input
 	type="file"
 	accept={`.zip,.jar,.java,.bluej,.txt,.py${account.isTeacher ? ',.md,.pdf' : ''}`}
